@@ -1,0 +1,296 @@
+// In-memory реализация API для режима ?mock=1. Повторяет контракт backend настолько, насколько
+// это нужно экранам; данные живут до перезагрузки страницы.
+import { DateTime } from 'luxon';
+import { ApiError } from '../api/client';
+import type {
+  Attack, AttackInput, AttackPatch, Intake, IntakeInput, Me, Medication, MedicationInput,
+  OnboardingInput, Period, ReminderPatch, ReminderSettings, Trigger,
+} from '../api/types';
+import { computeCalendar, computeStats, computeToday, medDaysThisMonth, type DiaryInput } from '../lib/diary';
+import { now, setFixedNow } from '../lib/time';
+import {
+  earlierAttacks, MOCK_NOW, MOCK_TZ, mockMedications, mockTriggers, novemberAttacks, type SeedAttack,
+} from './data';
+
+setFixedNow(MOCK_NOW);
+
+const params = new URLSearchParams(window.location.search);
+
+let nextId = 1000;
+const id = () => nextId++;
+
+const me: Me = {
+  id: 1,
+  first_name: 'Артур',
+  tz: MOCK_TZ,
+  onboarded: params.get('onboarding') !== '1',
+  tz_mismatch: false,
+  write_access: true,
+};
+
+let medications: Medication[] = structuredClone(mockMedications);
+let triggers: Trigger[] = structuredClone(mockTriggers);
+let attacks: Attack[] = [];
+const reminders: ReminderSettings = {
+  tz: MOCK_TZ,
+  daily_checkin: { enabled: true, local_time: '21:00', days_mask: 127 },
+  weekly_summary: { enabled: true },
+  med_followup: { enabled: true },
+  pressure: { enabled: false },
+  next_checkin_at: null,
+};
+
+function seed(s: SeedAttack): Attack {
+  const start = DateTime.fromISO(`${s.date}T${s.start}`, { zone: MOCK_TZ });
+  const attackId = id();
+  const med = s.med && medications.find((m) => m.id === s.med!.id)!;
+  return {
+    id: attackId,
+    started_at: start.toUTC().toISO()!,
+    ended_at: start.plus({ minutes: s.minutes }).toUTC().toISO()!,
+    local_date: s.date,
+    tz: MOCK_TZ,
+    duration_bucket: s.bucket,
+    intensity: s.intensity,
+    intensity_log: [],
+    zones: s.zones.map(([zid, level]) => ({ id: zid, level })),
+    side_pattern: null,
+    radiates: [],
+    character: s.character,
+    symptoms: [],
+    trigger_ids: s.triggers,
+    note: s.note ?? '',
+    quiet_mode_used: false,
+    intakes: med
+      ? [{
+          id: id(),
+          attack_id: attackId,
+          medication_id: med.id,
+          medication_name: med.name,
+          dose: med.dose,
+          qty: 1,
+          taken_at: DateTime.fromISO(`${s.date}T${s.med!.at}`, { zone: MOCK_TZ }).toUTC().toISO()!,
+          relief: s.med!.relief,
+        }]
+      : [],
+  };
+}
+
+if (params.get('empty') !== '1') {
+  attacks = [...earlierAttacks(), ...novemberAttacks].map(seed);
+}
+if (params.get('active') === '1') {
+  // Идущий приступ: начался в 16:10, как на макете тихого режима.
+  const a = seed({ ...novemberAttacks[8], date: '2026-11-29', start: '16:10', intensity: 6, note: '' });
+  a.ended_at = null;
+  a.duration_bucket = 'ongoing';
+  attacks.push(a);
+}
+
+const diary = (): DiaryInput => ({
+  attacks,
+  medications,
+  triggers,
+  today: now().setZone(me.tz).toISODate()!,
+});
+
+function withUsage(list: Medication[]): Medication[] {
+  const usage = medDaysThisMonth(diary());
+  return list.map((m) => ({ ...m, days_this_month: usage.get(m.id) ?? 0 }));
+}
+
+function findAttack(attackId: number): Attack {
+  const a = attacks.find((x) => x.id === attackId);
+  if (!a) throw new ApiError(404, 'not found');
+  return a;
+}
+
+function makeIntake(attackId: number, p: IntakeInput): Intake {
+  const med = medications.find((m) => m.id === p.medication_id);
+  if (!med) throw new ApiError(422, 'unknown medication');
+  return {
+    id: id(),
+    attack_id: attackId,
+    medication_id: med.id,
+    medication_name: med.name,
+    dose: med.dose,
+    qty: p.qty ?? 1,
+    taken_at: p.taken_at ?? now().toISO()!,
+    relief: null,
+  };
+}
+
+const BUCKET_MINUTES = { lt1h: 60, '1to4h': 240, '4to72h': 72 * 60, all_day: 24 * 60 } as const;
+
+function endFor(startedAt: string, bucket: Attack['duration_bucket'], ended?: string | null) {
+  if (ended !== undefined) return ended;
+  if (!bucket || bucket === 'ongoing') return null;
+  return DateTime.fromISO(startedAt).plus({ minutes: BUCKET_MINUTES[bucket] }).toUTC().toISO()!;
+}
+
+function createAttack(p: AttackInput): Attack {
+  const started = p.started_at ?? now().toISO()!;
+  const attackId = id();
+  const a: Attack = {
+    id: attackId,
+    started_at: started,
+    ended_at: endFor(started, p.duration_bucket ?? 'ongoing', p.ended_at),
+    local_date: DateTime.fromISO(started).setZone(me.tz).toISODate()!,
+    tz: me.tz,
+    duration_bucket: p.duration_bucket ?? 'ongoing',
+    intensity: p.intensity,
+    intensity_log: [],
+    zones: p.zones ?? [],
+    side_pattern: p.side_pattern ?? null,
+    radiates: p.radiates ?? [],
+    character: p.character ?? [],
+    symptoms: p.symptoms ?? [],
+    trigger_ids: p.trigger_ids ?? [],
+    note: p.note ?? '',
+    quiet_mode_used: p.quiet_mode_used ?? false,
+    intakes: [],
+  };
+  a.intakes = (p.intakes ?? []).map((i) => makeIntake(attackId, i));
+  attacks.push(a);
+  return a;
+}
+
+function patchAttack(a: Attack, p: AttackPatch): Attack {
+  if (p.intensity != null && p.intensity !== a.intensity) {
+    a.intensity_log.push({ at: now().toISO()!, intensity: p.intensity });
+  }
+  const { end, ...rest } = p;
+  Object.assign(a, Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)));
+  if (p.started_at) a.local_date = DateTime.fromISO(p.started_at).setZone(a.tz).toISODate()!;
+  if (p.duration_bucket !== undefined && p.ended_at === undefined) {
+    a.ended_at = endFor(a.started_at, p.duration_bucket);
+  }
+  if (end) a.ended_at = now().toISO()!;
+  return a;
+}
+
+function patchReminders(p: ReminderPatch): ReminderSettings {
+  if (p.daily_checkin) Object.assign(reminders.daily_checkin, p.daily_checkin);
+  if (p.weekly_summary) reminders.weekly_summary = p.weekly_summary;
+  if (p.med_followup) reminders.med_followup = p.med_followup;
+  if (p.pressure) reminders.pressure = p.pressure;
+  return reminders;
+}
+
+function onboarding(p: OnboardingInput): Me {
+  me.tz = p.tz;
+  reminders.tz = p.tz;
+  reminders.daily_checkin.local_time = p.checkin_time;
+  me.write_access = p.write_access;
+  for (const m of p.medications) medications.push(newMedication(m));
+  me.onboarded = true;
+  return me;
+}
+
+function newMedication(p: MedicationInput): Medication {
+  return {
+    id: id(),
+    name: p.name,
+    dose: p.dose ?? '',
+    kind: p.kind,
+    monthly_limit_days: p.monthly_limit_days ?? (p.kind === 'triptan' ? 10 : p.kind === 'preventive' ? null : 15),
+    archived: p.archived ?? false,
+    days_this_month: 0,
+    reminder: p.kind === 'preventive' ? { enabled: false, local_time: '09:00' } : null,
+  };
+}
+
+type Handler = (m: RegExpMatchArray, body: unknown, query: URLSearchParams) => unknown;
+
+const routes: [string, RegExp, Handler][] = [
+  ['GET', /^\/me$/, () => me],
+  ['PATCH', /^\/me$/, (_, b) => Object.assign(me, b)],
+  ['PUT', /^\/me\/timezone$/, (_, b) => {
+    me.tz = (b as { tz: string }).tz;
+    reminders.tz = me.tz;
+  }],
+  ['DELETE', /^\/me$/, () => {
+    attacks = [];
+    medications = [];
+    triggers = structuredClone(mockTriggers);
+    me.onboarded = false;
+  }],
+  ['POST', /^\/onboarding$/, (_, b) => onboarding(b as OnboardingInput)],
+  ['GET', /^\/medications$/, () => withUsage(medications)],
+  ['POST', /^\/medications$/, (_, b) => {
+    const m = newMedication(b as MedicationInput);
+    medications.push(m);
+    return m;
+  }],
+  ['PATCH', /^\/medications\/(\d+)$/, (m, b) => {
+    const med = medications.find((x) => x.id === +m[1]);
+    if (!med) throw new ApiError(404, 'not found');
+    Object.assign(med, b);
+    if (med.kind === 'preventive' && !med.reminder) med.reminder = { enabled: false, local_time: '09:00' };
+    if (med.kind !== 'preventive') med.reminder = null;
+    return withUsage([med])[0];
+  }],
+  ['PUT', /^\/medications\/(\d+)\/reminder$/, (m, b) => {
+    const med = medications.find((x) => x.id === +m[1]);
+    if (!med) throw new ApiError(404, 'not found');
+    med.reminder = b as Medication['reminder'];
+    return withUsage([med])[0];
+  }],
+  ['GET', /^\/triggers$/, () => {
+    const freq = new Map<number, number>();
+    for (const a of attacks) for (const t of a.trigger_ids) freq.set(t, (freq.get(t) ?? 0) + 1);
+    return [...triggers].sort((a, b) => (freq.get(b.id) ?? 0) - (freq.get(a.id) ?? 0) || a.id - b.id);
+  }],
+  ['POST', /^\/triggers$/, (_, b) => {
+    const title = (b as { title: string }).title.trim();
+    const existing = triggers.find((x) => x.title.toLowerCase() === title.toLowerCase());
+    if (existing) return existing;
+    const tr: Trigger = { id: id(), code: null, title };
+    triggers.push(tr);
+    return tr;
+  }],
+  ['GET', /^\/today$/, () => computeToday(diary())],
+  ['GET', /^\/calendar$/, (_, __, q) => computeCalendar(diary(), q.get('month')!)],
+  ['GET', /^\/stats$/, (_, __, q) => computeStats(diary(), q.get('period') as Period)],
+  ['POST', /^\/reports\/pdf$/, () => undefined],
+  ['GET', /^\/attacks$/, (_, __, q) =>
+    attacks.filter((a) => a.local_date >= q.get('from')! && a.local_date <= q.get('to')!)],
+  ['POST', /^\/attacks$/, (_, b) => createAttack(b as AttackInput)],
+  ['GET', /^\/attacks\/(\d+)$/, (m) => findAttack(+m[1])],
+  ['PATCH', /^\/attacks\/(\d+)$/, (m, b) => patchAttack(findAttack(+m[1]), b as AttackPatch)],
+  ['DELETE', /^\/attacks\/(\d+)$/, (m) => {
+    attacks = attacks.filter((a) => a.id !== +m[1]);
+  }],
+  ['POST', /^\/attacks\/(\d+)\/intakes$/, (m, b) => {
+    const a = findAttack(+m[1]);
+    const i = makeIntake(a.id, b as IntakeInput);
+    a.intakes.push(i);
+    return i;
+  }],
+  ['POST', /^\/attacks\/(\d+)\/rest$/, () => ({ fire_at: now().plus({ hours: 1 }).toISO() })],
+  ['PATCH', /^\/intakes\/(\d+)$/, (m, b) => {
+    for (const a of attacks) {
+      const i = a.intakes.find((x) => x.id === +m[1]);
+      if (i) return Object.assign(i, b);
+    }
+    throw new ApiError(404, 'not found');
+  }],
+  ['DELETE', /^\/intakes\/(\d+)$/, (m) => {
+    for (const a of attacks) a.intakes = a.intakes.filter((x) => x.id !== +m[1]);
+  }],
+  ['GET', /^\/reminders$/, () => reminders],
+  ['PATCH', /^\/reminders$/, (_, b) => patchReminders(b as ReminderPatch)],
+];
+
+export async function mockRequest<T>(method: string, fullPath: string, body?: unknown): Promise<T> {
+  if (params.get('fail') === '1') throw new ApiError(503, 'mock failure');
+  const [path, qs] = fullPath.split('?');
+  for (const [m, re, h] of routes) {
+    const match = method === m ? path.match(re) : null;
+    if (match) {
+      const res = h(match, body, new URLSearchParams(qs ?? ''));
+      return structuredClone(res) as T;
+    }
+  }
+  throw new ApiError(404, `mock: no route ${method} ${path}`);
+}

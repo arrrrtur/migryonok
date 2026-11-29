@@ -1,0 +1,228 @@
+// Подсчёты дневника по локальным датам. Источник правды — backend (internal/diary);
+// эта копия логики нужна моковому режиму и покрыта тестами на тех же примерах.
+import { DateTime } from 'luxon';
+import type { Attack, CalendarMonth, Medication, Period, Stats, Today, Trigger } from '../api/types';
+import { t } from '../i18n/ru';
+
+export const TRIPTAN_LIMIT = 10;
+export const ANALGESIC_LIMIT = 15;
+
+const isPainkiller = (m: Medication | undefined) => !!m && m.kind !== 'preventive';
+
+export interface DiaryInput {
+  attacks: Attack[];
+  medications: Medication[];
+  triggers: Trigger[];
+  /** Локальная дата «сегодня» в зоне пользователя. */
+  today: string;
+  /** Дни, когда в чек-ине ответили «не болела». */
+  painFreeDays?: Set<string>;
+}
+
+/** Максимальная сила боли по локальным датам. */
+export function painByDay(attacks: Attack[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const a of attacks) m.set(a.local_date, Math.max(m.get(a.local_date) ?? 0, a.intensity));
+  return m;
+}
+
+/** Локальные даты с приёмом обезболивающих (по видам). */
+export function pillDays(d: DiaryInput, from: string, to: string) {
+  const byId = new Map(d.medications.map((m) => [m.id, m]));
+  const all = new Set<string>();
+  const triptan = new Set<string>();
+  for (const a of d.attacks) {
+    for (const i of a.intakes) {
+      const date = DateTime.fromISO(i.taken_at, { zone: 'utc' }).setZone(a.tz).toISODate()!;
+      if (date < from || date > to) continue;
+      const med = byId.get(i.medication_id);
+      if (!isPainkiller(med)) continue;
+      all.add(date);
+      if (med!.kind === 'triptan') triptan.add(date);
+    }
+  }
+  return { all, triptan };
+}
+
+/** Предупреждение о частоте обезболивающих: триптаны от 7 из 10, остальные от 10 из 15. */
+export function pillWarning(days: number, triptanUsed: boolean) {
+  const limit = triptanUsed ? TRIPTAN_LIMIT : ANALGESIC_LIMIT;
+  const kind = triptanUsed ? ('triptan' as const) : ('analgesic' as const);
+  return days >= limit - (triptanUsed ? 3 : 5) ? { kind, days, limit } : null;
+}
+
+export function computeToday(d: DiaryInput): Today {
+  const pain = painByDay(d.attacks);
+  const today = DateTime.fromISO(d.today);
+  const monthStart = today.startOf('month');
+
+  let streak = 0;
+  const first = d.attacks.reduce((min, a) => (a.local_date < min ? a.local_date : min), d.today);
+  for (let day = today; day.toISODate()! >= first; day = day.minus({ days: 1 })) {
+    if (pain.has(day.toISODate()!)) break;
+    streak++;
+  }
+
+  let best = 0;
+  let run = 0;
+  for (let day = monthStart; day <= today; day = day.plus({ days: 1 })) {
+    run = pain.has(day.toISODate()!) ? 0 : run + 1;
+    best = Math.max(best, run);
+  }
+
+  const ws = today.startOf('week');
+  const week = Array.from({ length: 7 }, (_, i) => {
+    const date = ws.plus({ days: i }).toISODate()!;
+    return { date, max_intensity: pain.get(date) ?? null };
+  });
+
+  const pills = pillDays(d, monthStart.toISODate()!, d.today);
+  const limits = d.medications
+    .filter((m) => !m.archived && isPainkiller(m) && m.monthly_limit_days)
+    .map((m) => m.monthly_limit_days!);
+
+  const sorted = [...d.attacks].sort((a, b) => b.started_at.localeCompare(a.started_at));
+  return {
+    streak,
+    best_streak_month: best,
+    week,
+    pill_days: { count: pills.all.size, limit: limits.length ? Math.min(...limits) : TRIPTAN_LIMIT },
+    last_attack: sorted[0] ?? null,
+    active_attack: sorted.find((a) => a.ended_at == null) ?? null,
+    pressure: null,
+  };
+}
+
+export function computeCalendar(d: DiaryInput, month: string): CalendarMonth {
+  const start = DateTime.fromISO(month + '-01');
+  const end = start.endOf('month');
+  const from = start.toISODate()!;
+  const to = end.toISODate()!;
+  const inMonth = d.attacks.filter((a) => a.local_date >= from && a.local_date <= to);
+  const pain = painByDay(inMonth);
+  const pills = pillDays(d, from, to);
+
+  const days = [];
+  for (let day = start; day <= end; day = day.plus({ days: 1 })) {
+    const date = day.toISODate()!;
+    days.push({
+      date,
+      max_intensity: pain.get(date) ?? null,
+      had_med: pills.all.has(date),
+      pain_free: !pain.has(date) && !!d.painFreeDays?.has(date),
+      attacks: inMonth
+        .filter((a) => a.local_date === date)
+        .sort((a, b) => a.started_at.localeCompare(b.started_at)),
+    });
+  }
+  const values = [...pain.values()];
+  return {
+    month,
+    days,
+    summary: {
+      pain_days: pain.size,
+      avg_intensity: values.length ? round1(values.reduce((s, v) => s + v, 0) / values.length) : null,
+      med_days: pills.all.size,
+      warning: pillWarning(pills.all.size, pills.triptan.size > 0),
+    },
+  };
+}
+
+const round1 = (v: number) => Math.round(v * 10) / 10;
+
+const PERIOD_MONTHS: Record<Period, number> = { '1m': 1, '3m': 3, '1y': 12 };
+
+/** Окно периода: последние N месяцев до сегодня включительно. */
+export function periodWindow(today: string, p: Period, back = 0) {
+  const n = PERIOD_MONTHS[p];
+  const end = DateTime.fromISO(today).minus({ months: n * back });
+  const start = end.minus({ months: n }).plus({ days: 1 });
+  return { from: start.toISODate()!, to: end.toISODate()! };
+}
+
+export function computeStats(d: DiaryInput, period: Period): Stats {
+  const months = PERIOD_MONTHS[period];
+  const cur = periodWindow(d.today, period);
+  const prev = periodWindow(d.today, period, 1);
+  const pick = (w: { from: string; to: string }) =>
+    d.attacks.filter((a) => a.local_date >= w.from && a.local_date <= w.to);
+  const summary = (list: Attack[]) => {
+    const pain = painByDay(list);
+    const v = [...pain.values()];
+    return {
+      days: pain.size,
+      avg: v.length ? round1(v.reduce((s, x) => s + x, 0) / v.length) : null,
+    };
+  };
+  const curA = pick(cur);
+  const prevA = pick(prev);
+  const sc = summary(curA);
+  const sp = summary(prevA);
+  const firstDate = d.attacks.reduce((m, a) => (a.local_date < m ? a.local_date : m), d.today);
+  const hasPrev = firstDate <= prev.to;
+
+  const unit = period === '1y' ? ('month' as const) : ('week' as const);
+  const bars: Stats['bars'] = [];
+  const end = DateTime.fromISO(cur.to);
+  let s = DateTime.fromISO(cur.from).startOf(unit);
+  for (; s <= end; s = s.plus(unit === 'week' ? { weeks: 1 } : { months: 1 })) {
+    const e = s.endOf(unit);
+    const list = curA.filter((a) => a.local_date >= s.toISODate()! && a.local_date <= e.toISODate()!);
+    const sm = summary(list);
+    bars.push({
+      start: s.toISODate()!,
+      label: t.monthsShort[(unit === 'week' ? s.plus({ days: 3 }) : s).month - 1],
+      pain_days: sm.days,
+      avg_intensity: sm.avg,
+    });
+  }
+
+  const tcount = new Map<number, number>();
+  for (const a of curA) for (const id of a.trigger_ids) tcount.set(id, (tcount.get(id) ?? 0) + 1);
+  const tname = new Map(d.triggers.map((x) => [x.id, x.title]));
+  const top = [...tcount.entries()]
+    .sort((a, b) => b[1] - a[1] || (tname.get(a[0]) ?? '').localeCompare(tname.get(b[0]) ?? '', 'ru'))
+    .slice(0, 5)
+    .map(([id, count]) => ({ title: tname.get(id) ?? '?', count }));
+
+  const eff = new Map<string, { helped: number; total: number }>();
+  for (const a of curA) {
+    for (const i of a.intakes) {
+      if (!i.relief) continue;
+      const name = `${i.medication_name} ${i.dose}`.trim();
+      const e = eff.get(name) ?? { helped: 0, total: 0 };
+      e.total++;
+      if (i.relief === 'full') e.helped++;
+      eff.set(name, e);
+    }
+  }
+
+  return {
+    period,
+    pain_days_per_month: round1(sc.days / months),
+    pain_days_per_month_prev: hasPrev ? round1(sp.days / months) : null,
+    avg_intensity: sc.avg,
+    avg_intensity_prev: hasPrev ? sp.avg : null,
+    bars,
+    bar_unit: unit,
+    top_triggers: top,
+    effectiveness: [...eff.entries()]
+      .sort((a, b) => b[1].total - a[1].total)
+      .map(([medication, e]) => ({ medication, ...e })),
+  };
+}
+
+/** Число дней приёма каждого лекарства в текущем месяце. */
+export function medDaysThisMonth(d: DiaryInput): Map<number, number> {
+  const monthStart = DateTime.fromISO(d.today).startOf('month').toISODate()!;
+  const sets = new Map<number, Set<string>>();
+  for (const a of d.attacks) {
+    for (const i of a.intakes) {
+      const date = DateTime.fromISO(i.taken_at, { zone: 'utc' }).setZone(a.tz).toISODate()!;
+      if (date < monthStart || date > d.today) continue;
+      if (!sets.has(i.medication_id)) sets.set(i.medication_id, new Set());
+      sets.get(i.medication_id)!.add(date);
+    }
+  }
+  return new Map([...sets].map(([k, v]) => [k, v.size]));
+}

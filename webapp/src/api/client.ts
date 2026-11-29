@@ -1,0 +1,87 @@
+import { deviceTimezone, isMock, rawInitData } from '../telegram/init';
+import type {
+  Attack, AttackInput, AttackPatch, CalendarMonth, Intake, IntakeInput, Me, Medication,
+  MedicationInput, OnboardingInput, Period, Relief, ReminderPatch, ReminderSettings, Stats,
+  Today, Trigger,
+} from './types';
+
+const BASE = (import.meta.env.VITE_API_URL ?? '') + '/api/v1';
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+
+/** Запрос к backend: подпись initData + таймзона устройства в каждом запросе. */
+export async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
+  if (isMock) {
+    const { mockRequest } = await import('../mock/server');
+    return mockRequest<T>(method, path, body);
+  }
+  const res = await fetch(BASE + path, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `tma ${rawInitData()}`,
+      'X-Timezone': deviceTimezone(),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      msg = ((await res.json()) as { error?: string }).error ?? msg;
+    } catch {
+      /* тело не JSON */
+    }
+    throw new ApiError(res.status, msg);
+  }
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+const q = (params: Record<string, string>) => '?' + new URLSearchParams(params).toString();
+
+export const api = {
+  me: () => request<Me>('GET', '/me'),
+  setTimezone: (tz: string) => request<void>('PUT', '/me/timezone', { tz }),
+  patchMe: (p: { write_access?: boolean }) => request<Me>('PATCH', '/me', p),
+  deleteMe: () => request<void>('DELETE', '/me'),
+  onboarding: (p: OnboardingInput) => request<Me>('POST', '/onboarding', p),
+
+  medications: () => request<Medication[]>('GET', '/medications'),
+  createMedication: (p: MedicationInput) => request<Medication>('POST', '/medications', p),
+  updateMedication: (id: number, p: Partial<MedicationInput>) =>
+    request<Medication>('PATCH', `/medications/${id}`, p),
+  setMedicationReminder: (id: number, p: { enabled: boolean; local_time: string }) =>
+    request<Medication>('PUT', `/medications/${id}/reminder`, p),
+
+  triggers: () => request<Trigger[]>('GET', '/triggers'),
+  createTrigger: (title: string) => request<Trigger>('POST', '/triggers', { title }),
+
+  today: () => request<Today>('GET', '/today'),
+  attack: (id: number) => request<Attack>('GET', `/attacks/${id}`),
+  attacks: (from: string, to: string) => request<Attack[]>('GET', '/attacks' + q({ from, to })),
+  createAttack: (p: AttackInput) => request<Attack>('POST', '/attacks', p),
+  updateAttack: (id: number, p: AttackPatch) => request<Attack>('PATCH', `/attacks/${id}`, p),
+  deleteAttack: (id: number) => request<void>('DELETE', `/attacks/${id}`),
+  addIntake: (attackId: number, p: IntakeInput) =>
+    request<Intake>('POST', `/attacks/${attackId}/intakes`, p),
+  updateIntake: (id: number, p: { qty?: number; relief?: Relief | null }) =>
+    request<Intake>('PATCH', `/intakes/${id}`, p),
+  deleteIntake: (id: number) => request<void>('DELETE', `/intakes/${id}`),
+  restReminder: (attackId: number) =>
+    request<{ fire_at: string }>('POST', `/attacks/${attackId}/rest`),
+
+  calendar: (month: string) => request<CalendarMonth>('GET', '/calendar' + q({ month })),
+  stats: (period: Period) => request<Stats>('GET', '/stats' + q({ period })),
+  reportPdf: (period: Period) => request<void>('POST', '/reports/pdf', { period }),
+
+  reminders: () => request<ReminderSettings>('GET', '/reminders'),
+  updateReminders: (p: ReminderPatch) => request<ReminderSettings>('PATCH', '/reminders', p),
+};

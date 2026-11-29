@@ -1,0 +1,25 @@
+import { createHashRouter } from 'react-router';
+import { TabsLayout } from './Layout';
+import { Root } from './Root';
+import { Today } from '../screens/Today';
+import { Calendar } from '../screens/Calendar';
+import { Dynamics } from '../screens/Dynamics';
+import { Settings } from '../screens/Settings';
+
+// Hash-роутер: у Mini App нет серверных путей, а Telegram открывает один URL.
+export const router = createHashRouter([
+  {
+    element: <Root />,
+    children: [
+      {
+        element: <TabsLayout />,
+        children: [
+          { path: '/', element: <Today /> },
+          { path: '/calendar', element: <Calendar /> },
+          { path: '/dynamics', element: <Dynamics /> },
+          { path: '/settings', element: <Settings /> },
+        ],
+      },
+    ],
+  },
+]);

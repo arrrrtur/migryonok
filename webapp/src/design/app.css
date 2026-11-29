@@ -1,0 +1,491 @@
+/* Общие стили Mini App по макету docs/design/mockups.html. Цвета только через переменные
+   из tokens.css (--mg-*), которые сами ссылаются на themeParams Telegram (--tg-theme-*). */
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/inter/700.css';
+@import '@fontsource/manrope/800.css';
+@import './tokens.css';
+
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--mg-secondary-bg);
+  color: var(--mg-text);
+  font: var(--mg-type-body);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overflow-x: hidden;
+}
+
+body {
+  min-height: var(--tg-viewport-stable-height, 100vh);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+input,
+select,
+textarea {
+  font-family: var(--mg-font-text);
+  font-size: 16px; /* меньше — и iOS зумит поле */
+}
+
+.app {
+  max-width: 480px;
+  margin: 0 auto;
+  min-height: var(--tg-viewport-stable-height, 100vh);
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--tg-viewport-content-safe-area-inset-top, 0px);
+}
+
+.screen {
+  flex: 1;
+  padding: var(--mg-space-screen) var(--mg-space-screen) 16px;
+}
+
+.screen.with-tabs {
+  padding-bottom: 88px;
+}
+
+.screen.with-main {
+  padding-bottom: 96px;
+}
+
+/* ---------- типографика ---------- */
+.h {
+  font: var(--mg-type-title);
+  margin: 0;
+}
+
+.h-xl {
+  font: 700 22px/1.25 var(--mg-font-text);
+  margin: 0 0 6px;
+}
+
+.hint {
+  color: var(--mg-hint);
+  font: var(--mg-type-label);
+}
+
+.lab {
+  font: var(--mg-type-label);
+  color: var(--mg-hint);
+  margin: 14px 4px 6px;
+}
+
+.lab:first-child {
+  margin-top: 2px;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.display {
+  font: var(--mg-type-number-x-l);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--mg-space-gap);
+}
+
+.grow {
+  flex: 1;
+}
+
+.muted-p {
+  margin: 4px 0 0;
+}
+
+/* ---------- карточки и списки ---------- */
+.card {
+  background: var(--mg-bg);
+  border-radius: var(--mg-radius-card);
+  padding: var(--mg-space-card);
+  margin-bottom: var(--mg-space-gap);
+}
+
+.list > * {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--mg-separator);
+}
+
+.list > *:last-child {
+  border: 0;
+  padding-bottom: 2px;
+}
+
+.list > *:first-child {
+  padding-top: 2px;
+}
+
+.cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--mg-touch);
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--mg-separator);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cell:last-child {
+  border-bottom: 0;
+}
+
+.cell .chev {
+  color: var(--mg-hint);
+  font-size: 20px;
+}
+
+.dot {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font: 700 14px var(--mg-font-text);
+  color: var(--mg-ink-on-pain);
+  flex: none;
+}
+
+/* ---------- кнопки ---------- */
+.btn {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: var(--mg-radius-button);
+  background: var(--mg-button);
+  color: var(--mg-button-text);
+  font: var(--mg-type-button);
+  padding: 14px;
+  cursor: pointer;
+  min-height: 48px;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+}
+
+.btn.ghost {
+  background: color-mix(in srgb, var(--mg-button) 14%, transparent);
+  color: var(--mg-link);
+}
+
+.btn.link {
+  background: none;
+  color: var(--mg-link);
+  padding: 10px 0;
+  min-height: var(--mg-touch);
+}
+
+.btn.danger {
+  background: none;
+  color: var(--mg-hint);
+}
+
+.big {
+  width: 100%;
+  border: 0;
+  border-radius: var(--mg-radius-big-button);
+  padding: 18px;
+  font: 700 18px var(--mg-font-text);
+  color: var(--mg-on-brand);
+  background: linear-gradient(135deg, var(--mg-big-from), var(--mg-big-to));
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 64px;
+  margin-bottom: var(--mg-space-gap);
+}
+
+.big svg {
+  stroke: var(--mg-on-brand);
+}
+
+.linkbtn {
+  border: 0;
+  background: none;
+  color: var(--mg-link);
+  cursor: pointer;
+  padding: 0;
+  font: inherit;
+  min-height: var(--mg-touch);
+}
+
+/* ---------- чипы ---------- */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mg-space-chip-gap);
+}
+
+.chip {
+  border: 1px solid var(--mg-separator);
+  background: var(--mg-bg);
+  color: var(--mg-text);
+  border-radius: var(--mg-radius-chip);
+  padding: 7px 12px;
+  font: var(--mg-type-chip);
+  cursor: pointer;
+  min-height: var(--mg-touch);
+}
+
+.chip.on {
+  background: var(--mg-button);
+  border-color: var(--mg-button);
+  color: var(--mg-button-text);
+}
+
+.chip.add {
+  color: var(--mg-link);
+  border-style: dashed;
+}
+
+.chip.small {
+  padding: 5px 7px;
+  font-size: 12px;
+  min-width: var(--mg-touch);
+}
+
+/* ---------- переключатель ---------- */
+.tog {
+  width: 51px;
+  height: 31px;
+  border-radius: 16px;
+  background: var(--mg-toggle-on);
+  position: relative;
+  flex: none;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+  /* зона касания 44 px при видимом размере 51×31 */
+  box-shadow: 0 0 0 7px transparent;
+}
+
+.tog::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  background: var(--mg-on-brand);
+  transition: right var(--mg-motion);
+}
+
+.tog.off {
+  background: var(--mg-separator);
+}
+
+.tog.off::after {
+  right: 23px;
+}
+
+/* ---------- поля ---------- */
+.inp {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--mg-separator);
+  gap: 10px;
+  min-height: var(--mg-touch);
+}
+
+.inp:last-child {
+  border: 0;
+  padding-bottom: 0;
+}
+
+.inp input,
+.inp select {
+  font-weight: 500;
+  color: var(--mg-link);
+  background: var(--mg-secondary-bg);
+  border: 0;
+  border-radius: var(--mg-radius-input);
+  padding: 6px 8px;
+  min-height: 36px;
+  max-width: 190px;
+}
+
+.field {
+  width: 100%;
+  border: 0;
+  border-radius: var(--mg-radius-input);
+  background: var(--mg-secondary-bg);
+  color: var(--mg-text);
+  padding: 10px 12px;
+  min-height: var(--mg-touch);
+}
+
+textarea.field {
+  min-height: 80px;
+  resize: vertical;
+}
+
+/* ---------- состояния ---------- */
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--mg-bg) 0%,
+    color-mix(in srgb, var(--mg-hint) 12%, var(--mg-bg)) 50%,
+    var(--mg-bg) 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.2s infinite linear;
+  border-radius: var(--mg-radius-card);
+  margin-bottom: var(--mg-space-gap);
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.state {
+  text-align: center;
+  padding: 24px 16px;
+}
+
+.state .mascot {
+  width: 120px;
+  margin: 0 auto 8px;
+}
+
+.state p {
+  margin: 0 0 14px;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 100px;
+  transform: translateX(-50%);
+  background: color-mix(in srgb, var(--mg-text) 82%, transparent);
+  color: var(--mg-bg);
+  padding: 10px 16px;
+  border-radius: 14px;
+  font: 500 14px var(--mg-font-text);
+  z-index: 30;
+  max-width: calc(100% - 32px);
+  text-align: center;
+}
+
+/* ---------- нижняя навигация ---------- */
+.tabs {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  background: var(--mg-bg);
+  border-top: 1px solid var(--mg-separator);
+  padding: 6px 4px calc(10px + var(--tg-viewport-safe-area-inset-bottom, 0px));
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+.tabs a {
+  text-align: center;
+  font-size: 11px;
+  color: var(--mg-hint);
+  text-decoration: none;
+  min-height: var(--mg-touch);
+  padding-top: 2px;
+}
+
+.tabs svg {
+  display: block;
+  margin: 0 auto 2px;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tabs a.active {
+  color: var(--mg-link);
+}
+
+/* ---------- заменители нативных кнопок вне Telegram ---------- */
+.fake-main {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 10px 12px calc(18px + var(--tg-viewport-safe-area-inset-bottom, 0px));
+  background: var(--mg-bg);
+  border-top: 1px solid var(--mg-separator);
+}
+
+.fake-back {
+  align-self: flex-start;
+  border: 0;
+  background: none;
+  color: var(--mg-link);
+  font: 400 15px var(--mg-font-text);
+  padding: 10px var(--mg-space-screen) 0;
+  min-height: var(--mg-touch);
+  cursor: pointer;
+}
+
+/* ---------- маскот ---------- */
+.mascot svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Тихий режим и экраны «во время приступа»: без анимаций независимо от системы. */
+.no-motion,
+.no-motion * {
+  animation: none !important;
+  transition: none !important;
+}

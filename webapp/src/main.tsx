@@ -1,13 +1,21 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App';
-import { initTelegram } from './telegram';
-import './index.css';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { RouterProvider } from 'react-router';
+import { queryClient } from './api/hooks';
+import { router } from './app/router';
+import { setFixedNow } from './lib/time';
+import { MOCK_NOW } from './mock/data';
+import { initTelegram, isMock } from './telegram/init';
+import './design/app.css';
 
 initTelegram();
+if (isMock) setFixedNow(MOCK_NOW);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
   </StrictMode>,
 );
