@@ -58,7 +58,7 @@ func TestWorkerTick(t *testing.T) {
 	now := time.Date(2026, 11, 29, 12, 0, 30, 0, time.UTC) // 15:00:30 по Москве
 	mk := func(fireAt time.Time) db.Reminder {
 		r, err := q.CreateReminder(ctx, db.CreateReminderParams{
-			UserID: userID, Kind: "daily_checkin", LocalTime: ToPgTime(LocalTime{Hour: 15}),
+			UserID: userID, Kind: "custom", LocalTime: ToPgTime(LocalTime{Hour: 15}),
 			DaysMask: int16(EveryDay), Tz: "Europe/Moscow", NextFireAt: fireAt,
 		})
 		if err != nil {

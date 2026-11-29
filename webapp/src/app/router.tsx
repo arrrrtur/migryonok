@@ -5,6 +5,10 @@ import { Today } from '../screens/Today';
 import { Calendar } from '../screens/Calendar';
 import { Dynamics } from '../screens/Dynamics';
 import { Settings } from '../screens/Settings';
+import { Onboarding } from '../screens/Onboarding';
+import { Kit } from '../screens/Kit';
+import { KitEdit } from '../screens/KitEdit';
+import { Notifications } from '../screens/Notifications';
 
 // Hash-роутер: у Mini App нет серверных путей, а Telegram открывает один URL.
 export const router = createHashRouter([
@@ -20,6 +24,10 @@ export const router = createHashRouter([
           { path: '/settings', element: <Settings /> },
         ],
       },
+      { path: '/onboarding', element: <Onboarding /> },
+      { path: '/kit', element: <Kit /> },
+      { path: '/kit/:id', element: <KitEdit /> },
+      { path: '/notifications', element: <Notifications /> },
     ],
   },
 ]);

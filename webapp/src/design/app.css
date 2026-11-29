@@ -467,6 +467,10 @@ textarea.field {
 }
 
 /* ---------- маскот ---------- */
+.mascot {
+  display: block;
+}
+
 .mascot svg {
   display: block;
   width: 100%;
@@ -488,4 +492,135 @@ textarea.field {
 .no-motion * {
   animation: none !important;
   transition: none !important;
+}
+
+.addchip {
+  display: flex;
+  gap: 6px;
+  flex-basis: 100%;
+}
+
+.addchip .field {
+  flex: 1;
+  border-radius: var(--mg-radius-chip);
+}
+
+/* ---------- онбординг ---------- */
+.ob {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(var(--tg-viewport-stable-height, 100vh) - 120px);
+}
+
+.ob-dots {
+  display: flex;
+  gap: 6px;
+  margin: 4px 0 18px;
+}
+
+.ob-dots i {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--mg-separator);
+}
+
+.ob-dots i.on {
+  background: var(--mg-button);
+}
+
+.ob .mascot {
+  width: 150px;
+  margin: 0 auto;
+}
+
+.ob .lead {
+  font-size: 15px;
+  margin: 0 0 14px;
+}
+
+.ob .tzlink {
+  color: var(--mg-link);
+}
+
+/* ---------- аптечка ---------- */
+.med {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--mg-separator);
+  flex-wrap: wrap;
+}
+
+.med:last-child {
+  border: 0;
+}
+
+button.med {
+  width: 100%;
+  background: none;
+  border-left: 0;
+  border-right: 0;
+  border-top: 0;
+  text-align: left;
+  cursor: pointer;
+  min-height: var(--mg-touch);
+}
+
+.pill {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.pill svg {
+  width: 20px;
+  height: 20px;
+}
+
+.usage {
+  flex-basis: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--mg-secondary-bg);
+  margin-left: 42px;
+}
+
+.usage i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.step button {
+  width: var(--mg-touch);
+  height: var(--mg-touch);
+  border-radius: 50%;
+  border: 0;
+  background: var(--mg-secondary-bg);
+  color: var(--mg-link);
+  font: 700 18px var(--mg-font-text);
+  cursor: pointer;
+}
+
+.formcol {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.formcol label {
+  font: var(--mg-type-label);
+  color: var(--mg-hint);
+  margin: 6px 4px 0;
 }

@@ -9,6 +9,8 @@ import {
   mainButton,
   miniApp,
   mockTelegramEnv,
+  popup,
+  requestWriteAccess,
   retrieveRawInitData,
   swipeBehavior,
   themeParams,
@@ -115,5 +117,32 @@ export function setVerticalSwipe(enabled: boolean) {
     if (swipeBehavior.enableVertical.isAvailable()) swipeBehavior.enableVertical();
   } else if (swipeBehavior.disableVertical.isAvailable()) {
     swipeBehavior.disableVertical();
+  }
+}
+
+/** Подтверждение нативным попапом Telegram; вне Telegram — window.confirm. */
+export async function confirmDialog(message: string, okText: string): Promise<boolean> {
+  if (isRealTelegram && popup.show.isAvailable()) {
+    const id = await popup.show({
+      message,
+      buttons: [{ id: 'ok', type: 'destructive', text: okText }, { type: 'cancel' }],
+    });
+    return id === 'ok';
+  }
+  return window.confirm(message);
+}
+
+/**
+ * Просит разрешение боту писать первым (нужно для напоминаний), если его ещё нет.
+ * Вне Telegram считаем, что разрешение есть.
+ */
+export async function askWriteAccess(): Promise<boolean> {
+  if (!isRealTelegram) return true;
+  if (!requestWriteAccess.isAvailable()) return false;
+  try {
+    const status = (await (requestWriteAccess() as unknown as Promise<string>)) ?? '';
+    return status === 'allowed';
+  } catch {
+    return false;
   }
 }

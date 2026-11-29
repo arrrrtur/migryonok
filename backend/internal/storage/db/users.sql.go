@@ -7,9 +7,17 @@ package db
 
 import (
 	"context"
-
-	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const deleteUser = `-- name: DeleteUser :exec
+DELETE FROM users WHERE id = $1
+`
+
+// Каскадно удаляет приступы, приёмы, аптечку, свои триггеры, дневные записи и напоминания.
+func (q *Queries) DeleteUser(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, deleteUser, id)
+	return err
+}
 
 const getUser = `-- name: GetUser :one
 SELECT id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at FROM users WHERE id = $1
@@ -30,6 +38,15 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const setUserOnboarded = `-- name: SetUserOnboarded :exec
+UPDATE users SET onboarded = true, updated_at = now() WHERE id = $1
+`
+
+func (q *Queries) SetUserOnboarded(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, setUserOnboarded, id)
+	return err
 }
 
 const setUserTimezone = `-- name: SetUserTimezone :exec
@@ -72,11 +89,11 @@ RETURNING id, first_name, username, locale, tz, onboarded, write_access, created
 `
 
 type UpsertUserParams struct {
-	ID        int64       `json:"id"`
-	FirstName string      `json:"first_name"`
-	Username  pgtype.Text `json:"username"`
-	Locale    string      `json:"locale"`
-	Tz        string      `json:"tz"`
+	ID        int64   `json:"id"`
+	FirstName string  `json:"first_name"`
+	Username  *string `json:"username"`
+	Locale    string  `json:"locale"`
+	Tz        string  `json:"tz"`
 }
 
 // Вызывается при каждом открытии Mini App: обновляет профиль из initData.

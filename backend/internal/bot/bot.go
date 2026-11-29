@@ -11,15 +11,20 @@ import (
 
 	tgbot "github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/arrrrtur/migryonok/backend/internal/reminders"
 	"github.com/arrrrtur/migryonok/backend/internal/storage/db"
 )
 
-const checkinPrefix = "checkin:"
+const (
+	checkinPrefix = "checkin:"
+	deletePrefix  = "delete:"
+)
 
 type Bot struct {
 	api       *tgbot.Bot
+	pool      *pgxpool.Pool
 	webAppURL string
 	log       *slog.Logger
 }
@@ -28,15 +33,17 @@ type Options struct {
 	Token         string
 	WebAppURL     string
 	WebhookSecret string
+	Pool          *pgxpool.Pool
 	Log           *slog.Logger
 }
 
 func New(o Options) (*Bot, error) {
-	b := &Bot{webAppURL: o.WebAppURL, log: o.Log}
+	b := &Bot{webAppURL: o.WebAppURL, pool: o.Pool, log: o.Log}
 
 	opts := []tgbot.Option{
 		tgbot.WithDefaultHandler(b.onDefault),
 		tgbot.WithCallbackQueryDataHandler(checkinPrefix, tgbot.MatchTypePrefix, b.onCheckin),
+		tgbot.WithCallbackQueryDataHandler(deletePrefix, tgbot.MatchTypePrefix, b.onDeleteConfirm),
 	}
 	if o.WebhookSecret != "" {
 		opts = append(opts, tgbot.WithWebhookSecretToken(o.WebhookSecret))
@@ -48,6 +55,7 @@ func New(o Options) (*Bot, error) {
 	}
 
 	api.RegisterHandler(tgbot.HandlerTypeMessageText, "/start", tgbot.MatchTypePrefix, b.onStart)
+	api.RegisterHandler(tgbot.HandlerTypeMessageText, "/delete", tgbot.MatchTypeExact, b.onDelete)
 	b.api = api
 
 	return b, nil

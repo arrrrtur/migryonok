@@ -1,13 +1,9 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"net/http"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
-
-	"github.com/arrrrtur/migryonok/backend/internal/reminders"
 	"github.com/arrrrtur/migryonok/backend/internal/storage/db"
 )
 
@@ -18,8 +14,21 @@ type meResponse struct {
 	Onboarded bool   `json:"onboarded"`
 	// DeviceTz отличается от Tz — фронт спрашивает «Похоже, вы в другом
 	// часовом поясе. Присылать напоминания по местному времени?».
-	DeviceTz   string `json:"device_tz,omitempty"`
-	TzMismatch bool   `json:"tz_mismatch"`
+	DeviceTz    string `json:"device_tz,omitempty"`
+	TzMismatch  bool   `json:"tz_mismatch"`
+	WriteAccess bool   `json:"write_access"`
+}
+
+func toMe(u db.User, deviceTZ string) meResponse {
+	return meResponse{
+		ID:          u.ID,
+		FirstName:   u.FirstName,
+		Tz:          u.Tz,
+		Onboarded:   u.Onboarded,
+		DeviceTz:    deviceTZ,
+		TzMismatch:  deviceTZ != "" && deviceTZ != u.Tz,
+		WriteAccess: u.WriteAccess,
+	}
 }
 
 // validTZ возвращает зону, если это корректное IANA-имя.
@@ -38,7 +47,8 @@ func validTZ(name string) (string, bool) {
 // getMe вызывается при каждом открытии Mini App: создаёт или обновляет
 // пользователя. Новому пользователю таймзона берётся с устройства.
 func (s *Server) getMe(w http.ResponseWriter, r *http.Request) {
-	tg := InitData(r.Context()).User
+	data := InitData(r.Context())
+	tg := data.User
 	deviceTZ, ok := validTZ(r.Header.Get(TimezoneHeader))
 
 	initialTZ := deviceTZ
@@ -51,28 +61,75 @@ func (s *Server) getMe(w http.ResponseWriter, r *http.Request) {
 		locale = "ru"
 	}
 
-	u, err := db.New(s.Pool).UpsertUser(r.Context(), db.UpsertUserParams{
+	var username *string
+	if tg.Username != "" {
+		username = &tg.Username
+	}
+
+	q := db.New(s.Pool)
+
+	u, err := q.UpsertUser(r.Context(), db.UpsertUserParams{
 		ID:        tg.ID,
 		FirstName: tg.FirstName,
-		Username:  pgtype.Text{String: tg.Username, Valid: tg.Username != ""},
+		Username:  username,
 		Locale:    locale,
 		Tz:        initialTZ,
 	})
 	if err != nil {
-		s.Log.Error("upsert user", "err", err)
-		writeError(w, http.StatusInternalServerError, "internal error")
-
+		s.fail(w, r, "upsert user", err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, meResponse{
-		ID:         u.ID,
-		FirstName:  u.FirstName,
-		Tz:         u.Tz,
-		Onboarded:  u.Onboarded,
-		DeviceTz:   deviceTZ,
-		TzMismatch: ok && deviceTZ != u.Tz,
-	})
+	// Telegram сообщает в initData, что пользователь уже разрешил боту писать.
+	if tg.AllowsWrite && !u.WriteAccess {
+		if err := q.SetUserWriteAccess(r.Context(), db.SetUserWriteAccessParams{ID: u.ID, WriteAccess: true}); err != nil {
+			s.fail(w, r, "write access", err)
+			return
+		}
+
+		u.WriteAccess = true
+	}
+
+	writeJSON(w, http.StatusOK, toMe(u, deviceTZ))
+}
+
+// patchMe сохраняет результат requestWriteAccess.
+func (s *Server) patchMe(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		WriteAccess *bool `json:"write_access"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+
+	ctx := r.Context()
+	q := db.New(s.Pool)
+
+	if body.WriteAccess != nil {
+		if err := q.SetUserWriteAccess(ctx, db.SetUserWriteAccessParams{ID: userID(ctx), WriteAccess: *body.WriteAccess}); err != nil {
+			s.fail(w, r, "write access", err)
+			return
+		}
+	}
+
+	u, err := q.GetUser(ctx, userID(ctx))
+	if err != nil {
+		s.fail(w, r, "get user", err)
+		return
+	}
+
+	deviceTZ, _ := validTZ(r.Header.Get(TimezoneHeader))
+	writeJSON(w, http.StatusOK, toMe(u, deviceTZ))
+}
+
+// deleteMe удаляет пользователя и все его данные (каскадом в БД).
+func (s *Server) deleteMe(w http.ResponseWriter, r *http.Request) {
+	if err := db.New(s.Pool).DeleteUser(r.Context(), userID(r.Context())); err != nil {
+		s.fail(w, r, "delete user", err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // putTimezone меняет таймзону пользователя и пересчитывает next_fire_at
@@ -81,8 +138,7 @@ func (s *Server) putTimezone(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Tz string `json:"tz"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "bad json")
+	if !decode(w, r, &body) {
 		return
 	}
 
@@ -92,56 +148,13 @@ func (s *Server) putTimezone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	loc, _ := time.LoadLocation(tz)
-	userID := InitData(r.Context()).User.ID
-	now := s.Now()
-
 	ctx := r.Context()
 
-	tx, err := s.Pool.Begin(ctx)
+	err := s.inTx(ctx, func(q *db.Queries) error {
+		return setTimezone(ctx, q, userID(ctx), tz, s.Now())
+	})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	defer tx.Rollback(ctx) //nolint:errcheck // после Commit вернёт ErrTxClosed, это нормально
-
-	q := db.New(tx)
-
-	if err := q.SetUserTimezone(ctx, db.SetUserTimezoneParams{ID: userID, Tz: tz}); err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-
-	list, err := q.ListUserRecurringReminders(ctx, userID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-
-	for _, rem := range list {
-		lt, err := reminders.FromPgTime(rem.LocalTime)
-		if err != nil {
-			continue
-		}
-
-		mask, err := reminders.DaysMaskFromDB(rem.DaysMask)
-		if err != nil {
-			continue
-		}
-
-		next, err := reminders.NextFireAt(lt, loc, mask, now)
-		if err != nil {
-			continue
-		}
-
-		if err := q.RetimeReminder(ctx, db.RetimeReminderParams{ID: rem.ID, Tz: tz, NextFireAt: next}); err != nil {
-			writeError(w, http.StatusInternalServerError, "internal error")
-			return
-		}
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
+		s.fail(w, r, "set timezone", err)
 		return
 	}
 

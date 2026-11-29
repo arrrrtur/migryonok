@@ -52,6 +52,7 @@ func run(log *slog.Logger) error {
 		Token:         cfg.BotToken,
 		WebAppURL:     cfg.WebAppURL,
 		WebhookSecret: cfg.BotWebhookSecret,
+		Pool:          pool,
 		Log:           log,
 	})
 	if err != nil {

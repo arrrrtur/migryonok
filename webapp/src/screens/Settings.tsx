@@ -1,11 +1,92 @@
-import { EmptyState } from '../components/ui';
+import { useNavigate } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { api } from '../api/client';
+import { useMe } from '../api/hooks';
+import { Card, Label, Query } from '../components/ui';
+import { useToast } from '../components/useToast';
 import { t } from '../i18n/ru';
+import { tzOptions } from '../lib/time';
+import { confirmDialog, haptic } from '../telegram/init';
 
-// Заглушка вкладки: экран появится в следующих изменениях OpenSpec.
+function Cell({ title, hint, to }: { title: string; hint: string; to: string }) {
+  const nav = useNavigate();
+  return (
+    <button type="button" className="cell" onClick={() => nav(to)}>
+      <div className="grow">
+        {title}
+        <div className="hint">{hint}</div>
+      </div>
+      <span className="chev" aria-hidden="true">›</span>
+    </button>
+  );
+}
+
 export function Settings() {
+  const me = useMe();
+  const qc = useQueryClient();
+  const nav = useNavigate();
+  const [toast, showToast] = useToast();
+
+  const changeTz = async (tz: string) => {
+    try {
+      await api.setTimezone(tz);
+      await qc.invalidateQueries();
+      haptic.success();
+    } catch {
+      showToast(t.common.saveError);
+    }
+  };
+
+  const deleteAll = async () => {
+    if (!(await confirmDialog(t.settings.deleteConfirm, t.common.delete))) return;
+    try {
+      await api.deleteMe();
+      qc.clear();
+      showToast(t.settings.deleted);
+      nav('/onboarding', { replace: true });
+    } catch {
+      showToast(t.common.saveError);
+    }
+  };
+
   return (
     <main className="screen with-tabs">
-      <EmptyState text={t.appSubtitle} />
+      <p className="h-xl">{t.settings.title}</p>
+      <Query q={me}>
+        {(m) => (
+          <>
+            <Card>
+              <Cell title={t.settings.kit} hint={t.settings.kitHint} to="/kit" />
+              <Cell title={t.settings.notifications} hint={t.settings.notificationsHint} to="/notifications" />
+            </Card>
+
+            {m.tz_mismatch && m.device_tz && (
+              <Card>
+                <p style={{ margin: '0 0 10px' }}>{t.settings.tzMismatch(m.device_tz)}</p>
+                <button type="button" className="btn ghost" onClick={() => void changeTz(m.device_tz!)}>
+                  {t.settings.tzAccept}
+                </button>
+              </Card>
+            )}
+
+            <Label>{t.settings.tz}</Label>
+            <Card>
+              <div className="inp">
+                <label htmlFor="set-tz">{t.settings.tz}</label>
+                <select id="set-tz" value={m.tz} onChange={(e) => void changeTz(e.target.value)}>
+                  {tzOptions(m.tz).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              </div>
+            </Card>
+
+            <p className="hint" style={{ margin: '14px 4px' }}>{t.settings.about}</p>
+            <button type="button" className="btn danger" onClick={() => void deleteAll()}>
+              {t.settings.deleteAll}
+            </button>
+          </>
+        )}
+      </Query>
+      {toast}
     </main>
   );
 }

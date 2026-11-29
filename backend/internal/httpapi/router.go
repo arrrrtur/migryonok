@@ -41,9 +41,15 @@ func (s *Server) Router() http.Handler {
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(Auth(s.BotToken, s.InitDataTTL, s.Now))
 		r.Get("/me", s.getMe)
+		r.Patch("/me", s.patchMe)
+		r.Delete("/me", s.deleteMe)
 		r.Put("/me/timezone", s.putTimezone)
-		// Дальше по спекам из openspec/specs: attacks, medications, triggers,
-		// day-logs, reminders, stats.
+		r.Post("/onboarding", s.postOnboarding)
+
+		r.Get("/medications", s.listMedications)
+		r.Post("/medications", s.postMedication)
+		r.Patch("/medications/{id}", s.patchMedication)
+		r.Put("/medications/{id}/reminder", s.putMedicationReminder)
 	})
 
 	return r
