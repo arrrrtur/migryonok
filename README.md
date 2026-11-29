@@ -17,7 +17,7 @@
 - Календарь-тепловая карта и месячная динамика.
 
 Требования описаны в [`openspec/specs`](openspec/specs), исследование ниши и макеты — по ссылкам в
-[CLAUDE.md](CLAUDE.md#источники).
+[AGENTS.md](AGENTS.md#источники).
 
 ## Стек
 
@@ -69,6 +69,11 @@ openspec/           спецификации и изменения (spec-driven 
    или `Settings → Advanced → Experimental → Enable webview inspecting` в Telegram Desktop.
 
 Остальные команды: `make help`.
+
+## Правила
+
+Код, линтеры, ветки и формат коммитов (Conventional Commits) описаны в [AGENTS.md](AGENTS.md).
+Перед коммитом: `make lint` (автоисправления — `make lint-fix`).
 
 ## Разработка через OpenSpec
 
