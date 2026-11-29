@@ -1,0 +1,20 @@
+-- name: UpsertUser :one
+-- Вызывается при каждом открытии Mini App: обновляет профиль из initData.
+-- Таймзону здесь не трогаем: её смена идёт через подтверждение пользователя.
+INSERT INTO users (id, first_name, username, locale, tz)
+VALUES (@id, @first_name, sqlc.narg('username'), @locale, @tz)
+ON CONFLICT (id) DO UPDATE
+SET first_name = EXCLUDED.first_name,
+    username   = EXCLUDED.username,
+    locale     = EXCLUDED.locale,
+    updated_at = now()
+RETURNING *;
+
+-- name: GetUser :one
+SELECT * FROM users WHERE id = @id;
+
+-- name: SetUserTimezone :exec
+UPDATE users SET tz = @tz, updated_at = now() WHERE id = @id;
+
+-- name: SetUserWriteAccess :exec
+UPDATE users SET write_access = @write_access, updated_at = now() WHERE id = @id;

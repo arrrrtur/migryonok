@@ -1,0 +1,41 @@
+schema: spec-driven
+
+context: |
+  Language: ru
+  All artifacts must be written in ru.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+
+  Проект: «Мигрёнок» — дневник головной боли в виде Telegram Mini App + бот @migryonok_bot.
+  Принцип продукта: приступ записывается за 3 тапа и 10 секунд, все детали необязательны.
+  Приложение не ставит диагнозов и не советует препараты.
+
+  Стек: backend и бот на Go (chi, go-telegram/bot, PostgreSQL через pgx + sqlc, миграции goose),
+  фронт — React + Vite + TypeScript + @telegram-apps/sdk-react. Монорепо: backend/, webapp/.
+
+  Время: все моменты в БД — timestamptz (UTC). У событий храним tz (IANA) и local_date
+  на момент записи; календарь и «дни с болью» считаются по local_date. Напоминания:
+  источник правды — local_time + days_mask + tz, next_fire_at (UTC) — вычисляемый кэш.
+
+  Подробности: CLAUDE.md в корне репозитория.
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing

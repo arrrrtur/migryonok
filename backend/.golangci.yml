@@ -1,0 +1,85 @@
+# golangci-lint v2. Запуск: make lint (из корня), автоисправления: make lint-fix.
+version: "2"
+
+linters:
+  # standard: errcheck, govet, ineffassign, staticcheck, unused.
+  default: standard
+  enable:
+    # Стиль и читаемость
+    - wsl_v5         # пустые строки: отделять блоки, return, присваивания от if и т. п.
+    - whitespace     # лишние пустые строки в начале и конце блоков
+    - gocritic
+    - revive
+    - misspell
+    - usestdlibvars  # http.MethodGet вместо "GET" и т. п.
+    - unconvert
+    - modernize
+    - perfsprint
+    # Ошибки и корректность
+    - errorlint      # errors.Is/As и %w вместо сравнения и %v
+    - unparam
+    - copyloopvar
+    - exhaustive     # switch по enum перечисляет все значения
+    - nolintlint     # //nolint только с конкретным линтером и объяснением
+    # HTTP, контекст, БД
+    - bodyclose
+    - noctx
+    - contextcheck
+    - sqlclosecheck
+    - rowserrcheck
+    # Безопасность
+    - gosec
+
+  settings:
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment  # порядок полей ради памяти — не наша забота
+        - shadow          # затенение err слишком шумное
+    staticcheck:
+      checks:
+        - all
+        - -ST1000  # комментарий пакета не обязателен в каждом файле
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - style
+        - performance
+      disabled-checks:
+        - whyNoLint  # это делает nolintlint
+        - hugeParam     # строки sqlc ~200 байт: копирование дешевле, чем путаница с указателями
+        - rangeValCopy  # то же для range по результатам запросов
+    revive:
+      rules:
+        - name: exported
+          disabled: true  # комментарии к экспортируемому пишем по-русски и по делу, не по шаблону
+    misspell:
+      locale: US
+    exhaustive:
+      default-signifies-exhaustive: true
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
+  exclusions:
+    # Код sqlc (internal/storage/db) помечен «Code generated … DO NOT EDIT».
+    generated: lax
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters:
+          - gosec
+          - noctx
+          - unparam
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    gofmt:
+      simplify: true
+    goimports:
+      local-prefixes:
+        - github.com/arrrrtur/migryonok
