@@ -50,6 +50,18 @@ func (s *Server) Router() http.Handler {
 		r.Post("/medications", s.postMedication)
 		r.Patch("/medications/{id}", s.patchMedication)
 		r.Put("/medications/{id}/reminder", s.putMedicationReminder)
+
+		r.Get("/triggers", s.listTriggers)
+		r.Post("/triggers", s.postTrigger)
+
+		r.Get("/attacks", s.listAttacks)
+		r.Post("/attacks", s.postAttack)
+		r.Get("/attacks/{id}", s.getAttack)
+		r.Patch("/attacks/{id}", s.patchAttack)
+		r.Delete("/attacks/{id}", s.deleteAttack)
+		r.Post("/attacks/{id}/intakes", s.postIntake)
+		r.Patch("/intakes/{id}", s.patchIntake)
+		r.Delete("/intakes/{id}", s.deleteIntake)
 	})
 
 	return r

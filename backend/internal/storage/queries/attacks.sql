@@ -1,0 +1,48 @@
+-- name: CreateAttack :one
+INSERT INTO attacks (
+    user_id, started_at, ended_at, tz, local_date, intensity, duration_bucket, zones, side_pattern,
+    radiates, character, symptoms, note, intensity_log, quiet_mode_used
+) VALUES (
+    @user_id, @started_at, sqlc.narg('ended_at'), @tz, @local_date, @intensity, sqlc.narg('duration_bucket'),
+    @zones, sqlc.narg('side_pattern'), @radiates, @character, @symptoms, @note, @intensity_log, @quiet_mode_used
+)
+RETURNING *;
+
+-- name: GetAttack :one
+SELECT * FROM attacks WHERE id = @id AND user_id = @user_id;
+
+-- name: UpdateAttack :one
+-- Полная запись полей: слияние частичного PATCH делается в Go.
+UPDATE attacks
+SET started_at = @started_at, ended_at = sqlc.narg('ended_at'), local_date = @local_date,
+    intensity = @intensity, duration_bucket = sqlc.narg('duration_bucket'), zones = @zones,
+    side_pattern = sqlc.narg('side_pattern'), radiates = @radiates, character = @character,
+    symptoms = @symptoms, note = @note, intensity_log = @intensity_log,
+    quiet_mode_used = @quiet_mode_used, updated_at = now()
+WHERE id = @id AND user_id = @user_id
+RETURNING *;
+
+-- name: DeleteAttack :execrows
+-- Связи с триггерами удаляются каскадом, приёмы лекарств остаются без ссылки на приступ.
+DELETE FROM attacks WHERE id = @id AND user_id = @user_id;
+
+-- name: ListAttacksByDates :many
+SELECT * FROM attacks
+WHERE user_id = @user_id AND local_date BETWEEN @from_date AND @to_date
+ORDER BY started_at;
+
+-- name: LastAttack :one
+SELECT * FROM attacks WHERE user_id = @user_id ORDER BY started_at DESC LIMIT 1;
+
+-- name: ListAttackTriggers :many
+SELECT attack_id, trigger_id FROM attack_triggers WHERE attack_id = ANY(@attack_ids::bigint[]);
+
+-- name: ClearAttackTriggers :exec
+DELETE FROM attack_triggers WHERE attack_id = @attack_id;
+
+-- name: AddAttackTriggers :exec
+-- Только системные триггеры и свои триггеры пользователя.
+INSERT INTO attack_triggers (attack_id, trigger_id)
+SELECT @attack_id, t.id FROM triggers t
+WHERE t.id = ANY(@trigger_ids::bigint[]) AND (t.user_id IS NULL OR t.user_id = @user_id::bigint)
+ON CONFLICT DO NOTHING;

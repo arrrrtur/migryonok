@@ -11,19 +11,24 @@ import (
 )
 
 type Attack struct {
-	ID        int64      `json:"id"`
-	UserID    int64      `json:"user_id"`
-	StartedAt time.Time  `json:"started_at"`
-	EndedAt   *time.Time `json:"ended_at"`
-	Tz        string     `json:"tz"`
-	LocalDate time.Time  `json:"local_date"`
-	Intensity int16      `json:"intensity"`
-	Locations []string   `json:"locations"`
-	Quality   *string    `json:"quality"`
-	Symptoms  []string   `json:"symptoms"`
-	Note      string     `json:"note"`
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
+	ID             int64      `json:"id"`
+	UserID         int64      `json:"user_id"`
+	StartedAt      time.Time  `json:"started_at"`
+	EndedAt        *time.Time `json:"ended_at"`
+	Tz             string     `json:"tz"`
+	LocalDate      time.Time  `json:"local_date"`
+	Intensity      int16      `json:"intensity"`
+	Symptoms       []string   `json:"symptoms"`
+	Note           string     `json:"note"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+	DurationBucket *string    `json:"duration_bucket"`
+	Zones          []byte     `json:"zones"`
+	SidePattern    *string    `json:"side_pattern"`
+	Radiates       []string   `json:"radiates"`
+	Character      []string   `json:"character"`
+	IntensityLog   []byte     `json:"intensity_log"`
+	QuietModeUsed  bool       `json:"quiet_mode_used"`
 }
 
 type AttackTrigger struct {
@@ -53,6 +58,7 @@ type MedIntake struct {
 	Dose         string    `json:"dose"`
 	Relief       *string   `json:"relief"`
 	CreatedAt    time.Time `json:"created_at"`
+	Qty          int16     `json:"qty"`
 }
 
 type Medication struct {
@@ -80,6 +86,7 @@ type Reminder struct {
 	Enabled      bool        `json:"enabled"`
 	CreatedAt    time.Time   `json:"created_at"`
 	UpdatedAt    time.Time   `json:"updated_at"`
+	AttackID     *int64      `json:"attack_id"`
 }
 
 type Trigger struct {
@@ -90,16 +97,19 @@ type Trigger struct {
 	Emoji     string    `json:"emoji"`
 	Archived  bool      `json:"archived"`
 	CreatedAt time.Time `json:"created_at"`
+	Sort      int16     `json:"sort"`
 }
 
 type User struct {
-	ID          int64     `json:"id"`
-	FirstName   string    `json:"first_name"`
-	Username    *string   `json:"username"`
-	Locale      string    `json:"locale"`
-	Tz          string    `json:"tz"`
-	Onboarded   bool      `json:"onboarded"`
-	WriteAccess bool      `json:"write_access"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID                int64     `json:"id"`
+	FirstName         string    `json:"first_name"`
+	Username          *string   `json:"username"`
+	Locale            string    `json:"locale"`
+	Tz                string    `json:"tz"`
+	Onboarded         bool      `json:"onboarded"`
+	WriteAccess       bool      `json:"write_access"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+	NotifyMedFollowup bool      `json:"notify_med_followup"`
+	NotifyPressure    bool      `json:"notify_pressure"`
 }

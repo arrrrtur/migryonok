@@ -55,3 +55,13 @@ SET local_time = @local_time, days_mask = @days_mask, tz = @tz, next_fire_at = @
     enabled = @enabled, updated_at = now()
 WHERE id = @id
 RETURNING *;
+
+-- name: CreateOneShotReminder :one
+-- Разовое напоминание («помогло?», «напомни через час»): local_time не нужен.
+INSERT INTO reminders (user_id, kind, days_mask, tz, med_intake_id, attack_id, next_fire_at)
+VALUES (@user_id, @kind, 0, @tz, sqlc.narg('med_intake_id'), sqlc.narg('attack_id'), @next_fire_at)
+RETURNING *;
+
+-- name: DisableIntakeFollowup :exec
+UPDATE reminders SET enabled = false, updated_at = now()
+WHERE med_intake_id = @med_intake_id AND kind = 'med_followup';

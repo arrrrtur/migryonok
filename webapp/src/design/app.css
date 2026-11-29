@@ -250,7 +250,15 @@ textarea {
   padding: 7px 12px;
   font: var(--mg-type-chip);
   cursor: pointer;
-  min-height: var(--mg-touch);
+  min-height: 36px;
+  position: relative;
+}
+
+/* Видимый чип 36 px как в макете, зона касания — 44 px. */
+.chip::after {
+  content: '';
+  position: absolute;
+  inset: -4px -2px;
 }
 
 .chip.on {
@@ -623,4 +631,244 @@ button.med {
   font: var(--mg-type-label);
   color: var(--mg-hint);
   margin: 6px 4px 0;
+}
+
+/* ---------- шкала боли ---------- */
+.scale {
+  text-align: center;
+}
+
+.face {
+  width: 150px;
+  height: 150px;
+  margin: -4px auto 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 54%, var(--face-bg) 0, var(--face-bg) 64px, transparent 65px);
+}
+
+.pv {
+  font: var(--mg-type-number-x-l);
+}
+
+.pl {
+  font-weight: 600;
+  margin: 2px 0 10px;
+}
+
+.pain-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: var(--mg-slider-height);
+  background: none;
+  margin: 0;
+  touch-action: pan-y;
+  --thumb-bg: var(--mg-on-brand);
+  --thumb-b: var(--mg-button);
+  --dim: transparent;
+}
+
+.pain-range::-webkit-slider-runnable-track {
+  height: var(--mg-slider-track);
+  border-radius: var(--mg-slider-track-radius);
+  background: linear-gradient(var(--dim), var(--dim)), var(--mg-pain-gradient);
+}
+
+.pain-range::-moz-range-track {
+  height: var(--mg-slider-track);
+  border-radius: var(--mg-slider-track-radius);
+  background: linear-gradient(var(--dim), var(--dim)), var(--mg-pain-gradient);
+}
+
+.pain-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: var(--mg-slider-thumb);
+  height: var(--mg-slider-thumb);
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: var(--mg-slider-thumb-border) solid var(--thumb-b);
+  margin-top: -12px;
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--mg-quiet-bg) 25%, transparent);
+}
+
+.pain-range::-moz-range-thumb {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: var(--mg-slider-thumb-border) solid var(--thumb-b);
+}
+
+.pain-range:focus-visible {
+  outline: 2px solid var(--thumb-b);
+  outline-offset: 4px;
+  border-radius: 10px;
+}
+
+.pain-range.quiet {
+  --thumb-bg: var(--mg-quiet-thumb);
+  --thumb-b: var(--mg-quiet-ink);
+  --dim: var(--mg-slider-quiet-dim);
+  margin-top: 14px;
+}
+
+.ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--mg-hint);
+  padding: 0 16px;
+}
+
+/* ---------- зоны головы ---------- */
+.head2d-wrap {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.head2d {
+  margin: 0;
+  text-align: center;
+}
+
+.head2d svg {
+  width: 100%;
+  max-width: 170px;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+
+.zone {
+  fill: color-mix(in srgb, var(--mg-hint) 18%, transparent);
+  stroke: var(--mg-bg);
+  stroke-width: 2;
+  cursor: pointer;
+  transition: fill 0.15s;
+  outline: none;
+}
+
+.zone:focus-visible {
+  stroke: var(--mg-button);
+}
+
+.zone.on {
+  fill: var(--mg-zone-on);
+}
+
+.zone.ep {
+  fill: var(--mg-zone-epicenter);
+}
+
+.head-outline {
+  fill: none;
+  stroke: color-mix(in srgb, var(--mg-hint) 45%, transparent);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
+.head-face {
+  fill: var(--mg-text);
+  stroke: var(--mg-text);
+  pointer-events: none;
+}
+
+.head-face path {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.zl3 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.zl3 button {
+  border: 0;
+  border-radius: 14px;
+  padding: 5px 10px;
+  font: 500 13px var(--mg-font-text);
+  cursor: pointer;
+  background: var(--mg-zone-chip);
+  color: var(--mg-zone-chip-ink);
+  min-height: 32px;
+}
+
+.zl3 button.ep {
+  background: var(--mg-zone-epicenter);
+  color: var(--mg-on-brand);
+}
+
+.side {
+  margin-top: 8px;
+  font-size: 14px;
+}
+
+.side b {
+  color: var(--mg-zone-epicenter);
+}
+
+/* ---------- запись ---------- */
+.dur {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.dur > div {
+  background: var(--mg-secondary-bg);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.dur small {
+  display: block;
+  color: var(--mg-hint);
+  font-size: 12px;
+}
+
+.dur b,
+.dur input {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.dur input {
+  border: 0;
+  background: none;
+  color: var(--mg-text);
+  padding: 0;
+  font-family: var(--mg-font-text);
+  width: 100%;
+}
+
+.notice {
+  background: color-mix(in srgb, var(--mg-warn) 16%, var(--mg-bg));
+  border-radius: var(--mg-radius-card);
+  padding: 12px 14px;
+  font-size: 13px;
+  margin: 8px 0 10px;
+}
+
+.notice .btn {
+  margin-top: 8px;
+}
+
+.rec-title {
+  font: var(--mg-type-title);
+  margin: 2px 4px 10px;
+}
+
+.inline-time {
+  border: 0;
+  background: var(--mg-secondary-bg);
+  color: var(--mg-link);
+  border-radius: 6px;
+  padding: 0 4px;
+  font-size: 16px;
+  min-height: 28px;
 }

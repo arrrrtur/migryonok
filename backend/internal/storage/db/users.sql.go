@@ -20,7 +20,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id int64) error {
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at FROM users WHERE id = $1
+SELECT id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
@@ -36,6 +36,8 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 		&i.WriteAccess,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.NotifyMedFollowup,
+		&i.NotifyPressure,
 	)
 	return i, err
 }
@@ -85,7 +87,7 @@ SET first_name = EXCLUDED.first_name,
     username   = EXCLUDED.username,
     locale     = EXCLUDED.locale,
     updated_at = now()
-RETURNING id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at
+RETURNING id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure
 `
 
 type UpsertUserParams struct {
@@ -117,6 +119,8 @@ func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (User, e
 		&i.WriteAccess,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.NotifyMedFollowup,
+		&i.NotifyPressure,
 	)
 	return i, err
 }
