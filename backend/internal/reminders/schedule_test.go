@@ -81,6 +81,41 @@ func TestNextFireAt(t *testing.T) {
 			after: "2026-11-30T10:00:00Z", want: "2026-12-06T18:00:00Z",
 		},
 		{
+			name: "Бишкек UTC+6: 15:00 приходит в 09:00 UTC",
+			tz:   "Asia/Bishkek", local: "15:00", mask: EveryDay,
+			after: "2026-11-29T05:00:00Z", want: "2026-11-29T09:00:00Z",
+		},
+		{
+			name: "через полночь UTC назад: Москва 02:00 = 23:00 UTC предыдущего дня",
+			tz:   "Europe/Moscow", local: "02:00", mask: EveryDay,
+			after: "2026-11-29T10:00:00Z", want: "2026-11-29T23:00:00Z",
+		},
+		{
+			name: "через полночь UTC вперёд: Лос-Анджелес 20:00 = 04:00 UTC следующего дня",
+			tz:   "America/Los_Angeles", local: "20:00", mask: EveryDay,
+			after: "2026-11-29T10:00:00Z", want: "2026-11-30T04:00:00Z",
+		},
+		{
+			name: "только понедельник в Москве в 02:00: отправка в воскресенье по UTC",
+			tz:   "Europe/Moscow", local: "02:00", mask: 1,
+			after: "2026-11-25T00:00:00Z", want: "2026-11-29T23:00:00Z",
+		},
+		{
+			name: "будни: из пятницы после времени — в понедельник",
+			tz:   "Europe/Moscow", local: "09:00", mask: 0b0011111,
+			after: "2026-11-27T07:00:00Z", want: "2026-11-30T06:00:00Z",
+		},
+		{
+			name: "Берлин накануне перехода на летнее время, следующий день уже UTC+2",
+			tz:   "Europe/Berlin", local: "15:00", mask: EveryDay,
+			after: "2026-03-28T15:00:00Z", want: "2026-03-29T13:00:00Z",
+		},
+		{
+			name: "Берлин накануне перехода на зимнее время, следующий день уже UTC+1",
+			tz:   "Europe/Berlin", local: "15:00", mask: EveryDay,
+			after: "2026-10-24T14:00:00Z", want: "2026-10-25T14:00:00Z",
+		},
+		{
 			name: "полночь в зоне с отрицательным смещением",
 			tz:   "America/Los_Angeles", local: "00:00", mask: EveryDay,
 			after: "2026-11-29T07:59:00Z", want: "2026-11-29T08:00:00Z",

@@ -4,22 +4,19 @@ package bot
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 
 	tgbot "github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 	"github.com/jackc/pgx/v5/pgxpool"
-
-	"github.com/arrrrtur/migryonok/backend/internal/reminders"
-	"github.com/arrrrtur/migryonok/backend/internal/storage/db"
 )
 
 const (
-	checkinPrefix = "checkin:"
-	deletePrefix  = "delete:"
+	checkinPrefix    = "checkin:"
+	reliefPrefix     = "relief:"
+	preventivePrefix = "took:"
+	deletePrefix     = "delete:"
 )
 
 type Bot struct {
@@ -45,6 +42,8 @@ func New(o Options) (*Bot, error) {
 		tgbot.WithCallbackQueryDataHandler(checkinPrefix, tgbot.MatchTypePrefix, b.onCheckin),
 		tgbot.WithCallbackQueryDataHandler(deletePrefix, tgbot.MatchTypePrefix, b.onDeleteConfirm),
 		tgbot.WithCallbackQueryDataHandler(attackEndPrefix, tgbot.MatchTypePrefix, b.onAttackEnd),
+		tgbot.WithCallbackQueryDataHandler(reliefPrefix, tgbot.MatchTypePrefix, b.onRelief),
+		tgbot.WithCallbackQueryDataHandler(preventivePrefix, tgbot.MatchTypePrefix, b.onPreventiveTaken),
 	}
 	if o.WebhookSecret != "" {
 		opts = append(opts, tgbot.WithWebhookSecretToken(o.WebhookSecret))
@@ -100,56 +99,22 @@ func (b *Bot) onDefault(ctx context.Context, api *tgbot.Bot, u *models.Update) {
 	})
 }
 
-// onCheckin обрабатывает ответ на вечерний чек-ин «Голова сегодня болела?».
-// TODO(spec reminders): записать day_logs по local_date пользователя.
-func (b *Bot) onCheckin(ctx context.Context, api *tgbot.Bot, u *models.Update) {
-	cq := u.CallbackQuery
-	answer := strings.TrimPrefix(cq.Data, checkinPrefix)
-
-	reply := map[string]string{
-		"none":   "Отлично, отметил спокойный день 🌿",
-		"mild":   "Записал. Если захочется, добавь детали в дневнике.",
-		"strong": "Сочувствую. Запиши детали, когда станет легче.",
-	}[answer]
-	if reply == "" {
-		reply = "Записал."
-	}
-
-	_, _ = api.AnswerCallbackQuery(ctx, &tgbot.AnswerCallbackQueryParams{CallbackQueryID: cq.ID, Text: reply})
-}
-
-// SendReminder реализует reminders.Sender.
-func (b *Bot) SendReminder(ctx context.Context, r db.Reminder) error {
-	p := &tgbot.SendMessageParams{ChatID: r.UserID}
-	switch r.Kind {
-	case "daily_checkin":
-		p.Text = "Как голова сегодня?"
-		p.ReplyMarkup = &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
-			{Text: "Не болела", CallbackData: checkinPrefix + "none"},
-			{Text: "Слегка", CallbackData: checkinPrefix + "mild"},
-			{Text: "Сильно", CallbackData: checkinPrefix + "strong"},
-		}}}
-	case "preventive_med":
-		p.Text = "Время профилактической таблетки 💊"
-	case "rest_check":
-		if err := b.restCheck(ctx, r, p); err != nil {
-			if errors.Is(err, errSkip) {
-				return nil
-			}
-
-			return err
+// Setup настраивает кнопку меню (открывает Mini App) и список команд. Ошибки не фатальны.
+func (b *Bot) Setup(ctx context.Context) {
+	if b.webAppURL != "" {
+		_, err := b.api.SetChatMenuButton(ctx, &tgbot.SetChatMenuButtonParams{
+			MenuButton: models.MenuButtonWebApp{Type: models.MenuButtonTypeWebApp, Text: "Дневник", WebApp: models.WebAppInfo{URL: b.webAppURL}},
+		})
+		if err != nil {
+			b.log.Warn("set menu button", "err", err)
 		}
-	case "med_followup":
-		p.Text = "Прошло два часа. Таблетка помогла?"
-		// TODO(spec medications): кнопки «нет / частично / полностью» → med_intakes.relief.
-	default:
-		p.Text = "Напоминание от Мигрёнка"
 	}
 
-	_, err := b.api.SendMessage(ctx, p)
-	if errors.Is(err, tgbot.ErrorForbidden) {
-		return reminders.ErrRecipientBlocked
+	_, err := b.api.SetMyCommands(ctx, &tgbot.SetMyCommandsParams{Commands: []models.BotCommand{
+		{Command: "start", Description: "Открыть дневник"},
+		{Command: "delete", Description: "Удалить все мои данные"},
+	}})
+	if err != nil {
+		b.log.Warn("set commands", "err", err)
 	}
-
-	return err
 }

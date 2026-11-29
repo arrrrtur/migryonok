@@ -17,6 +17,8 @@ export interface DiaryInput {
   today: string;
   /** Дни, когда в чек-ине ответили «не болела». */
   painFreeDays?: Set<string>;
+  /** Дата регистрации: серия не длиннее срока ведения дневника. */
+  since?: string;
 }
 
 /** Максимальная сила боли по локальным датам. */
@@ -57,7 +59,7 @@ export function computeToday(d: DiaryInput): Today {
   const monthStart = today.startOf('month');
 
   let streak = 0;
-  const first = d.attacks.reduce((min, a) => (a.local_date < min ? a.local_date : min), d.today);
+  const first = d.attacks.reduce((min, a) => (a.local_date < min ? a.local_date : min), d.since ?? d.today);
   for (let day = today; day.toISODate()! >= first; day = day.minus({ days: 1 })) {
     if (pain.has(day.toISODate()!)) break;
     streak++;
@@ -65,7 +67,8 @@ export function computeToday(d: DiaryInput): Today {
 
   let best = 0;
   let run = 0;
-  for (let day = monthStart; day <= today; day = day.plus({ days: 1 })) {
+  const bestFrom = d.since && d.since > monthStart.toISODate()! ? DateTime.fromISO(d.since) : monthStart;
+  for (let day = bestFrom; day <= today; day = day.plus({ days: 1 })) {
     run = pain.has(day.toISODate()!) ? 0 : run + 1;
     best = Math.max(best, run);
   }

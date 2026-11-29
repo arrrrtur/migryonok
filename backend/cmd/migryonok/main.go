@@ -92,6 +92,8 @@ func run(log *slog.Logger) error {
 		return srv.Shutdown(shutdownCtx)
 	})
 	g.Go(func() error {
+		b.Setup(ctx)
+
 		if cfg.BotWebhookURL != "" {
 			// Адрес webhook регистрируется один раз через setWebhook (см. README).
 			b.API().StartWebhook(ctx)

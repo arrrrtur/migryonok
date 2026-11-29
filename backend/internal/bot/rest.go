@@ -50,7 +50,7 @@ func (b *Bot) restCheck(ctx context.Context, r db.Reminder, p *tgbot.SendMessage
 	}
 
 	p.Text = "Прошёл час. Как вы?"
-	row := []models.InlineKeyboardButton{{Text: "Прошло", CallbackData: attackEndPrefix + strconv.FormatInt(a.ID, 10)}}
+	row := []models.InlineKeyboardButton{{Text: "Прошло", CallbackData: attackEndPrefix + itoa(a.ID)}}
 
 	if link := b.screenURL("quiet"); link != "" {
 		row = append(row, models.InlineKeyboardButton{Text: "Ещё болит", WebApp: &models.WebAppInfo{URL: link}})
@@ -84,5 +84,5 @@ func (b *Bot) onAttackEnd(ctx context.Context, api *tgbot.Bot, u *models.Update)
 	}
 
 	_, _ = api.AnswerCallbackQuery(ctx, &tgbot.AnswerCallbackQueryParams{CallbackQueryID: cq.ID})
-	b.editOrSend(ctx, cq, text)
+	b.editOrSend(ctx, cq, text, nil)
 }

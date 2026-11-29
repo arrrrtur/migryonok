@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"strconv"
 
 	tgbot "github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -39,20 +40,22 @@ func (b *Bot) onDeleteConfirm(ctx context.Context, api *tgbot.Bot, u *models.Upd
 	}
 
 	_, _ = api.AnswerCallbackQuery(ctx, &tgbot.AnswerCallbackQueryParams{CallbackQueryID: cq.ID})
-	b.editOrSend(ctx, cq, text)
+	b.editOrSend(ctx, cq, text, nil)
 }
 
-// editOrSend заменяет текст сообщения с кнопками (кнопки пропадают), а если это невозможно —
-// отправляет новое сообщение.
-func (b *Bot) editOrSend(ctx context.Context, cq *models.CallbackQuery, text string) {
+// editOrSend заменяет текст сообщения с кнопками (старые кнопки пропадают, markup — новые),
+// а если это невозможно — отправляет новое сообщение.
+func (b *Bot) editOrSend(ctx context.Context, cq *models.CallbackQuery, text string, markup models.ReplyMarkup) {
 	if msg := cq.Message.Message; msg != nil {
 		_, err := b.api.EditMessageText(ctx, &tgbot.EditMessageTextParams{
-			ChatID: msg.Chat.ID, MessageID: msg.ID, Text: text,
+			ChatID: msg.Chat.ID, MessageID: msg.ID, Text: text, ReplyMarkup: markup,
 		})
 		if err == nil {
 			return
 		}
 	}
 
-	_, _ = b.api.SendMessage(ctx, &tgbot.SendMessageParams{ChatID: cq.From.ID, Text: text})
+	_, _ = b.api.SendMessage(ctx, &tgbot.SendMessageParams{ChatID: cq.From.ID, Text: text, ReplyMarkup: markup})
 }
+
+func itoa(v int64) string { return strconv.FormatInt(v, 10) }

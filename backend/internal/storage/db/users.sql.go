@@ -42,6 +42,22 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 	return i, err
 }
 
+const setUserNotify = `-- name: SetUserNotify :exec
+UPDATE users SET notify_med_followup = $1, notify_pressure = $2, updated_at = now()
+WHERE id = $3
+`
+
+type SetUserNotifyParams struct {
+	NotifyMedFollowup bool  `json:"notify_med_followup"`
+	NotifyPressure    bool  `json:"notify_pressure"`
+	ID                int64 `json:"id"`
+}
+
+func (q *Queries) SetUserNotify(ctx context.Context, arg SetUserNotifyParams) error {
+	_, err := q.db.Exec(ctx, setUserNotify, arg.NotifyMedFollowup, arg.NotifyPressure, arg.ID)
+	return err
+}
+
 const setUserOnboarded = `-- name: SetUserOnboarded :exec
 UPDATE users SET onboarded = true, updated_at = now() WHERE id = $1
 `

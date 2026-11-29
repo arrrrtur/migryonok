@@ -92,6 +92,7 @@ const diary = (): DiaryInput => ({
   medications,
   triggers,
   today: now().setZone(me.tz).toISODate()!,
+  since: '2026-09-01',
 });
 
 function withUsage(list: Medication[]): Medication[] {

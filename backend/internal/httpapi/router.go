@@ -63,6 +63,9 @@ func (s *Server) Router() http.Handler {
 		r.Get("/stats", s.getStats)
 		r.Post("/reports/pdf", s.postReport)
 
+		r.Get("/reminders", s.getReminders)
+		r.Patch("/reminders", s.patchReminders)
+
 		r.Get("/attacks", s.listAttacks)
 		r.Post("/attacks", s.postAttack)
 		r.Get("/attacks/{id}", s.getAttack)
