@@ -4,10 +4,12 @@ include .env
 export
 endif
 
-.PHONY: help db-up db-down backend webapp test test-integration sqlc lint build specs
+.PHONY: help db-up db-down backend webapp test test-integration sqlc lint lint-fix build specs
+
+GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 
 help: ## Список команд
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-18s %s\n", $$1, $$2}'
+	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-18s %s\n", $$1, $$2}'
 
 db-up: ## Поднять Postgres в Docker
 	docker compose up -d --wait postgres
@@ -21,9 +23,17 @@ backend: ## Запустить API + бота + планировщик (мигр
 webapp: ## Запустить Mini App в режиме разработки (http://localhost:5173)
 	cd webapp && npm run dev
 
-test: ## Unit-тесты backend + сборка webapp
-	cd backend && go vet ./... && go test ./...
-	cd webapp && npm run lint && npm run build
+lint: ## Линтеры: golangci-lint (backend, конфиг backend/.golangci.yml) + oxlint (webapp)
+	cd backend && go vet ./... && $(GOLANGCI_LINT) run
+	cd webapp && npm run lint
+
+lint-fix: ## Автоисправления линтеров и форматирование
+	cd backend && $(GOLANGCI_LINT) run --fix
+	cd webapp && npm run lint -- --fix
+
+test: lint ## Линтеры + unit-тесты backend + сборка webapp
+	cd backend && go test ./...
+	cd webapp && npm run build
 
 test-integration: ## Тесты backend с реальной БД (нужен make db-up)
 	cd backend && TEST_DATABASE_URL="$(DATABASE_URL)" go test ./...
