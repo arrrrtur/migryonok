@@ -29,9 +29,25 @@ for (const theme of ['light', 'dark'] as const) {
       await page.waitForTimeout(400);
       await page.screenshot({
         path: `e2e/__screenshots__/${s.name}-${theme}.png`,
-        fullPage: true,
+        fullPage: !process.env.VIEWPORT_ONLY,
         animations: 'disabled',
       });
     });
   }
+}
+
+// Отдельный кадр 3D-головы с отмеченными зонами: касания по центру (лоб) и сбоку.
+for (const theme of ['light', 'dark'] as const) {
+  test(`record-head ${theme}`, async ({ page }) => {
+    await page.goto(`/?mock=1&theme=${theme}#/record`);
+    const head = page.locator('.h3c');
+    await head.waitFor();
+    await page.waitForTimeout(600);
+    const box = (await head.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.3);
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.3);
+    await page.mouse.click(box.x + box.width * 0.62, box.y + box.height * 0.42);
+    await page.waitForTimeout(300);
+    await page.locator('.card.h3').screenshot({ path: `e2e/__screenshots__/record-head-${theme}.png` });
+  });
 }

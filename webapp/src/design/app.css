@@ -872,3 +872,67 @@ button.med {
   font-size: 16px;
   min-height: 28px;
 }
+
+/* ---------- 3D-голова ---------- */
+.h3 {
+  padding: 10px;
+}
+
+.h3c {
+  position: relative;
+  height: 300px;
+  border-radius: 12px;
+  background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--mg-button) 10%, var(--mg-bg)), var(--mg-bg) 70%);
+  touch-action: none;
+  cursor: grab;
+  margin-bottom: 0;
+}
+
+.h3c:active {
+  cursor: grabbing;
+}
+
+.h3c canvas {
+  display: block;
+}
+
+.h3tip {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  background: color-mix(in srgb, var(--mg-text) 78%, transparent);
+  color: var(--mg-bg);
+  font: 600 12px var(--mg-font-text);
+  padding: 5px 10px;
+  border-radius: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.views {
+  display: flex;
+  gap: 4px;
+  margin: 8px 0;
+  background: var(--mg-secondary-bg);
+  border-radius: 10px;
+  padding: 3px;
+}
+
+.views button {
+  flex: 1;
+  border: 0;
+  background: none;
+  color: var(--mg-text);
+  font: 500 12px var(--mg-font-text);
+  padding: 7px 0;
+  border-radius: 8px;
+  cursor: pointer;
+  min-height: 38px;
+}
+
+.views button.on {
+  background: var(--mg-bg);
+  color: var(--mg-link);
+  font-weight: 600;
+}

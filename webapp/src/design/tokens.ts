@@ -82,6 +82,9 @@ export const ui = {
   headLight: ['#ebe5f6', '#f8f5ff', '#9d92bd'],
   headDark: ['#4a5870', '#5d6d88', '#26303f'],
   headEye: '#2a2540',
+  /** Свет сцены: небо и земля полусферного света. */
+  lightSky: '#ffffff',
+  lightGround: '#7a6f99',
 } as const;
 
 /** Тихий режим: всегда тёмный, независимо от темы Telegram. */

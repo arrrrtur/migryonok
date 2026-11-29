@@ -7,7 +7,7 @@ import type {
   Attack, Character, DurationBucket, Medication, Radiate, SidePattern, Symptom, Trigger, Zone, ZoneId,
 } from '../api/types';
 import { AddChip } from '../components/AddChip';
-import { HeadZones2D } from '../components/HeadZones2D';
+import { HeadPicker } from '../components/HeadPicker';
 import { PainScale } from '../components/PainScale';
 import { PillIcon } from '../components/PillIcon';
 import { Card, Label, MultiChips, Query, SingleChips, Toggle } from '../components/ui';
@@ -226,8 +226,8 @@ function Form({ tz, attack, meds, triggers, last }: {
       )}
 
       <Section label={t.record.where}>
-        <Card>
-          <HeadZones2D zones={s.zones} onTap={(id: ZoneId) => {
+        <Card className="h3">
+          <HeadPicker zones={s.zones} flat={flatHead} onTap={(id: ZoneId) => {
             haptic.selection();
             set((st) => ({ zones: cycleZone(st.zones, id) }));
           }} />
@@ -371,6 +371,8 @@ async function syncIntakes(attack: Attack, meds: Record<number, MedLine>, start:
   }
   await Promise.all(ops);
 }
+
+const flatHead = new URLSearchParams(window.location.search).get('flat') === '1';
 
 export function Record() {
   const { id } = useParams();
