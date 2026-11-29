@@ -48,37 +48,113 @@ docs/design/        копия кликабельных макетов
 openspec/           спецификации и изменения (spec-driven разработка)
 ```
 
-## Быстрый старт
+## Запуск на локалке для тестов
 
-Нужны Go 1.27.4+, Node 22+, Docker.
+Нужны Go 1.27.4+, Node 22+, Docker (на macOS — через [Colima](https://github.com/abiosoft/colima):
+`colima start`) и `cloudflared` для туннеля (`brew install cloudflared`).
 
-1. Создайте бота в [@BotFather](https://t.me/BotFather) (`/newbot`) и скопируйте токен.
-2. Подготовьте окружение:
+Схема: Telegram открывает Mini App по HTTPS-адресу туннеля → туннель ведёт на Vite (`:5173`) →
+Vite проксирует `/api` на backend (`:8080`). Поэтому туннель нужен один, на порт 5173.
+Бот работает через long polling, webhook и публичный адрес для backend не нужны.
+
+### 1. Бот и `.env`
+
+1. В [@BotFather](https://t.me/BotFather): `/newbot` → скопируйте токен. Для тестов лучше
+   отдельный бот, не боевой: один токен может слушать только один запущенный backend.
+2. Создайте `.env` из примера и впишите токен:
    ```sh
-   cp .env.example .env   # впишите BOT_TOKEN
-   make db-up
+   cp .env.example .env
+   # BOT_TOKEN=123456:ABC...
+   # WEBAPP_URL оставьте пустым — заполним после туннеля
    ```
-3. Запустите backend (миграции применятся сами, бот работает через long polling):
-   ```sh
-   make backend
-   ```
-4. Запустите Mini App:
-   ```sh
-   make webapp            # http://localhost:5173
-   ```
-   В обычном браузере приложение открывается с фейковым окружением Telegram, а нативные
-   MainButton и BackButton рисуются на странице. Запросы к API в этом режиме вернут 401, потому что
-   подпись фейковая, поэтому для вёрстки есть моковый режим без backend:
-   - http://localhost:5173/?mock=1 — данные макета (ноябрь 2026, «сегодня» 29 ноября);
-   - `&theme=dark` — тёмная тема Telegram, `&active=1` — идущий приступ, `&empty=1` — пустой
-     дневник, `&onboarding=1` — онбординг, `&fail=1` — экран ошибки, `&flat=1` — плоская схема
-     зон вместо 3D;
-   - экран сразу: `#/record`, `#/quiet`, `#/calendar`, `#/dynamics`, `#/kit`, `#/notifications`.
-5. Чтобы открыть приложение в Telegram, нужен HTTPS. Поднимите туннель, например
-   `cloudflared tunnel --url http://localhost:5173`, впишите адрес в `WEBAPP_URL` в `.env`,
-   перезапустите backend: при старте бот сам ставит кнопку меню «Дневник» с этим адресом и
-   команды `/start`, `/delete`. Для отладки удобно включить [тестовое окружение](https://docs.telegram-mini-apps.com/platform/test-environment)
-   или `Settings → Advanced → Experimental → Enable webview inspecting` в Telegram Desktop.
+
+### 2. База
+
+```sh
+make db-up        # Postgres 17 в Docker, ждёт healthcheck
+```
+
+Миграции применяются сами при старте backend. Остановить базу — `make db-down`
+(данные остаются в volume `pgdata`).
+
+### 3. Backend
+
+```sh
+make backend      # API :8080 + бот (long polling) + планировщик напоминаний
+```
+
+В логе должны быть `http listening` и отсутствие ошибок бота. Проверка: `curl localhost:8080/healthz`
+отвечает `204`.
+
+### 4. Mini App
+
+В другом терминале:
+
+```sh
+make webapp       # Vite на http://localhost:5173, /api проксируется на :8080
+```
+
+### 5. Туннель
+
+В третьем терминале:
+
+```sh
+cloudflared tunnel --url http://localhost:5173
+```
+
+В выводе будет адрес вида `https://some-words.trycloudflare.com` — это и есть адрес Mini App.
+Домены `*.trycloudflare.com` и `*.ngrok-free.app` уже разрешены в `webapp/vite.config.ts`
+(`allowedHosts`); для другого туннеля добавьте его домен туда же. Вместо cloudflared подойдёт
+`ngrok http 5173`.
+
+### 6. Подключить адрес к боту
+
+1. Впишите адрес туннеля в `.env`: `WEBAPP_URL=https://some-words.trycloudflare.com`.
+2. Перезапустите backend (`Ctrl+C`, `make backend`). При старте бот сам ставит кнопку меню
+   «Дневник» с этим адресом и команды `/start`, `/delete` — в @BotFather ничего настраивать не нужно.
+3. В Telegram откройте бота → `/start` → «Открыть дневник» (или кнопка меню «Дневник»).
+
+Адрес quick-туннеля cloudflared меняется при каждом перезапуске: тогда повторите шаг 6.
+Если Telegram показывает старую версию, закройте Mini App и откройте заново.
+
+### Отладка
+
+- Инспектор WebView: Telegram Desktop → `Settings → Advanced → Experimental → Enable webview
+  inspecting`, затем правый клик внутри Mini App → Inspect. Для мобильных —
+  [тестовое окружение](https://docs.telegram-mini-apps.com/platform/test-environment).
+- **401 на запросы** — приложение открыто не из Telegram (в браузере подпись initData фейковая)
+  или initData старше 24 часов (`INITDATA_TTL`): переоткройте Mini App.
+- **«Blocked request. This host is not allowed»** — домен туннеля не в `allowedHosts`.
+- **Бот молчит / `409 Conflict` в логе** — этот токен уже слушает другой запущенный backend.
+- **Напоминания:** планировщик проверяет очередь раз в минуту. Чтобы быстро проверить, поставьте
+  в «Уведомлениях» время на 2–3 минуты вперёд. «Помогло?» приходит через 2 часа после приёма,
+  «Прошёл час. Как вы?» — через час после «Лягу полежать».
+- Начать с чистого листа — `/delete` в боте или кнопка «Удалить все мои данные» в настройках.
+- Если `go` или `npm` ходят в корпоративный реестр (`GOPROXY`, `~/.npmrc`), для этого проекта
+  можно переопределить:
+  ```sh
+  export GOPROXY=https://proxy.golang.org,direct GOSUMDB=sum.golang.org GOTOOLCHAIN=go1.27.4+auto
+  (cd webapp && npm ci --registry=https://registry.npmjs.org/)
+  ```
+
+### Без Telegram и без backend
+
+`make webapp` и откройте http://localhost:5173/?mock=1 — приложение работает на данных макета
+(ноябрь 2026, «сегодня» 29 ноября), нативные MainButton и BackButton рисуются на странице.
+
+- `&theme=dark` — тёмная тема Telegram, `&active=1` — идущий приступ, `&empty=1` — пустой
+  дневник, `&onboarding=1` — онбординг, `&fail=1` — экран ошибки, `&flat=1` — плоская схема
+  зон вместо 3D;
+- экран сразу: `#/record`, `#/quiet`, `#/calendar`, `#/dynamics`, `#/kit`, `#/notifications`.
+
+### Тесты
+
+```sh
+make lint               # golangci-lint + oxlint
+make test               # lint + go test + vitest + сборка webapp
+make test-integration   # go test с реальной БД из .env (нужен make db-up)
+make specs              # openspec validate --all --strict
+```
 
 Остальные команды: `make help`.
 
