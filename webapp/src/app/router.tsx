@@ -1,4 +1,5 @@
-import { createHashRouter } from 'react-router';
+import { createHashRouter, Navigate } from 'react-router';
+import { RouteError } from './RouteError';
 import { DynamicsScreen } from './LazyScreens';
 import { TabsLayout } from './Layout';
 import { Root } from './Root';
@@ -13,9 +14,11 @@ import { Record } from '../screens/Record';
 import { Quiet } from '../screens/Quiet';
 
 // Hash-роутер: у Mini App нет серверных путей, а Telegram открывает один URL.
-export const router = createHashRouter([
+// Создаётся после initTelegram: к этому моменту из хеша убраны параметры запуска Telegram.
+export const createRouter = () => createHashRouter([
   {
     element: <Root />,
+    errorElement: <RouteError />,
     children: [
       {
         element: <TabsLayout />,
@@ -34,6 +37,7 @@ export const router = createHashRouter([
       { path: '/record/:id', element: <Record /> },
       { path: '/quiet', element: <Quiet /> },
       { path: '/quiet/:id', element: <Quiet /> },
+      { path: '*', element: <Navigate to="/" replace /> },
     ],
   },
 ]);

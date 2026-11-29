@@ -12,6 +12,7 @@ import {
   popup,
   requestWriteAccess,
   retrieveRawInitData,
+  retrieveRawLaunchParams,
   swipeBehavior,
   themeParams,
   viewport,
@@ -82,6 +83,26 @@ export function initTelegram() {
   if (miniApp.ready.isAvailable()) miniApp.ready();
 
   document.documentElement.dataset.tgTheme = themeParams.isDark() ? 'dark' : 'light';
+  cleanLaunchHash();
+}
+
+/**
+ * Telegram передаёт параметры запуска в хеше: `#tgWebAppData=…&tgWebAppVersion=…`. Hash-роутер
+ * принял бы это за путь и показал 404, поэтому после чтения параметров (SDK сохраняет их в
+ * sessionStorage) убираем их из адреса, оставляя маршрут, если он был (`#/quiet?…&tgWebApp…`).
+ */
+export function cleanLaunchHash() {
+  const hash = window.location.hash.slice(1);
+  const at = hash.search(/[#?&]?tgWebApp/);
+  if (at < 0) return;
+  try {
+    retrieveRawLaunchParams(); // сохранить параметры до очистки адреса
+  } catch {
+    /* вне Telegram параметров может не быть */
+  }
+  const route = hash.slice(0, at);
+  const path = route.startsWith('/') ? route : '/';
+  window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + '#' + path);
 }
 
 /** Сырая строка initData: уходит на сервер в заголовке Authorization. */

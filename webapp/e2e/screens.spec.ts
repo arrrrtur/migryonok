@@ -51,3 +51,29 @@ for (const theme of ['light', 'dark'] as const) {
     await page.locator('.card.h3').screenshot({ path: `e2e/__screenshots__/record-head-${theme}.png` });
   });
 }
+
+// Telegram открывает Mini App с параметрами запуска в хеше: роутер не должен принять их за путь.
+// TelegramWebviewProxy — мост, который мобильный Telegram добавляет в WebView.
+test.beforeEach(async ({ page }, info) => {
+  if (!/Telegram/.test(info.title)) return;
+  await page.addInitScript(() => {
+    (window as unknown as { TelegramWebviewProxy: unknown }).TelegramWebviewProxy = { postEvent() {} };
+  });
+});
+
+test('открытие из Telegram с параметрами в хеше', async ({ page }) => {
+  const user = encodeURIComponent(JSON.stringify({ id: 1, first_name: 'Артур' }));
+  const data = encodeURIComponent(`user=${user}&auth_date=${Math.floor(Date.now() / 1000)}&hash=x&signature=x`);
+  const theme = encodeURIComponent(JSON.stringify({ bg_color: '#ffffff', text_color: '#000000' }));
+  await page.goto(`/?mock=1#tgWebAppData=${data}&tgWebAppVersion=9.6&tgWebAppPlatform=tdesktop&tgWebAppThemeParams=${theme}`);
+  await expect(page.getByRole('button', { name: 'Болит сейчас' })).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('#/');
+  // Перезагрузка внутри Telegram: параметры уже в sessionStorage.
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Болит сейчас' })).toBeVisible();
+});
+
+test('неизвестный путь ведёт на главную', async ({ page }) => {
+  await page.goto('/?mock=1#/nope');
+  await expect(page.getByRole('button', { name: 'Болит сейчас' })).toBeVisible();
+});
