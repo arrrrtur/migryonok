@@ -1,0 +1,15 @@
+.env
+*.local
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# backend
+/backend/bin/
+*.test
+*.out
+
+# webapp
+node_modules/
+/webapp/dist/
