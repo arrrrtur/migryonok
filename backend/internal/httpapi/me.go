@@ -27,9 +27,11 @@ func validTZ(name string) (string, bool) {
 	if name == "" || name == "Local" {
 		return "", false
 	}
+
 	if _, err := time.LoadLocation(name); err != nil {
 		return "", false
 	}
+
 	return name, true
 }
 
@@ -38,14 +40,17 @@ func validTZ(name string) (string, bool) {
 func (s *Server) getMe(w http.ResponseWriter, r *http.Request) {
 	tg := InitData(r.Context()).User
 	deviceTZ, ok := validTZ(r.Header.Get(TimezoneHeader))
+
 	initialTZ := deviceTZ
 	if !ok {
 		initialTZ = "UTC"
 	}
+
 	locale := tg.LanguageCode
 	if locale == "" {
 		locale = "ru"
 	}
+
 	u, err := db.New(s.Pool).UpsertUser(r.Context(), db.UpsertUserParams{
 		ID:        tg.ID,
 		FirstName: tg.FirstName,
@@ -56,8 +61,10 @@ func (s *Server) getMe(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.Log.Error("upsert user", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
+
 		return
 	}
+
 	writeJSON(w, http.StatusOK, meResponse{
 		ID:         u.ID,
 		FirstName:  u.FirstName,
@@ -78,50 +85,65 @@ func (s *Server) putTimezone(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad json")
 		return
 	}
+
 	tz, ok := validTZ(body.Tz)
 	if !ok {
 		writeError(w, http.StatusUnprocessableEntity, "unknown timezone")
 		return
 	}
+
 	loc, _ := time.LoadLocation(tz)
 	userID := InitData(r.Context()).User.ID
 	now := s.Now()
 
 	ctx := r.Context()
+
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	defer tx.Rollback(ctx) //nolint:errcheck
+	defer tx.Rollback(ctx) //nolint:errcheck // после Commit вернёт ErrTxClosed, это нормально
+
 	q := db.New(tx)
 
 	if err := q.SetUserTimezone(ctx, db.SetUserTimezoneParams{ID: userID, Tz: tz}); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+
 	list, err := q.ListUserRecurringReminders(ctx, userID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+
 	for _, rem := range list {
 		lt, err := reminders.FromPgTime(rem.LocalTime)
 		if err != nil {
 			continue
 		}
-		next, err := reminders.NextFireAt(lt, loc, reminders.DaysMask(rem.DaysMask), now)
+
+		mask, err := reminders.DaysMaskFromDB(rem.DaysMask)
 		if err != nil {
 			continue
 		}
+
+		next, err := reminders.NextFireAt(lt, loc, mask, now)
+		if err != nil {
+			continue
+		}
+
 		if err := q.RetimeReminder(ctx, db.RetimeReminderParams{ID: rem.ID, Tz: tz, NextFireAt: next}); err != nil {
 			writeError(w, http.StatusInternalServerError, "internal error")
 			return
 		}
 	}
+
 	if err := tx.Commit(ctx); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+
 	w.WriteHeader(http.StatusNoContent)
 }

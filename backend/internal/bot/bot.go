@@ -33,6 +33,7 @@ type Options struct {
 
 func New(o Options) (*Bot, error) {
 	b := &Bot{webAppURL: o.WebAppURL, log: o.Log}
+
 	opts := []tgbot.Option{
 		tgbot.WithDefaultHandler(b.onDefault),
 		tgbot.WithCallbackQueryDataHandler(checkinPrefix, tgbot.MatchTypePrefix, b.onCheckin),
@@ -40,12 +41,15 @@ func New(o Options) (*Bot, error) {
 	if o.WebhookSecret != "" {
 		opts = append(opts, tgbot.WithWebhookSecretToken(o.WebhookSecret))
 	}
+
 	api, err := tgbot.New(o.Token, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("bot: %w", err)
 	}
+
 	api.RegisterHandler(tgbot.HandlerTypeMessageText, "/start", tgbot.MatchTypePrefix, b.onStart)
 	b.api = api
+
 	return b, nil
 }
 
@@ -56,6 +60,7 @@ func (b *Bot) openAppMarkup(text string) models.ReplyMarkup {
 	if b.webAppURL == "" {
 		return nil
 	}
+
 	return &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
 		{Text: text, WebApp: &models.WebAppInfo{URL: b.webAppURL}},
 	}}}
@@ -78,6 +83,7 @@ func (b *Bot) onDefault(ctx context.Context, api *tgbot.Bot, u *models.Update) {
 	if u.Message == nil {
 		return
 	}
+
 	_, _ = api.SendMessage(ctx, &tgbot.SendMessageParams{
 		ChatID:      u.Message.Chat.ID,
 		Text:        "Дневник открывается кнопкой ниже.",
@@ -90,6 +96,7 @@ func (b *Bot) onDefault(ctx context.Context, api *tgbot.Bot, u *models.Update) {
 func (b *Bot) onCheckin(ctx context.Context, api *tgbot.Bot, u *models.Update) {
 	cq := u.CallbackQuery
 	answer := strings.TrimPrefix(cq.Data, checkinPrefix)
+
 	reply := map[string]string{
 		"none":   "Отлично, отметил спокойный день 🌿",
 		"mild":   "Записал. Если захочется, добавь детали в дневнике.",
@@ -98,6 +105,7 @@ func (b *Bot) onCheckin(ctx context.Context, api *tgbot.Bot, u *models.Update) {
 	if reply == "" {
 		reply = "Записал."
 	}
+
 	_, _ = api.AnswerCallbackQuery(ctx, &tgbot.AnswerCallbackQueryParams{CallbackQueryID: cq.ID, Text: reply})
 }
 
@@ -120,9 +128,11 @@ func (b *Bot) SendReminder(ctx context.Context, r db.Reminder) error {
 	default:
 		p.Text = "Напоминание от Мигрёнка"
 	}
+
 	_, err := b.api.SendMessage(ctx, p)
 	if errors.Is(err, tgbot.ErrorForbidden) {
 		return reminders.ErrRecipientBlocked
 	}
+
 	return err
 }

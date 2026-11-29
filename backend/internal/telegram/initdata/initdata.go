@@ -57,6 +57,7 @@ func Validate(raw, botToken string, maxAge time.Duration, now time.Time) (Data, 
 	if err != nil {
 		return Data{}, fmt.Errorf("initdata: parse: %w", err)
 	}
+
 	hash := values.Get("hash")
 	if hash == "" {
 		return Data{}, ErrNoHash
@@ -70,6 +71,7 @@ func Validate(raw, botToken string, maxAge time.Duration, now time.Time) (Data, 
 	if err != nil {
 		return Data{}, ErrBadAuthDate
 	}
+
 	authDate := time.Unix(authUnix, 0).UTC()
 	if maxAge > 0 && now.Sub(authDate) > maxAge {
 		return Data{}, ErrExpired
@@ -79,10 +81,12 @@ func Validate(raw, botToken string, maxAge time.Duration, now time.Time) (Data, 
 	if rawUser == "" {
 		return Data{}, ErrNoUser
 	}
+
 	var u User
 	if err := json.Unmarshal([]byte(rawUser), &u); err != nil {
 		return Data{}, fmt.Errorf("initdata: user: %w", err)
 	}
+
 	if u.ID == 0 {
 		return Data{}, ErrNoUser
 	}
@@ -104,18 +108,22 @@ func Sign(values url.Values, botToken string) string {
 			keys = append(keys, k)
 		}
 	}
+
 	sort.Strings(keys)
+
 	pairs := make([]string, 0, len(keys))
 	for _, k := range keys {
 		pairs = append(pairs, k+"="+values.Get(k))
 	}
 
 	secret := hmacSHA256([]byte("WebAppData"), []byte(botToken))
+
 	return hex.EncodeToString(hmacSHA256(secret, []byte(strings.Join(pairs, "\n"))))
 }
 
 func hmacSHA256(key, msg []byte) []byte {
 	m := hmac.New(sha256.New, key)
 	m.Write(msg)
+
 	return m.Sum(nil)
 }

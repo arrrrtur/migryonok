@@ -37,18 +37,23 @@ func (w *Worker) Run(ctx context.Context) error {
 	if w.Interval == 0 {
 		w.Interval = time.Minute
 	}
+
 	if w.BatchSize == 0 {
 		w.BatchSize = 100
 	}
+
 	if w.Now == nil {
 		w.Now = time.Now
 	}
+
 	t := time.NewTicker(w.Interval)
 	defer t.Stop()
+
 	for {
 		if err := w.Tick(ctx); err != nil {
 			w.Log.Error("reminders tick", "err", err)
 		}
+
 		select {
 		case <-ctx.Done():
 			return nil
@@ -71,6 +76,7 @@ func (w *Worker) Tick(ctx context.Context) error {
 	defer tx.Rollback(ctx) //nolint:errcheck // после Commit no-op
 
 	q := db.New(tx)
+
 	due, err := q.LockDueReminders(ctx, db.LockDueRemindersParams{Now: now, BatchSize: w.BatchSize})
 	if err != nil {
 		return fmt.Errorf("lock due: %w", err)
@@ -78,6 +84,7 @@ func (w *Worker) Tick(ctx context.Context) error {
 
 	for _, r := range due {
 		var sentAt *time.Time
+
 		if ShouldSend(r.NextFireAt, now) {
 			err := w.Sender.SendReminder(ctx, r)
 			switch {
@@ -85,6 +92,7 @@ func (w *Worker) Tick(ctx context.Context) error {
 				if err := q.DisableUserReminders(ctx, r.UserID); err != nil {
 					return err
 				}
+
 				continue
 			case err != nil:
 				// Оставляем next_fire_at как есть: попробуем на следующем тике,
@@ -92,6 +100,7 @@ func (w *Worker) Tick(ctx context.Context) error {
 				w.Log.Warn("send reminder", "id", r.ID, "err", err)
 				continue
 			}
+
 			sentAt = &now
 		}
 
@@ -100,24 +109,30 @@ func (w *Worker) Tick(ctx context.Context) error {
 			if err := q.DisableReminder(ctx, r.ID); err != nil {
 				return err
 			}
+
 			continue
 		}
 
 		next, err := nextAfter(r, now)
 		if err != nil {
 			w.Log.Error("next fire", "id", r.ID, "err", err)
+
 			if err := q.DisableReminder(ctx, r.ID); err != nil {
 				return err
 			}
+
 			continue
 		}
+
 		if err := q.AdvanceReminder(ctx, db.AdvanceReminderParams{ID: r.ID, NextFireAt: next, LastSentAt: sentAt}); err != nil {
 			return err
 		}
 	}
+
 	if err := tx.Commit(ctx); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
 		return err
 	}
+
 	return nil
 }
 
@@ -126,11 +141,18 @@ func nextAfter(r db.Reminder, now time.Time) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
+
 	lt, err := FromPgTime(r.LocalTime)
 	if err != nil {
 		return time.Time{}, err
 	}
-	return NextFireAt(lt, loc, DaysMask(r.DaysMask), now)
+
+	mask, err := DaysMaskFromDB(r.DaysMask)
+	if err != nil {
+		return time.Time{}, err
+	}
+
+	return NextFireAt(lt, loc, mask, now)
 }
 
 // FromPgTime переводит postgres time в LocalTime.
@@ -138,7 +160,9 @@ func FromPgTime(t pgtype.Time) (LocalTime, error) {
 	if !t.Valid {
 		return LocalTime{}, errors.New("reminders: local_time is null")
 	}
+
 	mins := t.Microseconds / int64(time.Minute/time.Microsecond)
+
 	return LocalTime{Hour: int(mins / 60), Minute: int(mins % 60)}, nil
 }
 

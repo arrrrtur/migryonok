@@ -28,10 +28,12 @@ func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connect: %w", err)
 	}
+
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("ping: %w", err)
 	}
+
 	return pool, nil
 }
 
@@ -41,8 +43,10 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	defer db.Close()
 
 	goose.SetBaseFS(migrations)
+
 	if err := goose.SetDialect("postgres"); err != nil {
 		return err
 	}
+
 	return goose.UpContext(ctx, db, "migrations")
 }

@@ -21,7 +21,9 @@ func (f *fakeSender) SendReminder(_ context.Context, r db.Reminder) error {
 	if f.err != nil {
 		return f.err
 	}
+
 	f.sent = append(f.sent, r.ID)
+
 	return nil
 }
 
@@ -31,18 +33,23 @@ func TestWorkerTick(t *testing.T) {
 	if dsn == "" {
 		t.Skip("TEST_DATABASE_URL is not set")
 	}
+
 	ctx := context.Background()
+
 	pool, err := storage.Open(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pool.Close()
+
 	if err := storage.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
 
 	q := db.New(pool)
+
 	const userID = 900001
+
 	_, _ = pool.Exec(ctx, "DELETE FROM users WHERE id = $1", userID)
 	if _, err := q.UpsertUser(ctx, db.UpsertUserParams{ID: userID, FirstName: "T", Locale: "ru", Tz: "Europe/Moscow"}); err != nil {
 		t.Fatal(err)
@@ -57,6 +64,7 @@ func TestWorkerTick(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		return r
 	}
 	due := mk(time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC))
@@ -64,6 +72,7 @@ func TestWorkerTick(t *testing.T) {
 	future := mk(time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC))
 
 	s := &fakeSender{}
+
 	w := &Worker{Pool: pool, Sender: s, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), BatchSize: 100, Now: func() time.Time { return now }}
 	if err := w.Tick(ctx); err != nil {
 		t.Fatal(err)
@@ -72,15 +81,18 @@ func TestWorkerTick(t *testing.T) {
 	if len(s.sent) != 1 || s.sent[0] != due.ID {
 		t.Fatalf("sent %v, want only %d", s.sent, due.ID)
 	}
+
 	list, err := q.ListUserRecurringReminders(ctx, userID)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	wantNext := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	for _, r := range list {
 		if !r.NextFireAt.Equal(wantNext) {
 			t.Errorf("reminder %d next_fire_at %s, want %s", r.ID, r.NextFireAt, wantNext)
 		}
+
 		switch r.ID {
 		case due.ID:
 			if r.LastSentAt == nil {
@@ -95,14 +107,18 @@ func TestWorkerTick(t *testing.T) {
 
 	// Пользователь заблокировал бота — все его напоминания выключаются.
 	_, _ = pool.Exec(ctx, "UPDATE reminders SET next_fire_at = $1 WHERE user_id = $2", now, userID)
+
 	w.Sender = &fakeSender{err: ErrRecipientBlocked}
 	if err := w.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
+
 	var enabled int
+
 	_ = pool.QueryRow(ctx, "SELECT count(*) FROM reminders WHERE user_id = $1 AND enabled", userID).Scan(&enabled)
 	if enabled != 0 {
 		t.Fatalf("%d reminders still enabled after 403", enabled)
 	}
+
 	_, _ = pool.Exec(ctx, "DELETE FROM users WHERE id = $1", userID)
 }

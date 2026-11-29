@@ -13,6 +13,7 @@ import (
 
 func TestAuth(t *testing.T) {
 	const token = "1:T"
+
 	now := time.Date(2026, 11, 29, 18, 0, 0, 0, time.UTC)
 
 	v := url.Values{}
@@ -21,6 +22,7 @@ func TestAuth(t *testing.T) {
 	v.Set("hash", initdata.Sign(v, token))
 
 	var gotID int64
+
 	h := Auth(token, time.Hour, func() time.Time { return now })(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotID = InitData(r.Context()).User.ID
 	}))
@@ -36,15 +38,19 @@ func TestAuth(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			gotID = 0
-			req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
+
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/me", http.NoBody)
 			if tc.header != "" {
 				req.Header.Set("Authorization", tc.header)
 			}
+
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
+
 			if rec.Code != tc.code {
 				t.Fatalf("code %d, want %d", rec.Code, tc.code)
 			}
+
 			if tc.code == http.StatusOK && gotID != 7 {
 				t.Fatalf("user id %d", gotID)
 			}

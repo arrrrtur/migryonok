@@ -11,10 +11,10 @@ import (
 
 type ctxKey struct{}
 
-// AuthHeaderPrefix: фронт шлёт "Authorization: tma <initDataRaw>".
+// AuthHeaderPrefix — префикс заголовка: фронт шлёт "Authorization: tma <initDataRaw>".
 const AuthHeaderPrefix = "tma "
 
-// TimezoneHeader: фронт шлёт IANA-зону устройства из
+// TimezoneHeader — заголовок, в котором фронт шлёт IANA-зону устройства из
 // Intl.DateTimeFormat().resolvedOptions().timeZone (в initData её нет).
 const TimezoneHeader = "X-Timezone"
 
@@ -27,11 +27,13 @@ func Auth(botToken string, ttl time.Duration, now func() time.Time) func(http.Ha
 				writeError(w, http.StatusUnauthorized, "missing init data")
 				return
 			}
+
 			data, err := initdata.Validate(strings.TrimPrefix(h, AuthHeaderPrefix), botToken, ttl, now())
 			if err != nil {
 				writeError(w, http.StatusUnauthorized, "invalid init data")
 				return
 			}
+
 			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, data)))
 		})
 	}

@@ -12,13 +12,17 @@ const token = "123456:TEST-TOKEN"
 
 func signed(t *testing.T, authDate time.Time, user string) string {
 	t.Helper()
+
 	v := url.Values{}
 	v.Set("auth_date", strconv.FormatInt(authDate.Unix(), 10))
 	v.Set("query_id", "AAH")
+
 	if user != "" {
 		v.Set("user", user)
 	}
+
 	v.Set("hash", Sign(v, token))
+
 	return v.Encode()
 }
 
@@ -31,6 +35,7 @@ func TestValidate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		if d.User.ID != 42 || d.User.LanguageCode != "ru" || d.QueryID != "AAH" {
 			t.Fatalf("unexpected data: %+v", d)
 		}
@@ -47,6 +52,7 @@ func TestValidate(t *testing.T) {
 		raw := signed(t, now, user)
 		v, _ := url.ParseQuery(raw)
 		v.Set("user", `{"id":1,"first_name":"Mallory"}`)
+
 		_, err := Validate(v.Encode(), token, time.Hour, now)
 		if !errors.Is(err, ErrBadHash) {
 			t.Fatalf("got %v", err)

@@ -1,16 +1,19 @@
 package reminders
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
 
 func mustLoc(t *testing.T, name string) *time.Location {
 	t.Helper()
+
 	loc, err := time.LoadLocation(name)
 	if err != nil {
 		t.Fatalf("load %s: %v", name, err)
 	}
+
 	return loc
 }
 
@@ -19,6 +22,7 @@ func utc(s string) time.Time {
 	if err != nil {
 		panic(err)
 	}
+
 	return t
 }
 
@@ -88,13 +92,16 @@ func TestNextFireAt(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			got, err := NextFireAt(lt, mustLoc(t, tt.tz), tt.mask, utc(tt.after))
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if want := utc(tt.want); !got.Equal(want) {
 				t.Fatalf("got %s, want %s", got.Format(time.RFC3339), want.Format(time.RFC3339))
 			}
+
 			if got.Location() != time.UTC {
 				t.Fatalf("result must be in UTC, got %s", got.Location())
 			}
@@ -102,15 +109,45 @@ func TestNextFireAt(t *testing.T) {
 	}
 }
 
+func TestDaysMaskFromDB(t *testing.T) {
+	tests := []struct {
+		in      int16
+		want    DaysMask
+		wantErr bool
+	}{
+		{in: 0, want: 0},
+		{in: 1, want: 1},
+		{in: 127, want: EveryDay},
+		{in: 128, wantErr: true},
+		{in: -1, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		got, err := DaysMaskFromDB(tt.in)
+		if tt.wantErr {
+			if !errors.Is(err, ErrMaskOutOfRange) {
+				t.Errorf("DaysMaskFromDB(%d): want ErrMaskOutOfRange, got %v", tt.in, err)
+			}
+
+			continue
+		}
+
+		if err != nil || got != tt.want {
+			t.Errorf("DaysMaskFromDB(%d) = %d, %v; want %d", tt.in, got, err, tt.want)
+		}
+	}
+}
+
 func TestNextFireAtEmptyMask(t *testing.T) {
 	_, err := NextFireAt(LocalTime{Hour: 9}, time.UTC, 0, time.Now())
-	if err != ErrEmptyMask {
+	if !errors.Is(err, ErrEmptyMask) {
 		t.Fatalf("got %v, want ErrEmptyMask", err)
 	}
 }
 
 func TestShouldSend(t *testing.T) {
 	fire := utc("2026-11-29T12:00:00Z")
+
 	cases := map[string]struct {
 		now  time.Time
 		want bool

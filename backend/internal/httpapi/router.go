@@ -27,11 +27,13 @@ func (s *Server) Router() http.Handler {
 	if s.Now == nil {
 		s.Now = time.Now
 	}
+
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer)
+	r.Use(middleware.RequestID, middleware.Recoverer)
 	r.Use(cors(s.CORSOrigins))
 
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+
 	if s.BotWebhook != nil {
 		r.Handle("/telegram/webhook", s.BotWebhook)
 	}
@@ -43,6 +45,7 @@ func (s *Server) Router() http.Handler {
 		// Дальше по спекам из openspec/specs: attacks, medications, triggers,
 		// day-logs, reminders, stats.
 	})
+
 	return r
 }
 
@@ -63,6 +66,7 @@ func cors(origins []string) func(http.Handler) http.Handler {
 	for _, o := range origins {
 		allowed[o] = true
 	}
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if o := r.Header.Get("Origin"); o != "" && allowed[o] {
@@ -70,11 +74,13 @@ func cors(origins []string) func(http.Handler) http.Handler {
 				w.Header().Set("Vary", "Origin")
 				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, "+TimezoneHeader)
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+
 				if r.Method == http.MethodOptions {
 					w.WriteHeader(http.StatusNoContent)
 					return
 				}
 			}
+
 			next.ServeHTTP(w, r)
 		})
 	}

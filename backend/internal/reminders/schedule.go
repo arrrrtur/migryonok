@@ -25,6 +25,7 @@ func ParseLocalTime(s string) (LocalTime, error) {
 	if err != nil {
 		return LocalTime{}, fmt.Errorf("parse local time %q: %w", s, err)
 	}
+
 	return LocalTime{Hour: t.Hour(), Minute: t.Minute()}, nil
 }
 
@@ -34,6 +35,18 @@ func (lt LocalTime) String() string { return fmt.Sprintf("%02d:%02d", lt.Hour, l
 type DaysMask uint8
 
 const EveryDay DaysMask = 0b1111111 // 127
+
+// ErrMaskOutOfRange — значение days_mask из БД не помещается в 7 бит.
+var ErrMaskOutOfRange = errors.New("reminders: days mask out of range 0..127")
+
+// DaysMaskFromDB приводит days_mask (smallint в БД) к DaysMask с проверкой диапазона.
+func DaysMaskFromDB(v int16) (DaysMask, error) {
+	if v < 0 || v > int16(EveryDay) {
+		return 0, ErrMaskOutOfRange
+	}
+
+	return DaysMask(v), nil
+}
 
 // Has сообщает, включён ли день недели в маску.
 func (m DaysMask) Has(d time.Weekday) bool {
@@ -55,9 +68,11 @@ func NextFireAt(lt LocalTime, loc *time.Location, mask DaysMask, after time.Time
 	if loc == nil {
 		return time.Time{}, errors.New("reminders: nil location")
 	}
+
 	if mask&EveryDay == 0 {
 		return time.Time{}, ErrEmptyMask
 	}
+
 	start := after.In(loc)
 	// 8 дней хватает, чтобы найти любой день недели; +1 на случай,
 	// если сегодняшнее время уже прошло.
@@ -66,6 +81,7 @@ func NextFireAt(lt LocalTime, loc *time.Location, mask DaysMask, after time.Time
 		if !mask.Has(day.Weekday()) {
 			continue
 		}
+
 		t := resolveWallClock(day.Year(), day.Month(), day.Day(), lt, loc)
 		if t.After(after) {
 			return t.UTC(), nil
@@ -87,15 +103,18 @@ func resolveWallClock(y int, mo time.Month, d int, lt LocalTime, loc *time.Locat
 	_, offAfter := wall.Add(24 * time.Hour).In(loc).Zone()
 
 	var best time.Time
+
 	for _, off := range []int{offBefore, offAfter} {
 		inst := wall.Add(-time.Duration(off) * time.Second)
-		if _, real := inst.In(loc).Zone(); real != off {
+		if _, actual := inst.In(loc).Zone(); actual != off {
 			continue // при таком смещении этих часов не бывает
 		}
+
 		if best.IsZero() || inst.Before(best) {
 			best = inst // при повторе берём более раннее вхождение
 		}
 	}
+
 	if !best.IsZero() {
 		return best.In(loc)
 	}

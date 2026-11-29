@@ -34,6 +34,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -42,6 +43,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+
 	if err := storage.Migrate(ctx, pool); err != nil {
 		return err
 	}
@@ -66,20 +68,25 @@ func run(log *slog.Logger) error {
 	if cfg.BotWebhookURL != "" {
 		api.BotWebhook = b.API().WebhookHandler()
 	}
+
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: api.Router(), ReadHeaderTimeout: 10 * time.Second}
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
 		log.Info("http listening", "addr", cfg.HTTPAddr)
+
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return err
 		}
+
 		return nil
 	})
 	g.Go(func() error {
 		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
+
 		return srv.Shutdown(shutdownCtx)
 	})
 	g.Go(func() error {
@@ -89,11 +96,13 @@ func run(log *slog.Logger) error {
 		} else {
 			b.API().Start(ctx) // long polling, удобно локально
 		}
+
 		return nil
 	})
 	g.Go(func() error {
 		w := &reminders.Worker{Pool: pool, Sender: b, Log: log}
 		return w.Run(ctx)
 	})
+
 	return g.Wait()
 }
