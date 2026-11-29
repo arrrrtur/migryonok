@@ -199,6 +199,9 @@ export function computeStats(d: DiaryInput, period: Period): Stats {
 
   return {
     period,
+    from: cur.from,
+    to: cur.to,
+    chronic_hint: false,
     pain_days_per_month: round1(sc.days / months),
     pain_days_per_month_prev: hasPrev ? round1(sp.days / months) : null,
     avg_intensity: sc.avg,

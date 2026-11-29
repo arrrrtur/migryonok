@@ -32,3 +32,8 @@ ORDER BY i.taken_at DESC LIMIT 1;
 SELECT i.local_date, m.class AS kind
 FROM med_intakes i JOIN medications m ON m.id = i.medication_id
 WHERE i.user_id = @user_id AND i.local_date BETWEEN @from_date AND @to_date;
+
+-- name: StatIntakes :many
+SELECT i.local_date, m.name, i.dose, i.relief, m.class AS kind
+FROM med_intakes i JOIN medications m ON m.id = i.medication_id
+WHERE i.user_id = @user_id AND i.local_date BETWEEN @from_date AND @to_date;

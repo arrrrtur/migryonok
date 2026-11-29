@@ -20,7 +20,11 @@ type Server struct {
 	CORSOrigins []string
 	// BotWebhook — обработчик webhook бота, если бот работает не через long polling.
 	BotWebhook http.Handler
-	Now        func() time.Time
+	// Reports отправляет PDF-отчёт в чат (бот).
+	Reports ReportSender
+	Now     func() time.Time
+
+	reportLimit cooldown
 }
 
 func (s *Server) Router() http.Handler {
@@ -56,6 +60,8 @@ func (s *Server) Router() http.Handler {
 
 		r.Get("/today", s.getToday)
 		r.Get("/calendar", s.getCalendar)
+		r.Get("/stats", s.getStats)
+		r.Post("/reports/pdf", s.postReport)
 
 		r.Get("/attacks", s.listAttacks)
 		r.Post("/attacks", s.postAttack)

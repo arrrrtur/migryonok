@@ -185,6 +185,17 @@ func (q *Queries) EndAttackIfOngoing(ctx context.Context, arg EndAttackIfOngoing
 	return result.RowsAffected(), nil
 }
 
+const firstAttackDate = `-- name: FirstAttackDate :one
+SELECT coalesce(min(local_date), current_date)::date FROM attacks WHERE user_id = $1
+`
+
+func (q *Queries) FirstAttackDate(ctx context.Context, userID int64) (time.Time, error) {
+	row := q.db.QueryRow(ctx, firstAttackDate, userID)
+	var column_1 time.Time
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getAttack = `-- name: GetAttack :one
 SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used FROM attacks WHERE id = $1 AND user_id = $2
 `
@@ -352,6 +363,56 @@ func (q *Queries) PainDays(ctx context.Context, arg PainDaysParams) ([]PainDaysR
 	for rows.Next() {
 		var i PainDaysRow
 		if err := rows.Scan(&i.LocalDate, &i.Intensity); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const statAttacks = `-- name: StatAttacks :many
+SELECT a.id, a.local_date, a.intensity,
+       coalesce(array_agg(t.title ORDER BY t.sort, t.title) FILTER (WHERE t.id IS NOT NULL), '{}')::text[] AS triggers
+FROM attacks a
+LEFT JOIN attack_triggers at ON at.attack_id = a.id
+LEFT JOIN triggers t ON t.id = at.trigger_id
+WHERE a.user_id = $1 AND a.local_date BETWEEN $2 AND $3
+GROUP BY a.id
+ORDER BY a.started_at
+`
+
+type StatAttacksParams struct {
+	UserID   int64     `json:"user_id"`
+	FromDate time.Time `json:"from_date"`
+	ToDate   time.Time `json:"to_date"`
+}
+
+type StatAttacksRow struct {
+	ID        int64     `json:"id"`
+	LocalDate time.Time `json:"local_date"`
+	Intensity int16     `json:"intensity"`
+	Triggers  []string  `json:"triggers"`
+}
+
+// Приступы периода с названиями триггеров: для статистики и отчёта.
+func (q *Queries) StatAttacks(ctx context.Context, arg StatAttacksParams) ([]StatAttacksRow, error) {
+	rows, err := q.db.Query(ctx, statAttacks, arg.UserID, arg.FromDate, arg.ToDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StatAttacksRow{}
+	for rows.Next() {
+		var i StatAttacksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.LocalDate,
+			&i.Intensity,
+			&i.Triggers,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

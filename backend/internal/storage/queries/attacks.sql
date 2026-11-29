@@ -62,3 +62,17 @@ ORDER BY started_at DESC LIMIT 1;
 -- Даты и сила приступов за период: для серий, недели и итогов.
 SELECT local_date, intensity FROM attacks
 WHERE user_id = @user_id AND local_date BETWEEN @from_date AND @to_date;
+
+-- name: StatAttacks :many
+-- Приступы периода с названиями триггеров: для статистики и отчёта.
+SELECT a.id, a.local_date, a.intensity,
+       coalesce(array_agg(t.title ORDER BY t.sort, t.title) FILTER (WHERE t.id IS NOT NULL), '{}')::text[] AS triggers
+FROM attacks a
+LEFT JOIN attack_triggers at ON at.attack_id = a.id
+LEFT JOIN triggers t ON t.id = at.trigger_id
+WHERE a.user_id = @user_id AND a.local_date BETWEEN @from_date AND @to_date
+GROUP BY a.id
+ORDER BY a.started_at;
+
+-- name: FirstAttackDate :one
+SELECT coalesce(min(local_date), current_date)::date FROM attacks WHERE user_id = @user_id;

@@ -164,6 +164,8 @@ export type Period = '1m' | '3m' | '1y';
 
 export interface Stats {
   period: Period;
+  from: string;
+  to: string;
   pain_days_per_month: number;
   pain_days_per_month_prev: number | null;
   avg_intensity: number | null;
@@ -173,6 +175,8 @@ export interface Stats {
   bar_unit: 'week' | 'month';
   top_triggers: { title: string; count: number }[];
   effectiveness: { medication: string; helped: number; total: number }[];
+  /** 15+ дней с болью три месяца подряд: мягкая подсказка обсудить с врачом. */
+  chronic_hint: boolean;
 }
 
 export interface DailyReminder {

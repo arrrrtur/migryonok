@@ -258,6 +258,52 @@ func (q *Queries) ListIntakesByAttacks(ctx context.Context, attackIds []int64) (
 	return items, nil
 }
 
+const statIntakes = `-- name: StatIntakes :many
+SELECT i.local_date, m.name, i.dose, i.relief, m.class AS kind
+FROM med_intakes i JOIN medications m ON m.id = i.medication_id
+WHERE i.user_id = $1 AND i.local_date BETWEEN $2 AND $3
+`
+
+type StatIntakesParams struct {
+	UserID   int64     `json:"user_id"`
+	FromDate time.Time `json:"from_date"`
+	ToDate   time.Time `json:"to_date"`
+}
+
+type StatIntakesRow struct {
+	LocalDate time.Time `json:"local_date"`
+	Name      string    `json:"name"`
+	Dose      string    `json:"dose"`
+	Relief    *string   `json:"relief"`
+	Kind      string    `json:"kind"`
+}
+
+func (q *Queries) StatIntakes(ctx context.Context, arg StatIntakesParams) ([]StatIntakesRow, error) {
+	rows, err := q.db.Query(ctx, statIntakes, arg.UserID, arg.FromDate, arg.ToDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StatIntakesRow{}
+	for rows.Next() {
+		var i StatIntakesRow
+		if err := rows.Scan(
+			&i.LocalDate,
+			&i.Name,
+			&i.Dose,
+			&i.Relief,
+			&i.Kind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateIntake = `-- name: UpdateIntake :exec
 UPDATE med_intakes SET qty = $1, relief = $2 WHERE id = $3 AND user_id = $4
 `

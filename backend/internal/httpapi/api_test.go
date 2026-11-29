@@ -24,12 +24,13 @@ const testToken = "1:TEST"
 
 // apiClient — Mini App одного пользователя против реального API и БД.
 type apiClient struct {
-	t      *testing.T
-	pool   *pgxpool.Pool
-	h      http.Handler
-	userID int64
-	tz     string
-	now    time.Time
+	t       *testing.T
+	pool    *pgxpool.Pool
+	reports *fakeReports
+	h       http.Handler
+	userID  int64
+	tz      string
+	now     time.Time
 }
 
 // newAPI поднимает Server на TEST_DATABASE_URL с фиксированным «сейчас».
@@ -59,12 +60,13 @@ func newAPI(t *testing.T, userID int64, now time.Time) *apiClient {
 	cleanup()
 	t.Cleanup(cleanup)
 
+	reports := &fakeReports{}
 	s := &Server{
 		Pool: pool, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), BotToken: testToken,
-		InitDataTTL: 0, Now: func() time.Time { return now },
+		InitDataTTL: 0, Now: func() time.Time { return now }, Reports: reports,
 	}
 
-	return &apiClient{t: t, pool: pool, h: s.Router(), userID: userID, tz: "Europe/Moscow", now: now}
+	return &apiClient{t: t, pool: pool, reports: reports, h: s.Router(), userID: userID, tz: "Europe/Moscow", now: now}
 }
 
 func (c *apiClient) initData() string {
@@ -136,3 +138,19 @@ func testPool(t *testing.T) *pgxpool.Pool {
 }
 
 func itoa(id int64) string { return strconv.FormatInt(id, 10) }
+
+// fakeReports запоминает отправленные PDF; blocked имитирует 403 от Bot API.
+type fakeReports struct {
+	sent    [][]byte
+	blocked bool
+}
+
+func (f *fakeReports) SendReport(_ context.Context, _ int64, _ string, pdf []byte, _ string) error {
+	if f.blocked {
+		return ErrBotBlocked
+	}
+
+	f.sent = append(f.sent, pdf)
+
+	return nil
+}
