@@ -16,7 +16,7 @@ export function PainSlider({
   return (
     <input
       type="range"
-      className={`pain-range ${variant === 'quiet' ? 'quiet' : ''}`}
+      className={`pain-range ${variant === 'quiet' ? 'pain-range--quiet' : ''}`}
       min={0}
       max={10}
       step={1}

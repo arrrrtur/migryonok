@@ -205,3 +205,46 @@ func (s *Server) badOrFail(w http.ResponseWriter, r *http.Request, op string, er
 
 	return true
 }
+
+// RestDelay — «Лягу полежать, напомни через час».
+const RestDelay = time.Hour
+
+// postRest создаёт разовое напоминание через час для идущего приступа.
+func (s *Server) postRest(w http.ResponseWriter, r *http.Request) {
+	id, ok := idParam(w, r)
+	if !ok {
+		return
+	}
+
+	ctx := r.Context()
+
+	u, err := s.user(ctx)
+	if err != nil {
+		s.fail(w, r, "get user", err)
+		return
+	}
+
+	fire := s.Now().UTC().Add(RestDelay)
+
+	err = s.inTx(ctx, func(q *db.Queries) error {
+		a, err := q.GetAttack(ctx, db.GetAttackParams{ID: id, UserID: u.ID})
+		if err != nil {
+			return err
+		}
+
+		if a.EndedAt != nil {
+			return badInput{"attack is over"}
+		}
+
+		_, err = q.CreateOneShotReminder(ctx, db.CreateOneShotReminderParams{
+			UserID: u.ID, Kind: kindRestCheck, Tz: u.Tz, AttackID: &a.ID, NextFireAt: fire,
+		})
+
+		return err
+	})
+	if s.badOrFail(w, r, "rest reminder", err) {
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, map[string]time.Time{"fire_at": fire})
+}

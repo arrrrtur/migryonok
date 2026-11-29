@@ -705,7 +705,7 @@ button.med {
   border-radius: 10px;
 }
 
-.pain-range.quiet {
+.pain-range--quiet {
   --thumb-bg: var(--mg-quiet-thumb);
   --thumb-b: var(--mg-quiet-ink);
   --dim: var(--mg-slider-quiet-dim);
@@ -935,4 +935,94 @@ button.med {
   background: var(--mg-bg);
   color: var(--mg-link);
   font-weight: 600;
+}
+
+/* ---------- тихий режим: всегда тёмный, без анимаций ---------- */
+.quiet {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  background: var(--mg-quiet-bg);
+  color: var(--mg-quiet-ink);
+  display: flex;
+  justify-content: center;
+  overflow-y: auto;
+}
+
+.qwrap {
+  width: 100%;
+  max-width: 480px;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: calc(20px + var(--tg-viewport-content-safe-area-inset-top, 0px)) 18px
+    calc(22px + var(--tg-viewport-safe-area-inset-bottom, 0px));
+  gap: 14px;
+}
+
+.qtop {
+  display: flex;
+  justify-content: space-between;
+  font-size: 15px;
+  color: var(--mg-quiet-muted);
+}
+
+.qm {
+  width: 120px;
+  margin: 0 auto -10px;
+}
+
+.qnum {
+  margin: auto 0;
+  text-align: center;
+}
+
+.qnum b {
+  display: block;
+  font: 800 84px/1 var(--mg-font-display);
+  color: color-mix(in srgb, var(--q-pain) 65%, var(--mg-quiet-bg));
+}
+
+.qnum > span {
+  font-size: 15px;
+}
+
+.qt {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  color: var(--mg-quiet-faint);
+  padding: 0 8px;
+}
+
+.qbtn {
+  border: 0;
+  border-radius: 20px;
+  padding: 20px;
+  font: 600 18px var(--mg-font-text);
+  background: var(--mg-quiet-button);
+  color: var(--mg-quiet-button-ink);
+  cursor: pointer;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 68px;
+}
+
+.qbtn:disabled {
+  cursor: default;
+}
+
+.qbtn svg {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+}
+
+.qbtn.done {
+  background: var(--mg-quiet-button-done);
 }

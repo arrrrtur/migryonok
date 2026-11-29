@@ -46,3 +46,8 @@ INSERT INTO attack_triggers (attack_id, trigger_id)
 SELECT @attack_id, t.id FROM triggers t
 WHERE t.id = ANY(@trigger_ids::bigint[]) AND (t.user_id IS NULL OR t.user_id = @user_id::bigint)
 ON CONFLICT DO NOTHING;
+
+-- name: EndAttackIfOngoing :execrows
+-- Закрывает приступ из чата бота («Прошло»); уже закрытый не трогает.
+UPDATE attacks SET ended_at = @ended_at, updated_at = now()
+WHERE id = @id AND user_id = @user_id AND ended_at IS NULL;

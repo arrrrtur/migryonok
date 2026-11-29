@@ -122,3 +122,64 @@ func TestWorkerTick(t *testing.T) {
 
 	_, _ = pool.Exec(ctx, "DELETE FROM users WHERE id = $1", userID)
 }
+
+// Разовые напоминания (без local_time) после отправки выключаются и не переносятся.
+func TestWorkerOneShot(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+
+	ctx := context.Background()
+
+	pool, err := storage.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	if err := storage.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+
+	q := db.New(pool)
+
+	const userID = 900002
+
+	_, _ = pool.Exec(ctx, "DELETE FROM users WHERE id = $1", userID)
+	defer pool.Exec(ctx, "DELETE FROM users WHERE id = $1", userID) //nolint:errcheck // уборка после теста
+
+	if _, err := q.UpsertUser(ctx, db.UpsertUserParams{ID: userID, FirstName: "T", Locale: "ru", Tz: "Europe/Moscow"}); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, 11, 29, 16, 40, 0, 0, time.UTC)
+
+	var attackID int64
+	if err := pool.QueryRow(ctx, `INSERT INTO attacks (user_id, started_at, tz, local_date, intensity)
+		VALUES ($1, $2, 'Europe/Moscow', '2026-11-29', 6) RETURNING id`, userID, now.Add(-2*time.Hour)).Scan(&attackID); err != nil {
+		t.Fatal(err)
+	}
+
+	rem, err := q.CreateOneShotReminder(ctx, db.CreateOneShotReminderParams{
+		UserID: userID, Kind: "rest_check", Tz: "Europe/Moscow", AttackID: &attackID, NextFireAt: now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s := &fakeSender{}
+
+	w := &Worker{Pool: pool, Sender: s, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), BatchSize: 100, Now: func() time.Time { return now }}
+	if err := w.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	var enabled bool
+
+	_ = pool.QueryRow(ctx, "SELECT enabled FROM reminders WHERE id = $1", rem.ID).Scan(&enabled)
+
+	if len(s.sent) != 1 || enabled {
+		t.Fatalf("sent %v, enabled %v", s.sent, enabled)
+	}
+}

@@ -23,6 +23,8 @@ export interface Medication {
   archived: boolean;
   /** Сколько разных дней в текущем месяце был приём. */
   days_this_month: number;
+  /** Последний приём (для кнопки «Принял …» в тихом режиме). */
+  last_taken_at: string | null;
   /** Ежедневное напоминание для профилактики. */
   reminder: { enabled: boolean; local_time: string } | null;
 }

@@ -127,6 +127,26 @@ func (q *Queries) DeleteAttack(ctx context.Context, arg DeleteAttackParams) (int
 	return result.RowsAffected(), nil
 }
 
+const endAttackIfOngoing = `-- name: EndAttackIfOngoing :execrows
+UPDATE attacks SET ended_at = $1, updated_at = now()
+WHERE id = $2 AND user_id = $3 AND ended_at IS NULL
+`
+
+type EndAttackIfOngoingParams struct {
+	EndedAt *time.Time `json:"ended_at"`
+	ID      int64      `json:"id"`
+	UserID  int64      `json:"user_id"`
+}
+
+// Закрывает приступ из чата бота («Прошло»); уже закрытый не трогает.
+func (q *Queries) EndAttackIfOngoing(ctx context.Context, arg EndAttackIfOngoingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endAttackIfOngoing, arg.EndedAt, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getAttack = `-- name: GetAttack :one
 SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used FROM attacks WHERE id = $1 AND user_id = $2
 `

@@ -143,6 +143,37 @@ func (q *Queries) MedicationDays(ctx context.Context, arg MedicationDaysParams) 
 	return items, nil
 }
 
+const medicationLastTaken = `-- name: MedicationLastTaken :many
+SELECT medication_id, max(taken_at)::timestamptz AS last_taken_at
+FROM med_intakes WHERE user_id = $1
+GROUP BY medication_id
+`
+
+type MedicationLastTakenRow struct {
+	MedicationID int64     `json:"medication_id"`
+	LastTakenAt  time.Time `json:"last_taken_at"`
+}
+
+func (q *Queries) MedicationLastTaken(ctx context.Context, userID int64) ([]MedicationLastTakenRow, error) {
+	rows, err := q.db.Query(ctx, medicationLastTaken, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MedicationLastTakenRow{}
+	for rows.Next() {
+		var i MedicationLastTakenRow
+		if err := rows.Scan(&i.MedicationID, &i.LastTakenAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateMedication = `-- name: UpdateMedication :one
 UPDATE medications
 SET name = $1, class = $2, default_dose = $3,

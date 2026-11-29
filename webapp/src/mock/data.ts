@@ -8,10 +8,10 @@ export const MOCK_TZ = 'Europe/Moscow';
 export const MOCK_NOW = '2026-11-29T18:40:00+03:00';
 
 export const mockMedications: Medication[] = [
-  { id: 1, name: 'Суматриптан', dose: '50 мг', kind: 'triptan', monthly_limit_days: 10, archived: false, days_this_month: 0, reminder: null },
-  { id: 2, name: 'Ибупрофен', dose: '400 мг', kind: 'nsaid', monthly_limit_days: 15, archived: false, days_this_month: 0, reminder: null },
-  { id: 3, name: 'Парацетамол', dose: '500 мг', kind: 'analgesic', monthly_limit_days: 15, archived: false, days_this_month: 0, reminder: null },
-  { id: 4, name: 'Магний B6', dose: '1 таб.', kind: 'preventive', monthly_limit_days: null, archived: false, days_this_month: 0, reminder: { enabled: true, local_time: '09:00' } },
+  { id: 1, name: 'Суматриптан', dose: '50 мг', kind: 'triptan', monthly_limit_days: 10, archived: false, days_this_month: 0, last_taken_at: null, reminder: null },
+  { id: 2, name: 'Ибупрофен', dose: '400 мг', kind: 'nsaid', monthly_limit_days: 15, archived: false, days_this_month: 0, last_taken_at: null, reminder: null },
+  { id: 3, name: 'Парацетамол', dose: '500 мг', kind: 'analgesic', monthly_limit_days: 15, archived: false, days_this_month: 0, last_taken_at: null, reminder: null },
+  { id: 4, name: 'Магний B6', dose: '1 таб.', kind: 'preventive', monthly_limit_days: null, archived: false, days_this_month: 0, last_taken_at: null, reminder: { enabled: true, local_time: '09:00' } },
 ];
 
 export const mockTriggers: Trigger[] = [

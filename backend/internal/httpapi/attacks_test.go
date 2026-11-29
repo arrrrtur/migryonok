@@ -142,3 +142,48 @@ func TestAttacksAPI(t *testing.T) {
 		t.Fatalf("frequent first: %+v", trs[0])
 	}
 }
+
+func TestQuietModeAPI(t *testing.T) {
+	now := time.Date(2026, 11, 29, 15, 40, 0, 0, time.UTC)
+	c := newAPI(t, 910003, now)
+	c.onboard(map[string]any{"name": "Суматриптан", "dose": "50 мг", "kind": "triptan"})
+
+	var kit []medicationJSON
+
+	c.do(http.MethodGet, "/medications", nil, http.StatusOK, &kit)
+
+	if kit[0].LastTakenAt != nil {
+		t.Fatal("no intakes yet")
+	}
+
+	var a attackJSON
+
+	c.do(http.MethodPost, "/attacks", map[string]any{"intensity": 6, "quiet_mode_used": true}, http.StatusCreated, &a)
+	c.do(http.MethodPost, "/attacks/"+itoa(a.ID)+"/intakes", map[string]any{"medication_id": kit[0].ID}, http.StatusCreated, nil)
+	c.do(http.MethodGet, "/medications", nil, http.StatusOK, &kit)
+
+	if kit[0].LastTakenAt == nil || !kit[0].LastTakenAt.Equal(now) {
+		t.Fatalf("last_taken_at: %v", kit[0].LastTakenAt)
+	}
+
+	var rest struct {
+		FireAt time.Time `json:"fire_at"`
+	}
+
+	c.do(http.MethodPost, "/attacks/"+itoa(a.ID)+"/rest", nil, http.StatusCreated, &rest)
+
+	if !rest.FireAt.Equal(now.Add(RestDelay)) {
+		t.Fatalf("rest fire_at %s", rest.FireAt)
+	}
+
+	var n int
+
+	_ = c.pool.QueryRow(context.Background(),
+		"SELECT count(*) FROM reminders WHERE user_id = $1 AND kind = 'rest_check' AND attack_id = $2", c.userID, a.ID).Scan(&n)
+	if n != 1 {
+		t.Fatalf("rest reminders: %d", n)
+	}
+
+	c.do(http.MethodPatch, "/attacks/"+itoa(a.ID), map[string]any{"end": true}, http.StatusOK, nil)
+	c.do(http.MethodPost, "/attacks/"+itoa(a.ID)+"/rest", nil, http.StatusUnprocessableEntity, nil)
+}

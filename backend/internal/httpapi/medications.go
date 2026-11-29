@@ -56,6 +56,7 @@ type medicationJSON struct {
 	MonthlyLimitDays *int16           `json:"monthly_limit_days"`
 	Archived         bool             `json:"archived"`
 	DaysThisMonth    int              `json:"days_this_month"`
+	LastTakenAt      *time.Time       `json:"last_taken_at"`
 	Reminder         *medReminderJSON `json:"reminder"`
 }
 
@@ -135,6 +136,16 @@ func (s *Server) medicationsJSON(ctx context.Context, q *db.Queries, u db.User, 
 		byMed[d.MedicationID] = int(d.Days)
 	}
 
+	last, err := q.MedicationLastTaken(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	lastBy := make(map[int64]time.Time, len(last))
+	for _, l := range last {
+		lastBy[l.MedicationID] = l.LastTakenAt
+	}
+
 	rems, err := q.ListMedicationReminders(ctx, u.ID)
 	if err != nil {
 		return nil, err
@@ -152,6 +163,9 @@ func (s *Server) medicationsJSON(ctx context.Context, q *db.Queries, u db.User, 
 		j := medicationJSON{
 			ID: m.ID, Name: m.Name, Dose: m.DefaultDose, Kind: m.Class,
 			MonthlyLimitDays: m.MonthlyLimitDays, Archived: m.Archived, DaysThisMonth: byMed[m.ID],
+		}
+		if at, ok := lastBy[m.ID]; ok {
+			j.LastTakenAt = &at
 		}
 
 		if m.Class == medPreventive {

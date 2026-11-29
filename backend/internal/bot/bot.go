@@ -44,6 +44,7 @@ func New(o Options) (*Bot, error) {
 		tgbot.WithDefaultHandler(b.onDefault),
 		tgbot.WithCallbackQueryDataHandler(checkinPrefix, tgbot.MatchTypePrefix, b.onCheckin),
 		tgbot.WithCallbackQueryDataHandler(deletePrefix, tgbot.MatchTypePrefix, b.onDeleteConfirm),
+		tgbot.WithCallbackQueryDataHandler(attackEndPrefix, tgbot.MatchTypePrefix, b.onAttackEnd),
 	}
 	if o.WebhookSecret != "" {
 		opts = append(opts, tgbot.WithWebhookSecretToken(o.WebhookSecret))
@@ -130,6 +131,14 @@ func (b *Bot) SendReminder(ctx context.Context, r db.Reminder) error {
 		}}}
 	case "preventive_med":
 		p.Text = "Время профилактической таблетки 💊"
+	case "rest_check":
+		if err := b.restCheck(ctx, r, p); err != nil {
+			if errors.Is(err, errSkip) {
+				return nil
+			}
+
+			return err
+		}
 	case "med_followup":
 		p.Text = "Прошло два часа. Таблетка помогла?"
 		// TODO(spec medications): кнопки «нет / частично / полностью» → med_intakes.relief.

@@ -96,7 +96,13 @@ const diary = (): DiaryInput => ({
 
 function withUsage(list: Medication[]): Medication[] {
   const usage = medDaysThisMonth(diary());
-  return list.map((m) => ({ ...m, days_this_month: usage.get(m.id) ?? 0 }));
+  const last = new Map<number, string>();
+  for (const a of attacks) {
+    for (const i of a.intakes) {
+      if ((last.get(i.medication_id) ?? '') < i.taken_at) last.set(i.medication_id, i.taken_at);
+    }
+  }
+  return list.map((m) => ({ ...m, days_this_month: usage.get(m.id) ?? 0, last_taken_at: last.get(m.id) ?? null }));
 }
 
 function findAttack(attackId: number): Attack {
@@ -196,6 +202,7 @@ function newMedication(p: MedicationInput): Medication {
     monthly_limit_days: p.monthly_limit_days ?? (p.kind === 'triptan' ? 10 : p.kind === 'preventive' ? null : 15),
     archived: p.archived ?? false,
     days_this_month: 0,
+    last_taken_at: null,
     reminder: p.kind === 'preventive' ? { enabled: false, local_time: '09:00' } : null,
   };
 }

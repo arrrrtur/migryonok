@@ -17,6 +17,7 @@ const (
 	kindWeeklySummary = "weekly_summary"
 	kindPreventive    = "preventive_med"
 	kindMedFollowup   = "med_followup"
+	kindRestCheck     = "rest_check"
 )
 
 // Расписание по умолчанию.

@@ -22,3 +22,8 @@ SELECT medication_id, count(DISTINCT local_date)::int AS days
 FROM med_intakes
 WHERE user_id = @user_id AND local_date BETWEEN @from_date AND @to_date
 GROUP BY medication_id;
+
+-- name: MedicationLastTaken :many
+SELECT medication_id, max(taken_at)::timestamptz AS last_taken_at
+FROM med_intakes WHERE user_id = @user_id
+GROUP BY medication_id;

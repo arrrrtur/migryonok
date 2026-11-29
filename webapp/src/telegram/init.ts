@@ -146,3 +146,14 @@ export async function askWriteAccess(): Promise<boolean> {
     return false;
   }
 }
+
+/**
+ * Цвет шапки, фона и нижней панели Telegram. Тихий режим красит их в тёмный, чтобы вокруг
+ * Mini App не было светлой рамки. null — вернуть цвета темы.
+ */
+export function setChromeColor(color: `#${string}` | null) {
+  const c = color ?? 'bg_color';
+  if (miniApp.setHeaderColor.isAvailable()) miniApp.setHeaderColor(color ?? 'bg_color');
+  if (miniApp.setBgColor.isAvailable()) miniApp.setBgColor(c as `#${string}`);
+  if (miniApp.setBottomBarColor.isAvailable()) miniApp.setBottomBarColor(color ?? 'bottom_bar_bg_color');
+}
