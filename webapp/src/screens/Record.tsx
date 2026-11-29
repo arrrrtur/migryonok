@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { DateTime } from 'luxon';
 import { api } from '../api/client';
 import { invalidateDiary, useAttack, useMe, useMedications, useToday, useTriggers } from '../api/hooks';
@@ -51,12 +51,15 @@ export interface FormState {
 type Action = Partial<FormState> | ((s: FormState) => Partial<FormState>);
 const reducer = (s: FormState, a: Action): FormState => ({ ...s, ...(typeof a === 'function' ? a(s) : a) });
 
-function initialState(tz: string, a: Attack | null): FormState {
+function initialState(tz: string, a: Attack | null, pastDate: string | null): FormState {
   const local = (iso: string) => inTz(iso, tz).toFormat("yyyy-MM-dd'T'HH:mm");
   if (!a) {
+    // Запись задним числом из календаря: начало в 12:00 выбранного дня, длительность «1–4 ч».
+    const past = pastDate && /^\d{4}-\d{2}-\d{2}$/.test(pastDate) && pastDate < nowUtc().setZone(tz).toISODate()!;
     return {
       intensity: 6, zones: [], side: null, radiates: [], character: [], triggers: [], symptoms: [],
-      bucket: 'ongoing', start: local(nowUtc().toISO()!), stillHurts: true, meds: {}, note: '',
+      bucket: past ? '1to4h' : 'ongoing', start: past ? `${pastDate}T12:00` : local(nowUtc().toISO()!),
+      stillHurts: true, meds: {}, note: '',
     };
   }
   const meds: Record<number, MedLine> = {};
@@ -130,12 +133,12 @@ function MedRow({ med, line, index, defaultTime, onChange }: {
   );
 }
 
-function Form({ tz, attack, meds, triggers, last }: {
-  tz: string; attack: Attack | null; meds: Medication[]; triggers: Trigger[]; last: Attack | null;
+function Form({ tz, attack, meds, triggers, last, pastDate }: {
+  tz: string; attack: Attack | null; meds: Medication[]; triggers: Trigger[]; last: Attack | null; pastDate: string | null;
 }) {
   const nav = useNavigate();
   const [toast, showToast] = useToast();
-  const [s, set] = useReducer(reducer, null, () => initialState(tz, attack));
+  const [s, set] = useReducer(reducer, null, () => initialState(tz, attack, pastDate));
   const [extraTriggers, setExtraTriggers] = useState<Trigger[]>([]);
   const [showFlags, setShowFlags] = useState(() => s.symptoms.some((x) => (RED_FLAGS as readonly string[]).includes(x)));
   const [saving, setSaving] = useState(false);
@@ -383,12 +386,13 @@ export function Record() {
   const today = useToday();
   const attack = useAttack(attackId);
   const nav = useNavigate();
+  const [params] = useSearchParams();
 
   const ready = me.data && meds.data && triggers.data && (attackId == null || attack.data);
   if (ready) {
     return (
       <Form key={attackId ?? 'new'} tz={me.data!.tz} attack={attack.data ?? null} meds={meds.data!}
-        triggers={triggers.data!} last={today.data?.last_attack ?? null} />
+        triggers={triggers.data!} last={today.data?.last_attack ?? null} pastDate={params.get('date')} />
     );
   }
   const failed = [meds, triggers, attack].find((q) => q.isError);

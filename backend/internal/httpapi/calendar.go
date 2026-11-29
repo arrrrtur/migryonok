@@ -1,0 +1,79 @@
+package httpapi
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/arrrrtur/migryonok/backend/internal/diary"
+	"github.com/arrrrtur/migryonok/backend/internal/storage/db"
+)
+
+type calendarDay struct {
+	Date         string       `json:"date"`
+	MaxIntensity *int         `json:"max_intensity"`
+	HadMed       bool         `json:"had_med"`
+	PainFree     bool         `json:"pain_free"`
+	Attacks      []attackJSON `json:"attacks"`
+}
+
+type calendarResponse struct {
+	Month   string             `json:"month"`
+	Days    []calendarDay      `json:"days"`
+	Summary diary.MonthSummary `json:"summary"`
+}
+
+// getCalendar — месяц ?month=YYYY-MM: дни с силой боли, лекарствами и записями, итоги.
+func (s *Server) getCalendar(w http.ResponseWriter, r *http.Request) {
+	month, err := time.Parse("2006-01", r.URL.Query().Get("month"))
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "bad month")
+		return
+	}
+
+	ctx := r.Context()
+	uid := userID(ctx)
+	from, to := diary.MonthStart(month), diary.MonthEnd(month)
+	q := db.New(s.Pool)
+
+	d, err := loadDays(ctx, q, uid, from, to)
+	if err != nil {
+		s.fail(w, r, "load days", err)
+		return
+	}
+
+	list, err := q.ListAttacksByDates(ctx, db.ListAttacksByDatesParams{UserID: uid, FromDate: from, ToDate: to})
+	if err != nil {
+		s.fail(w, r, "attacks", err)
+		return
+	}
+
+	attacks, err := attacksJSON(ctx, q, list)
+	if err != nil {
+		s.fail(w, r, "attacks json", err)
+		return
+	}
+
+	byDay := map[string][]attackJSON{}
+	for _, a := range attacks {
+		byDay[a.LocalDate] = append(byDay[a.LocalDate], a)
+	}
+
+	pain := d.PainByDay()
+	free := d.PainFreeDays()
+	pills, _ := d.PillDays(from, to)
+
+	resp := calendarResponse{Month: month.Format("2006-01"), Summary: diary.Summarize(d, from, to)}
+
+	for day := from; !day.After(to); day = day.AddDate(0, 0, 1) {
+		key := day.Format(time.DateOnly)
+		cd := calendarDay{Date: key, HadMed: pills[day], PainFree: free[day], Attacks: nonNil(byDay[key])}
+
+		if v, ok := pain[day]; ok && v >= 0 {
+			cd.MaxIntensity = &v
+		}
+
+		resp.Days = append(resp.Days, cd)
+	}
+
+	writeJSON(w, http.StatusOK, resp)
+}

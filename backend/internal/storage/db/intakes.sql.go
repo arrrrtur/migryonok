@@ -119,6 +119,43 @@ func (q *Queries) GetIntake(ctx context.Context, arg GetIntakeParams) (GetIntake
 	return i, err
 }
 
+const intakeDays = `-- name: IntakeDays :many
+SELECT i.local_date, m.class AS kind
+FROM med_intakes i JOIN medications m ON m.id = i.medication_id
+WHERE i.user_id = $1 AND i.local_date BETWEEN $2 AND $3
+`
+
+type IntakeDaysParams struct {
+	UserID   int64     `json:"user_id"`
+	FromDate time.Time `json:"from_date"`
+	ToDate   time.Time `json:"to_date"`
+}
+
+type IntakeDaysRow struct {
+	LocalDate time.Time `json:"local_date"`
+	Kind      string    `json:"kind"`
+}
+
+func (q *Queries) IntakeDays(ctx context.Context, arg IntakeDaysParams) ([]IntakeDaysRow, error) {
+	rows, err := q.db.Query(ctx, intakeDays, arg.UserID, arg.FromDate, arg.ToDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IntakeDaysRow{}
+	for rows.Next() {
+		var i IntakeDaysRow
+		if err := rows.Scan(&i.LocalDate, &i.Kind); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lastIntake = `-- name: LastIntake :one
 SELECT i.id, i.user_id, i.medication_id, i.attack_id, i.taken_at, i.tz, i.local_date, i.dose, i.relief, i.created_at, i.qty, m.name AS medication_name, m.class AS medication_kind
 FROM med_intakes i JOIN medications m ON m.id = i.medication_id

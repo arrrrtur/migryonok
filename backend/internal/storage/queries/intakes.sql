@@ -27,3 +27,8 @@ SELECT i.*, m.name AS medication_name, m.class AS medication_kind
 FROM med_intakes i JOIN medications m ON m.id = i.medication_id
 WHERE i.user_id = @user_id AND m.class <> 'preventive' AND NOT m.archived
 ORDER BY i.taken_at DESC LIMIT 1;
+
+-- name: IntakeDays :many
+SELECT i.local_date, m.class AS kind
+FROM med_intakes i JOIN medications m ON m.id = i.medication_id
+WHERE i.user_id = @user_id AND i.local_date BETWEEN @from_date AND @to_date;

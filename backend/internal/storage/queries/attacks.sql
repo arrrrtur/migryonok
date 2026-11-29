@@ -51,3 +51,14 @@ ON CONFLICT DO NOTHING;
 -- Закрывает приступ из чата бота («Прошло»); уже закрытый не трогает.
 UPDATE attacks SET ended_at = @ended_at, updated_at = now()
 WHERE id = @id AND user_id = @user_id AND ended_at IS NULL;
+
+-- name: ActiveAttack :one
+-- Идущий приступ для главной: не закрыт и начат не раньше @since (72 ч назад).
+SELECT * FROM attacks
+WHERE user_id = @user_id AND ended_at IS NULL AND started_at >= @since
+ORDER BY started_at DESC LIMIT 1;
+
+-- name: PainDays :many
+-- Даты и сила приступов за период: для серий, недели и итогов.
+SELECT local_date, intensity FROM attacks
+WHERE user_id = @user_id AND local_date BETWEEN @from_date AND @to_date;

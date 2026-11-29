@@ -54,6 +54,9 @@ func (s *Server) Router() http.Handler {
 		r.Get("/triggers", s.listTriggers)
 		r.Post("/triggers", s.postTrigger)
 
+		r.Get("/today", s.getToday)
+		r.Get("/calendar", s.getCalendar)
+
 		r.Get("/attacks", s.listAttacks)
 		r.Post("/attacks", s.postAttack)
 		r.Get("/attacks/{id}", s.getAttack)

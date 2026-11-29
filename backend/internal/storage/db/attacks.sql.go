@@ -10,6 +10,44 @@ import (
 	"time"
 )
 
+const activeAttack = `-- name: ActiveAttack :one
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used FROM attacks
+WHERE user_id = $1 AND ended_at IS NULL AND started_at >= $2
+ORDER BY started_at DESC LIMIT 1
+`
+
+type ActiveAttackParams struct {
+	UserID int64     `json:"user_id"`
+	Since  time.Time `json:"since"`
+}
+
+// Идущий приступ для главной: не закрыт и начат не раньше @since (72 ч назад).
+func (q *Queries) ActiveAttack(ctx context.Context, arg ActiveAttackParams) (Attack, error) {
+	row := q.db.QueryRow(ctx, activeAttack, arg.UserID, arg.Since)
+	var i Attack
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.Tz,
+		&i.LocalDate,
+		&i.Intensity,
+		&i.Symptoms,
+		&i.Note,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DurationBucket,
+		&i.Zones,
+		&i.SidePattern,
+		&i.Radiates,
+		&i.Character,
+		&i.IntensityLog,
+		&i.QuietModeUsed,
+	)
+	return i, err
+}
+
 const addAttackTriggers = `-- name: AddAttackTriggers :exec
 INSERT INTO attack_triggers (attack_id, trigger_id)
 SELECT $1, t.id FROM triggers t
@@ -277,6 +315,43 @@ func (q *Queries) ListAttacksByDates(ctx context.Context, arg ListAttacksByDates
 			&i.IntensityLog,
 			&i.QuietModeUsed,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const painDays = `-- name: PainDays :many
+SELECT local_date, intensity FROM attacks
+WHERE user_id = $1 AND local_date BETWEEN $2 AND $3
+`
+
+type PainDaysParams struct {
+	UserID   int64     `json:"user_id"`
+	FromDate time.Time `json:"from_date"`
+	ToDate   time.Time `json:"to_date"`
+}
+
+type PainDaysRow struct {
+	LocalDate time.Time `json:"local_date"`
+	Intensity int16     `json:"intensity"`
+}
+
+// Даты и сила приступов за период: для серий, недели и итогов.
+func (q *Queries) PainDays(ctx context.Context, arg PainDaysParams) ([]PainDaysRow, error) {
+	rows, err := q.db.Query(ctx, painDays, arg.UserID, arg.FromDate, arg.ToDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PainDaysRow{}
+	for rows.Next() {
+		var i PainDaysRow
+		if err := rows.Scan(&i.LocalDate, &i.Intensity); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
