@@ -2,6 +2,8 @@ name: CI
 
 on:
   pull_request:
+  # Вызывается из release.yml перед сборкой образов.
+  workflow_call:
   push:
     branches: [master]
 
