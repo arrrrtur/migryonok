@@ -9,7 +9,9 @@
 
 - `backend/` — Go 1.27: chi (HTTP), go-telegram/bot, PostgreSQL через pgx/v5 + sqlc, миграции goose
   (встроены в бинарник, применяются при старте). Один процесс: API + бот + планировщик.
-- `webapp/` — React 19 + TypeScript + Vite + `@telegram-apps/sdk-react`. Позже Three.js для 3D-головы.
+- `webapp/` — React 19 + TypeScript + Vite + `@tma.js/sdk-react` (бывший `@telegram-apps/sdk-react`),
+  react-router, TanStack Query, three.js + @react-three/fiber (3D-голова), recharts, Luxon.
+  Без UI-кита: свои компоненты на токенах `src/design/tokens.ts`. Тексты — `src/i18n/ru.ts`.
 - `openspec/` — требования (OpenSpec, схема spec-driven).
 - `deploy/` — прод: docker compose + Caddy + DuckDNS на VPS, образы в GHCR. Релиз — тег `v*`,
   workflow `.github/workflows/release.yml` (CI → образы → GitHub Release → деплой по SSH).
@@ -22,7 +24,8 @@ make backend            # API :8080 + бот (long polling) + планировщ
 make webapp             # Vite :5173, /api проксируется на :8080
 make lint               # go vet + golangci-lint (backend) + oxlint (webapp)
 make lint-fix           # автоисправления линтеров и форматирование
-make test               # lint + go test + сборка webapp
+make test               # lint + go test + vitest + сборка webapp
+make e2e                # скриншоты экранов (Playwright, ?mock=1)
 make test-integration   # тесты с реальной БД (TEST_DATABASE_URL)
 make sqlc               # после правки SQL в backend/internal/storage/queries
 make specs              # openspec validate --all --strict
@@ -42,8 +45,10 @@ make specs              # openspec validate --all --strict
   `internal/storage/db` (не править руками). Схема меняется только новой миграцией goose.
 - **Тесты.** Логика времени и подписи покрыта табличными тестами — расширять их при изменениях.
   Тесты с БД пропускаются без `TEST_DATABASE_URL`.
-- **Фронт.** Цвета из темы Telegram (`--tg-theme-*`), нативные MainButton/BackButton/HapticFeedback,
-  без анимаций в режиме «во время приступа» и при `prefers-reduced-motion`.
+- **Фронт.** Цвета из темы Telegram (`--tg-theme-*`) и токенов (`--mg-*`), хардкод цветов в
+  компонентах ловит тест. Нативные MainButton/BackButton/HapticFeedback, без анимаций в тихом
+  режиме и при `prefers-reduced-motion`. Новый экран — с моковыми данными в `src/mock` и
+  скриншотом в `e2e/screens.spec.ts`. Макеты — `docs/design/mockups.html`.
 - **Продукт.** Запись приступа — 3 тапа; все детали необязательны. Никаких диагнозов и советов по
   препаратам. Не больше одного напоминания в день по умолчанию, без маркетинговых сообщений.
 - Секреты только в `.env` (в git не попадает), пример — `.env.example`.

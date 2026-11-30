@@ -1,0 +1,130 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router';
+import { DateTime } from 'luxon';
+import { useCalendar, useMe, useTriggers } from '../api/hooks';
+import type { CalendarDay, CalendarMonth, Trigger } from '../api/types';
+import { Card, Query } from '../components/ui';
+import { t } from '../i18n/ru';
+import { attackDetails, attackTitle } from '../lib/attackText';
+import { painVar } from '../lib/pain';
+import { longDay, nowIn } from '../lib/time';
+import { haptic } from '../telegram/init';
+
+const LEGEND = [0, 3, 6, 8, 10];
+
+function DayCard({ day, triggers }: { day: CalendarDay; triggers: Trigger[] }) {
+  const nav = useNavigate();
+  if (!day.attacks.length) {
+    return (
+      <Card>
+        <div className="row">
+          <span className="dot muted">0</span>
+          <div className="grow">
+            <b>{longDay(day.date)}</b>
+            <div className="hint">{day.pain_free ? t.calendar.painFree : t.calendar.noData}</div>
+          </div>
+        </div>
+        <button type="button" className="btn ghost" style={{ marginTop: 10 }} onClick={() => nav(`/record?date=${day.date}`)}>
+          {t.calendar.addPast}
+        </button>
+      </Card>
+    );
+  }
+  return (
+    <Card>
+      {day.attacks.map((a) => (
+        <button key={a.id} type="button" className="cell" onClick={() => nav(`/record/${a.id}`)}>
+          <span className="dot" style={{ background: painVar(a.intensity) }}>{a.intensity}</span>
+          <div className="grow">
+            <b>{longDay(day.date)}</b>
+            <div>{attackTitle(a)}</div>
+            <div className="hint">{attackDetails(a, triggers, { prefix: true })}</div>
+          </div>
+        </button>
+      ))}
+    </Card>
+  );
+}
+
+function Month({ cal, today, sel, onSelect, triggers }: {
+  cal: CalendarMonth; today: string; sel: string | null; onSelect: (d: string) => void; triggers: Trigger[];
+}) {
+  const first = DateTime.fromISO(cal.month + '-01');
+  const offset = first.weekday - 1;
+  const selected = cal.days.find((d) => d.date === sel) ?? null;
+  const s = cal.summary;
+  const monthIn = t.monthsIn[first.month - 1];
+  return (
+    <>
+      <div className="cal" role="grid" aria-label={`${t.monthsNom[first.month - 1]} ${first.year}`}>
+        {t.calendar.weekdays.map((d) => <span key={d} className="wd">{d}</span>)}
+        {Array.from({ length: offset }, (_, i) => <span key={`e${i}`} />)}
+        {cal.days.map((d) => {
+          const v = d.max_intensity;
+          const n = Number(d.date.slice(8));
+          return (
+            <button key={d.date} type="button"
+              className={[v != null && 'p', d.had_med && 'm', d.date === sel && 'sel', d.date === today && 'today', d.pain_free && 'free'].filter(Boolean).join(' ')}
+              style={v != null ? { background: painVar(v) } : undefined}
+              aria-label={t.calendar.dayAria(`${n} ${t.monthsGen[first.month - 1]}`, v)}
+              aria-pressed={d.date === sel}
+              onClick={() => {
+                haptic.selection();
+                onSelect(d.date);
+              }}>
+              {n}
+            </button>
+          );
+        })}
+      </div>
+      <div className="legend" aria-hidden="true">
+        {t.calendar.legendWeak}
+        {LEGEND.map((v) => <i key={v} style={{ background: painVar(v) }} />)}
+        {t.calendar.legendStrong}
+      </div>
+      <div className="cal-after">
+        {selected && <DayCard day={selected} triggers={triggers} />}
+        <Card className="stats">
+          <div><b>{s.pain_days}</b><span>{t.calendar.painDays}</span></div>
+          <div><b>{s.avg_intensity != null ? s.avg_intensity.toLocaleString('ru-RU') : '—'}</b><span>{t.calendar.avg}</span></div>
+          <div><b>{s.med_days}</b><span>{t.calendar.medDays}</span></div>
+        </Card>
+        {s.warning && (
+          <div className="warn" role="note">{t.calendar.warn(s.warning.days, monthIn, s.warning.limit)}</div>
+        )}
+      </div>
+    </>
+  );
+}
+
+export function Calendar() {
+  const me = useMe();
+  const tz = me.data?.tz ?? 'UTC';
+  const local = nowIn(tz);
+  const today = local.toISODate()!;
+  const [month, setMonth] = useState(local.toFormat('yyyy-MM'));
+  const [sel, setSel] = useState<string | null>(today);
+  const cal = useCalendar(month);
+  const triggers = useTriggers();
+  const m = DateTime.fromISO(month + '-01');
+  const shift = (n: number) => {
+    const next = m.plus({ months: n });
+    setMonth(next.toFormat('yyyy-MM'));
+    setSel(next.hasSame(local, 'month') ? today : null);
+  };
+  const isCurrent = m.hasSame(local, 'month');
+  return (
+    <main className="screen with-tabs">
+      <Card>
+        <div className="mhead">
+          <button type="button" aria-label={t.calendar.prev} onClick={() => shift(-1)}>‹</button>
+          <p className="h">{t.monthsNom[m.month - 1]} {m.year}</p>
+          <button type="button" aria-label={t.calendar.next} disabled={isCurrent} onClick={() => shift(1)}>›</button>
+        </div>
+        <Query q={cal}>
+          {(c) => <Month cal={c} today={today} sel={sel} onSelect={setSel} triggers={triggers.data ?? []} />}
+        </Query>
+      </Card>
+    </main>
+  );
+}

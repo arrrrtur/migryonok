@@ -104,8 +104,9 @@ func (w *Worker) Tick(ctx context.Context) error {
 			sentAt = &now
 		}
 
-		// Разовые напоминания (вопрос «помогло?») после срабатывания выключаем.
-		if r.Kind == "med_followup" {
+		// Разовые напоминания («помогло?», «напомни через час») без времени «на часах»
+		// после срабатывания выключаем.
+		if !r.LocalTime.Valid {
 			if err := q.DisableReminder(ctx, r.ID); err != nil {
 				return err
 			}

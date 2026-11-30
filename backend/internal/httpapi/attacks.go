@@ -1,0 +1,504 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/arrrrtur/migryonok/backend/internal/diary"
+	"github.com/arrrrtur/migryonok/backend/internal/storage/db"
+)
+
+type intakeJSON struct {
+	ID             int64     `json:"id"`
+	AttackID       *int64    `json:"attack_id"`
+	MedicationID   int64     `json:"medication_id"`
+	MedicationName string    `json:"medication_name"`
+	Dose           string    `json:"dose"`
+	Qty            int16     `json:"qty"`
+	TakenAt        time.Time `json:"taken_at"`
+	Relief         *string   `json:"relief"`
+}
+
+type attackJSON struct {
+	ID             int64                  `json:"id"`
+	StartedAt      time.Time              `json:"started_at"`
+	EndedAt        *time.Time             `json:"ended_at"`
+	LocalDate      string                 `json:"local_date"`
+	Tz             string                 `json:"tz"`
+	DurationBucket *string                `json:"duration_bucket"`
+	Intensity      int16                  `json:"intensity"`
+	IntensityLog   []diary.IntensityPoint `json:"intensity_log"`
+	Zones          []diary.Zone           `json:"zones"`
+	SidePattern    *string                `json:"side_pattern"`
+	Radiates       []string               `json:"radiates"`
+	Character      []string               `json:"character"`
+	Symptoms       []string               `json:"symptoms"`
+	TriggerIDs     []int64                `json:"trigger_ids"`
+	Note           string                 `json:"note"`
+	QuietModeUsed  bool                   `json:"quiet_mode_used"`
+	Intakes        []intakeJSON           `json:"intakes"`
+}
+
+// attackInput — тело POST и PATCH. В PATCH отсутствующее поле не меняется.
+type attackInput struct {
+	StartedAt      *time.Time    `json:"started_at"`
+	EndedAt        *time.Time    `json:"ended_at"`
+	DurationBucket *string       `json:"duration_bucket"`
+	Intensity      *int16        `json:"intensity"`
+	Zones          *[]diary.Zone `json:"zones"`
+	SidePattern    *string       `json:"side_pattern"`
+	Radiates       *[]string     `json:"radiates"`
+	Character      *[]string     `json:"character"`
+	Symptoms       *[]string     `json:"symptoms"`
+	TriggerIDs     *[]int64      `json:"trigger_ids"`
+	Note           *string       `json:"note"`
+	QuietModeUsed  *bool         `json:"quiet_mode_used"`
+	Intakes        []intakeInput `json:"intakes"`
+	// End — закончить приступ сейчас (только PATCH).
+	End bool `json:"end"`
+}
+
+type intakeInput struct {
+	MedicationID int64      `json:"medication_id"`
+	Qty          *int16     `json:"qty"`
+	TakenAt      *time.Time `json:"taken_at"`
+}
+
+const (
+	maxNote     = 2000
+	maxTriggers = 30
+	maxIntakes  = 10
+	maxQty      = 20
+)
+
+func (in *attackInput) validate(now time.Time) error {
+	if in.Intensity != nil {
+		if err := diary.ValidateIntensity(int(*in.Intensity)); err != nil {
+			return err
+		}
+	}
+
+	if in.Zones != nil {
+		if err := diary.ValidateZones(*in.Zones); err != nil {
+			return err
+		}
+	}
+
+	checks := []error{
+		diary.ValidateEnum("duration_bucket", in.DurationBucket, diary.DurationBuckets),
+		diary.ValidateEnum("side_pattern", in.SidePattern, diary.SidePatterns),
+	}
+	for _, set := range []struct {
+		name    string
+		v       *[]string
+		allowed []string
+	}{
+		{"radiates", in.Radiates, diary.Radiates},
+		{"character", in.Character, diary.Characters},
+		{"symptoms", in.Symptoms, diary.Symptoms},
+	} {
+		if set.v != nil {
+			checks = append(checks, diary.ValidateSet(set.name, *set.v, set.allowed))
+		}
+	}
+
+	if err := errors.Join(checks...); err != nil {
+		return err
+	}
+
+	if in.Note != nil && utf8.RuneCountInString(*in.Note) > maxNote {
+		return errors.New("note too long")
+	}
+
+	if in.TriggerIDs != nil && len(*in.TriggerIDs) > maxTriggers {
+		return errors.New("too many triggers")
+	}
+
+	if len(in.Intakes) > maxIntakes {
+		return errors.New("too many intakes")
+	}
+
+	// Запись «на будущее» — почти наверняка ошибка часов: допускаем 5 минут расхождения.
+	if in.StartedAt != nil && in.StartedAt.After(now.Add(5*time.Minute)) {
+		return errors.New("started_at in the future")
+	}
+
+	if in.StartedAt != nil && in.EndedAt != nil && in.EndedAt.Before(*in.StartedAt) {
+		return errors.New("ended_at before started_at")
+	}
+
+	for _, i := range in.Intakes {
+		if i.Qty != nil && (*i.Qty < 1 || *i.Qty > maxQty) {
+			return errors.New("bad qty")
+		}
+	}
+
+	return nil
+}
+
+func or[T any](p *T, def T) T {
+	if p != nil {
+		return *p
+	}
+
+	return def
+}
+
+func nonNil[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+
+	return s
+}
+
+// attacksJSON собирает приступы с приёмами и триггерами двумя запросами.
+func attacksJSON(ctx context.Context, q *db.Queries, list []db.Attack) ([]attackJSON, error) {
+	ids := make([]int64, len(list))
+	for i, a := range list {
+		ids[i] = a.ID
+	}
+
+	trs, err := q.ListAttackTriggers(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	byAttack := map[int64][]int64{}
+	for _, t := range trs {
+		byAttack[t.AttackID] = append(byAttack[t.AttackID], t.TriggerID)
+	}
+
+	intakes, err := q.ListIntakesByAttacks(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	intakesBy := map[int64][]intakeJSON{}
+
+	for _, i := range intakes {
+		if i.AttackID != nil {
+			intakesBy[*i.AttackID] = append(intakesBy[*i.AttackID], intakeJSON{
+				ID: i.ID, AttackID: i.AttackID, MedicationID: i.MedicationID, MedicationName: i.MedicationName,
+				Dose: i.Dose, Qty: i.Qty, TakenAt: i.TakenAt, Relief: i.Relief,
+			})
+		}
+	}
+
+	out := make([]attackJSON, 0, len(list))
+
+	for _, a := range list {
+		j := attackJSON{
+			ID: a.ID, StartedAt: a.StartedAt, EndedAt: a.EndedAt, LocalDate: a.LocalDate.Format(time.DateOnly),
+			Tz: a.Tz, DurationBucket: a.DurationBucket, Intensity: a.Intensity, SidePattern: a.SidePattern,
+			Radiates: nonNil(a.Radiates), Character: nonNil(a.Character), Symptoms: nonNil(a.Symptoms),
+			TriggerIDs: nonNil(byAttack[a.ID]), Note: a.Note, QuietModeUsed: a.QuietModeUsed,
+			Intakes: nonNil(intakesBy[a.ID]),
+		}
+		if err := json.Unmarshal(a.Zones, &j.Zones); err != nil {
+			return nil, err
+		}
+
+		if err := json.Unmarshal(a.IntensityLog, &j.IntensityLog); err != nil {
+			return nil, err
+		}
+
+		out = append(out, j)
+	}
+
+	return out, nil
+}
+
+func (s *Server) writeAttack(w http.ResponseWriter, r *http.Request, q *db.Queries, a db.Attack, status int) {
+	list, err := attacksJSON(r.Context(), q, []db.Attack{a})
+	if err != nil {
+		s.fail(w, r, "attack json", err)
+		return
+	}
+
+	writeJSON(w, status, list[0])
+}
+
+func (s *Server) postAttack(w http.ResponseWriter, r *http.Request) {
+	var in attackInput
+	if !decode(w, r, &in) {
+		return
+	}
+
+	now := s.Now().UTC()
+
+	if in.Intensity == nil {
+		writeError(w, http.StatusUnprocessableEntity, "intensity is required")
+		return
+	}
+
+	if err := in.validate(now); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+
+	ctx := r.Context()
+
+	u, err := s.user(ctx)
+	if err != nil {
+		s.fail(w, r, "get user", err)
+		return
+	}
+
+	loc := loadLocation(u.Tz)
+	started := or(in.StartedAt, now).UTC()
+
+	bucket := in.DurationBucket
+	if bucket == nil {
+		bucket = new("ongoing")
+	}
+
+	ended := in.EndedAt
+	if ended == nil {
+		ended = diary.EndFor(bucket, started)
+	}
+
+	zones, _ := json.Marshal(nonNil(or(in.Zones, nil)))
+
+	var a db.Attack
+
+	err = s.inTx(ctx, func(q *db.Queries) error {
+		a, err = q.CreateAttack(ctx, db.CreateAttackParams{
+			UserID: u.ID, StartedAt: started, EndedAt: ended, Tz: u.Tz, LocalDate: diary.LocalDate(started, loc),
+			Intensity: *in.Intensity, DurationBucket: bucket, Zones: zones, SidePattern: in.SidePattern,
+			Radiates: nonNil(or(in.Radiates, nil)), Character: nonNil(or(in.Character, nil)),
+			Symptoms: nonNil(or(in.Symptoms, nil)), Note: strings.TrimSpace(or(in.Note, "")),
+			IntensityLog: []byte("[]"), QuietModeUsed: or(in.QuietModeUsed, false),
+		})
+		if err != nil {
+			return err
+		}
+
+		if in.TriggerIDs != nil {
+			if err := q.AddAttackTriggers(ctx, db.AddAttackTriggersParams{AttackID: a.ID, TriggerIds: *in.TriggerIDs, UserID: u.ID}); err != nil {
+				return err
+			}
+		}
+
+		for _, i := range in.Intakes {
+			if _, err := s.createIntake(ctx, q, u, &a.ID, i); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
+	if s.badOrFail(w, r, "create attack", err) {
+		return
+	}
+
+	s.writeAttack(w, r, db.New(s.Pool), a, http.StatusCreated)
+}
+
+func (s *Server) getAttack(w http.ResponseWriter, r *http.Request) {
+	id, ok := idParam(w, r)
+	if !ok {
+		return
+	}
+
+	q := db.New(s.Pool)
+
+	a, err := q.GetAttack(r.Context(), db.GetAttackParams{ID: id, UserID: userID(r.Context())})
+	if err != nil {
+		s.fail(w, r, "get attack", err)
+		return
+	}
+
+	s.writeAttack(w, r, q, a, http.StatusOK)
+}
+
+// patchAttack частично обновляет приступ. Явный null в ended_at, duration_bucket и side_pattern
+// очищает поле; смена силы пишется в intensity_log.
+func (s *Server) patchAttack(w http.ResponseWriter, r *http.Request) {
+	id, ok := idParam(w, r)
+	if !ok {
+		return
+	}
+
+	var in attackInput
+
+	raw, ok := decodeWithKeys(w, r, &in)
+	if !ok {
+		return
+	}
+
+	now := s.Now().UTC()
+	if err := in.validate(now); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+
+	if len(in.Intakes) > 0 {
+		writeError(w, http.StatusUnprocessableEntity, "use POST /attacks/{id}/intakes")
+		return
+	}
+
+	ctx := r.Context()
+	uid := userID(ctx)
+
+	var a db.Attack
+
+	err := s.inTx(ctx, func(q *db.Queries) error {
+		cur, err := q.GetAttack(ctx, db.GetAttackParams{ID: id, UserID: uid})
+		if err != nil {
+			return err
+		}
+
+		p, err := mergeAttack(cur, in, raw, now)
+		if err != nil {
+			return err
+		}
+
+		if a, err = q.UpdateAttack(ctx, p); err != nil {
+			return err
+		}
+
+		if in.TriggerIDs == nil {
+			return nil
+		}
+
+		if err := q.ClearAttackTriggers(ctx, a.ID); err != nil {
+			return err
+		}
+
+		return q.AddAttackTriggers(ctx, db.AddAttackTriggersParams{AttackID: a.ID, TriggerIds: *in.TriggerIDs, UserID: uid})
+	})
+
+	if bad, ok := errors.AsType[badInput](err); ok {
+		writeError(w, http.StatusUnprocessableEntity, bad.msg)
+		return
+	}
+
+	if err != nil {
+		s.fail(w, r, "update attack", err)
+		return
+	}
+
+	s.writeAttack(w, r, db.New(s.Pool), a, http.StatusOK)
+}
+
+type badInput struct{ msg string }
+
+func (b badInput) Error() string { return b.msg }
+
+// mergeAttack накладывает частичный PATCH на текущую запись.
+func mergeAttack(cur db.Attack, in attackInput, raw map[string]json.RawMessage, now time.Time) (db.UpdateAttackParams, error) {
+	p := db.UpdateAttackParams{
+		ID: cur.ID, UserID: cur.UserID, StartedAt: cur.StartedAt, EndedAt: cur.EndedAt, LocalDate: cur.LocalDate,
+		Intensity: cur.Intensity, DurationBucket: cur.DurationBucket, Zones: cur.Zones, SidePattern: cur.SidePattern,
+		Radiates: cur.Radiates, Character: cur.Character, Symptoms: cur.Symptoms, Note: cur.Note,
+		IntensityLog: cur.IntensityLog, QuietModeUsed: cur.QuietModeUsed,
+	}
+	has := func(k string) bool { _, ok := raw[k]; return ok }
+
+	if in.StartedAt != nil {
+		p.StartedAt = in.StartedAt.UTC()
+		p.LocalDate = diary.LocalDate(p.StartedAt, loadLocation(cur.Tz))
+	}
+
+	if has("duration_bucket") {
+		p.DurationBucket = in.DurationBucket
+		p.EndedAt = diary.EndFor(in.DurationBucket, p.StartedAt)
+	}
+
+	if has("ended_at") {
+		p.EndedAt = in.EndedAt
+	}
+
+	if in.End {
+		p.EndedAt = &now
+	}
+
+	if p.EndedAt != nil && p.EndedAt.Before(p.StartedAt) {
+		return p, badInput{"ended_at before started_at"}
+	}
+
+	if in.Intensity != nil && *in.Intensity != cur.Intensity {
+		var log []diary.IntensityPoint
+		if err := json.Unmarshal(cur.IntensityLog, &log); err != nil {
+			return p, err
+		}
+
+		log = append(log, diary.IntensityPoint{At: now, Intensity: int(*in.Intensity)})
+		p.IntensityLog, _ = json.Marshal(log)
+		p.Intensity = *in.Intensity
+	}
+
+	if in.Zones != nil {
+		p.Zones, _ = json.Marshal(*in.Zones)
+	}
+
+	if has("side_pattern") {
+		p.SidePattern = in.SidePattern
+	}
+
+	p.Radiates = or(in.Radiates, p.Radiates)
+	p.Character = or(in.Character, p.Character)
+	p.Symptoms = or(in.Symptoms, p.Symptoms)
+
+	if in.Note != nil {
+		p.Note = strings.TrimSpace(*in.Note)
+	}
+
+	p.QuietModeUsed = or(in.QuietModeUsed, p.QuietModeUsed)
+
+	return p, nil
+}
+
+func (s *Server) deleteAttack(w http.ResponseWriter, r *http.Request) {
+	id, ok := idParam(w, r)
+	if !ok {
+		return
+	}
+
+	n, err := db.New(s.Pool).DeleteAttack(r.Context(), db.DeleteAttackParams{ID: id, UserID: userID(r.Context())})
+	if err != nil {
+		s.fail(w, r, "delete attack", err)
+		return
+	}
+
+	if n == 0 {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// listAttacks — приступы за диапазон локальных дат ?from=YYYY-MM-DD&to=YYYY-MM-DD (до 400 дней).
+func (s *Server) listAttacks(w http.ResponseWriter, r *http.Request) {
+	from, err1 := time.Parse(time.DateOnly, r.URL.Query().Get("from"))
+	to, err2 := time.Parse(time.DateOnly, r.URL.Query().Get("to"))
+
+	if err1 != nil || err2 != nil || to.Before(from) || to.Sub(from) > 400*24*time.Hour {
+		writeError(w, http.StatusUnprocessableEntity, "bad from/to")
+		return
+	}
+
+	ctx := r.Context()
+	q := db.New(s.Pool)
+
+	list, err := q.ListAttacksByDates(ctx, db.ListAttacksByDatesParams{UserID: userID(ctx), FromDate: from, ToDate: to})
+	if err != nil {
+		s.fail(w, r, "list attacks", err)
+		return
+	}
+
+	out, err := attacksJSON(ctx, q, list)
+	if err != nil {
+		s.fail(w, r, "attacks json", err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, out)
+}

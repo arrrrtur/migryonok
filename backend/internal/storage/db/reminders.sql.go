@@ -32,10 +32,55 @@ func (q *Queries) AdvanceReminder(ctx context.Context, arg AdvanceReminderParams
 	return err
 }
 
+const createOneShotReminder = `-- name: CreateOneShotReminder :one
+INSERT INTO reminders (user_id, kind, days_mask, tz, med_intake_id, attack_id, next_fire_at)
+VALUES ($1, $2, 0, $3, $4, $5, $6)
+RETURNING id, user_id, kind, local_time, days_mask, tz, medication_id, med_intake_id, next_fire_at, last_sent_at, enabled, created_at, updated_at, attack_id
+`
+
+type CreateOneShotReminderParams struct {
+	UserID      int64     `json:"user_id"`
+	Kind        string    `json:"kind"`
+	Tz          string    `json:"tz"`
+	MedIntakeID *int64    `json:"med_intake_id"`
+	AttackID    *int64    `json:"attack_id"`
+	NextFireAt  time.Time `json:"next_fire_at"`
+}
+
+// Разовое напоминание («помогло?», «напомни через час»): local_time не нужен.
+func (q *Queries) CreateOneShotReminder(ctx context.Context, arg CreateOneShotReminderParams) (Reminder, error) {
+	row := q.db.QueryRow(ctx, createOneShotReminder,
+		arg.UserID,
+		arg.Kind,
+		arg.Tz,
+		arg.MedIntakeID,
+		arg.AttackID,
+		arg.NextFireAt,
+	)
+	var i Reminder
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Kind,
+		&i.LocalTime,
+		&i.DaysMask,
+		&i.Tz,
+		&i.MedicationID,
+		&i.MedIntakeID,
+		&i.NextFireAt,
+		&i.LastSentAt,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AttackID,
+	)
+	return i, err
+}
+
 const createReminder = `-- name: CreateReminder :one
 INSERT INTO reminders (user_id, kind, local_time, days_mask, tz, medication_id, med_intake_id, next_fire_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, user_id, kind, local_time, days_mask, tz, medication_id, med_intake_id, next_fire_at, last_sent_at, enabled, created_at, updated_at
+RETURNING id, user_id, kind, local_time, days_mask, tz, medication_id, med_intake_id, next_fire_at, last_sent_at, enabled, created_at, updated_at, attack_id
 `
 
 type CreateReminderParams struct {
@@ -44,8 +89,8 @@ type CreateReminderParams struct {
 	LocalTime    pgtype.Time `json:"local_time"`
 	DaysMask     int16       `json:"days_mask"`
 	Tz           string      `json:"tz"`
-	MedicationID pgtype.Int8 `json:"medication_id"`
-	MedIntakeID  pgtype.Int8 `json:"med_intake_id"`
+	MedicationID *int64      `json:"medication_id"`
+	MedIntakeID  *int64      `json:"med_intake_id"`
 	NextFireAt   time.Time   `json:"next_fire_at"`
 }
 
@@ -75,8 +120,19 @@ func (q *Queries) CreateReminder(ctx context.Context, arg CreateReminderParams) 
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AttackID,
 	)
 	return i, err
+}
+
+const disableIntakeFollowup = `-- name: DisableIntakeFollowup :exec
+UPDATE reminders SET enabled = false, updated_at = now()
+WHERE med_intake_id = $1 AND kind = 'med_followup'
+`
+
+func (q *Queries) DisableIntakeFollowup(ctx context.Context, medIntakeID *int64) error {
+	_, err := q.db.Exec(ctx, disableIntakeFollowup, medIntakeID)
+	return err
 }
 
 const disableReminder = `-- name: DisableReminder :exec
@@ -98,8 +154,110 @@ func (q *Queries) DisableUserReminders(ctx context.Context, userID int64) error 
 	return err
 }
 
+const getMedicationReminder = `-- name: GetMedicationReminder :one
+SELECT id, user_id, kind, local_time, days_mask, tz, medication_id, med_intake_id, next_fire_at, last_sent_at, enabled, created_at, updated_at, attack_id FROM reminders
+WHERE user_id = $1 AND kind = 'preventive_med' AND medication_id = $2
+`
+
+type GetMedicationReminderParams struct {
+	UserID       int64  `json:"user_id"`
+	MedicationID *int64 `json:"medication_id"`
+}
+
+func (q *Queries) GetMedicationReminder(ctx context.Context, arg GetMedicationReminderParams) (Reminder, error) {
+	row := q.db.QueryRow(ctx, getMedicationReminder, arg.UserID, arg.MedicationID)
+	var i Reminder
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Kind,
+		&i.LocalTime,
+		&i.DaysMask,
+		&i.Tz,
+		&i.MedicationID,
+		&i.MedIntakeID,
+		&i.NextFireAt,
+		&i.LastSentAt,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AttackID,
+	)
+	return i, err
+}
+
+const getUserReminder = `-- name: GetUserReminder :one
+SELECT id, user_id, kind, local_time, days_mask, tz, medication_id, med_intake_id, next_fire_at, last_sent_at, enabled, created_at, updated_at, attack_id FROM reminders WHERE user_id = $1 AND kind = $2 ORDER BY id LIMIT 1
+`
+
+type GetUserReminderParams struct {
+	UserID int64  `json:"user_id"`
+	Kind   string `json:"kind"`
+}
+
+func (q *Queries) GetUserReminder(ctx context.Context, arg GetUserReminderParams) (Reminder, error) {
+	row := q.db.QueryRow(ctx, getUserReminder, arg.UserID, arg.Kind)
+	var i Reminder
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Kind,
+		&i.LocalTime,
+		&i.DaysMask,
+		&i.Tz,
+		&i.MedicationID,
+		&i.MedIntakeID,
+		&i.NextFireAt,
+		&i.LastSentAt,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AttackID,
+	)
+	return i, err
+}
+
+const listMedicationReminders = `-- name: ListMedicationReminders :many
+SELECT id, user_id, kind, local_time, days_mask, tz, medication_id, med_intake_id, next_fire_at, last_sent_at, enabled, created_at, updated_at, attack_id FROM reminders WHERE user_id = $1 AND kind = 'preventive_med'
+`
+
+func (q *Queries) ListMedicationReminders(ctx context.Context, userID int64) ([]Reminder, error) {
+	rows, err := q.db.Query(ctx, listMedicationReminders, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Reminder{}
+	for rows.Next() {
+		var i Reminder
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Kind,
+			&i.LocalTime,
+			&i.DaysMask,
+			&i.Tz,
+			&i.MedicationID,
+			&i.MedIntakeID,
+			&i.NextFireAt,
+			&i.LastSentAt,
+			&i.Enabled,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.AttackID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserRecurringReminders = `-- name: ListUserRecurringReminders :many
-SELECT id, user_id, kind, local_time, days_mask, tz, medication_id, med_intake_id, next_fire_at, last_sent_at, enabled, created_at, updated_at FROM reminders
+SELECT id, user_id, kind, local_time, days_mask, tz, medication_id, med_intake_id, next_fire_at, last_sent_at, enabled, created_at, updated_at, attack_id FROM reminders
 WHERE user_id = $1 AND kind <> 'med_followup'
 ORDER BY id
 `
@@ -127,6 +285,7 @@ func (q *Queries) ListUserRecurringReminders(ctx context.Context, userID int64) 
 			&i.Enabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AttackID,
 		); err != nil {
 			return nil, err
 		}
@@ -139,7 +298,7 @@ func (q *Queries) ListUserRecurringReminders(ctx context.Context, userID int64) 
 }
 
 const lockDueReminders = `-- name: LockDueReminders :many
-SELECT id, user_id, kind, local_time, days_mask, tz, medication_id, med_intake_id, next_fire_at, last_sent_at, enabled, created_at, updated_at FROM reminders
+SELECT id, user_id, kind, local_time, days_mask, tz, medication_id, med_intake_id, next_fire_at, last_sent_at, enabled, created_at, updated_at, attack_id FROM reminders
 WHERE enabled AND next_fire_at <= $1
 ORDER BY next_fire_at
 LIMIT $2
@@ -176,6 +335,7 @@ func (q *Queries) LockDueReminders(ctx context.Context, arg LockDueRemindersPara
 			&i.Enabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AttackID,
 		); err != nil {
 			return nil, err
 		}
@@ -203,4 +363,51 @@ type RetimeReminderParams struct {
 func (q *Queries) RetimeReminder(ctx context.Context, arg RetimeReminderParams) error {
 	_, err := q.db.Exec(ctx, retimeReminder, arg.Tz, arg.NextFireAt, arg.ID)
 	return err
+}
+
+const updateReminderSchedule = `-- name: UpdateReminderSchedule :one
+UPDATE reminders
+SET local_time = $1, days_mask = $2, tz = $3, next_fire_at = $4,
+    enabled = $5, updated_at = now()
+WHERE id = $6
+RETURNING id, user_id, kind, local_time, days_mask, tz, medication_id, med_intake_id, next_fire_at, last_sent_at, enabled, created_at, updated_at, attack_id
+`
+
+type UpdateReminderScheduleParams struct {
+	LocalTime  pgtype.Time `json:"local_time"`
+	DaysMask   int16       `json:"days_mask"`
+	Tz         string      `json:"tz"`
+	NextFireAt time.Time   `json:"next_fire_at"`
+	Enabled    bool        `json:"enabled"`
+	ID         int64       `json:"id"`
+}
+
+// Новое время, маска или вкл/выкл: next_fire_at пересчитан в Go через reminders.NextFireAt.
+func (q *Queries) UpdateReminderSchedule(ctx context.Context, arg UpdateReminderScheduleParams) (Reminder, error) {
+	row := q.db.QueryRow(ctx, updateReminderSchedule,
+		arg.LocalTime,
+		arg.DaysMask,
+		arg.Tz,
+		arg.NextFireAt,
+		arg.Enabled,
+		arg.ID,
+	)
+	var i Reminder
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Kind,
+		&i.LocalTime,
+		&i.DaysMask,
+		&i.Tz,
+		&i.MedicationID,
+		&i.MedIntakeID,
+		&i.NextFireAt,
+		&i.LastSentAt,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AttackID,
+	)
+	return i, err
 }

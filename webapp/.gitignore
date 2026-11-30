@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+e2e/.results/
+playwright-report/
+e2e/__screenshots__/*.png

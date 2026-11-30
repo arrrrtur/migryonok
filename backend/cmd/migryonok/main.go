@@ -52,6 +52,7 @@ func run(log *slog.Logger) error {
 		Token:         cfg.BotToken,
 		WebAppURL:     cfg.WebAppURL,
 		WebhookSecret: cfg.BotWebhookSecret,
+		Pool:          pool,
 		Log:           log,
 	})
 	if err != nil {
@@ -64,6 +65,7 @@ func run(log *slog.Logger) error {
 		BotToken:    cfg.BotToken,
 		InitDataTTL: cfg.InitDataTTL,
 		CORSOrigins: cfg.CORSOrigins,
+		Reports:     b,
 	}
 	if cfg.BotWebhookURL != "" {
 		api.BotWebhook = b.API().WebhookHandler()
@@ -90,6 +92,8 @@ func run(log *slog.Logger) error {
 		return srv.Shutdown(shutdownCtx)
 	})
 	g.Go(func() error {
+		b.Setup(ctx)
+
 		if cfg.BotWebhookURL != "" {
 			// Адрес webhook регистрируется один раз через setWebhook (см. README).
 			b.API().StartWebhook(ctx)

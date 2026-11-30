@@ -18,3 +18,14 @@ UPDATE users SET tz = @tz, updated_at = now() WHERE id = @id;
 
 -- name: SetUserWriteAccess :exec
 UPDATE users SET write_access = @write_access, updated_at = now() WHERE id = @id;
+
+-- name: SetUserOnboarded :exec
+UPDATE users SET onboarded = true, updated_at = now() WHERE id = @id;
+
+-- name: DeleteUser :exec
+-- Каскадно удаляет приступы, приёмы, аптечку, свои триггеры, дневные записи и напоминания.
+DELETE FROM users WHERE id = @id;
+
+-- name: SetUserNotify :exec
+UPDATE users SET notify_med_followup = @notify_med_followup, notify_pressure = @notify_pressure, updated_at = now()
+WHERE id = @id;

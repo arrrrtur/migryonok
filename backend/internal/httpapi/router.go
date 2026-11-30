@@ -20,7 +20,11 @@ type Server struct {
 	CORSOrigins []string
 	// BotWebhook — обработчик webhook бота, если бот работает не через long polling.
 	BotWebhook http.Handler
-	Now        func() time.Time
+	// Reports отправляет PDF-отчёт в чат (бот).
+	Reports ReportSender
+	Now     func() time.Time
+
+	reportLimit cooldown
 }
 
 func (s *Server) Router() http.Handler {
@@ -41,9 +45,36 @@ func (s *Server) Router() http.Handler {
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(Auth(s.BotToken, s.InitDataTTL, s.Now))
 		r.Get("/me", s.getMe)
+		r.Patch("/me", s.patchMe)
+		r.Delete("/me", s.deleteMe)
 		r.Put("/me/timezone", s.putTimezone)
-		// Дальше по спекам из openspec/specs: attacks, medications, triggers,
-		// day-logs, reminders, stats.
+		r.Post("/onboarding", s.postOnboarding)
+
+		r.Get("/medications", s.listMedications)
+		r.Post("/medications", s.postMedication)
+		r.Patch("/medications/{id}", s.patchMedication)
+		r.Put("/medications/{id}/reminder", s.putMedicationReminder)
+
+		r.Get("/triggers", s.listTriggers)
+		r.Post("/triggers", s.postTrigger)
+
+		r.Get("/today", s.getToday)
+		r.Get("/calendar", s.getCalendar)
+		r.Get("/stats", s.getStats)
+		r.Post("/reports/pdf", s.postReport)
+
+		r.Get("/reminders", s.getReminders)
+		r.Patch("/reminders", s.patchReminders)
+
+		r.Get("/attacks", s.listAttacks)
+		r.Post("/attacks", s.postAttack)
+		r.Get("/attacks/{id}", s.getAttack)
+		r.Patch("/attacks/{id}", s.patchAttack)
+		r.Delete("/attacks/{id}", s.deleteAttack)
+		r.Post("/attacks/{id}/intakes", s.postIntake)
+		r.Post("/attacks/{id}/rest", s.postRest)
+		r.Patch("/intakes/{id}", s.patchIntake)
+		r.Delete("/intakes/{id}", s.deleteIntake)
 	})
 
 	return r

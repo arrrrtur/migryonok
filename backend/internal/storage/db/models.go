@@ -11,19 +11,24 @@ import (
 )
 
 type Attack struct {
-	ID        int64       `json:"id"`
-	UserID    int64       `json:"user_id"`
-	StartedAt time.Time   `json:"started_at"`
-	EndedAt   *time.Time  `json:"ended_at"`
-	Tz        string      `json:"tz"`
-	LocalDate pgtype.Date `json:"local_date"`
-	Intensity int16       `json:"intensity"`
-	Locations []string    `json:"locations"`
-	Quality   pgtype.Text `json:"quality"`
-	Symptoms  []string    `json:"symptoms"`
-	Note      string      `json:"note"`
-	CreatedAt time.Time   `json:"created_at"`
-	UpdatedAt time.Time   `json:"updated_at"`
+	ID             int64      `json:"id"`
+	UserID         int64      `json:"user_id"`
+	StartedAt      time.Time  `json:"started_at"`
+	EndedAt        *time.Time `json:"ended_at"`
+	Tz             string     `json:"tz"`
+	LocalDate      time.Time  `json:"local_date"`
+	Intensity      int16      `json:"intensity"`
+	Symptoms       []string   `json:"symptoms"`
+	Note           string     `json:"note"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+	DurationBucket *string    `json:"duration_bucket"`
+	Zones          []byte     `json:"zones"`
+	SidePattern    *string    `json:"side_pattern"`
+	Radiates       []string   `json:"radiates"`
+	Character      []string   `json:"character"`
+	IntensityLog   []byte     `json:"intensity_log"`
+	QuietModeUsed  bool       `json:"quiet_mode_used"`
 }
 
 type AttackTrigger struct {
@@ -33,36 +38,38 @@ type AttackTrigger struct {
 
 type DayLog struct {
 	UserID      int64          `json:"user_id"`
-	LocalDate   pgtype.Date    `json:"local_date"`
+	LocalDate   time.Time      `json:"local_date"`
 	HadHeadache bool           `json:"had_headache"`
 	SleepHours  pgtype.Numeric `json:"sleep_hours"`
-	Stress      pgtype.Int2    `json:"stress"`
+	Stress      *int16         `json:"stress"`
 	Factors     []string       `json:"factors"`
 	CreatedAt   time.Time      `json:"created_at"`
 	UpdatedAt   time.Time      `json:"updated_at"`
 }
 
 type MedIntake struct {
-	ID           int64       `json:"id"`
-	UserID       int64       `json:"user_id"`
-	MedicationID int64       `json:"medication_id"`
-	AttackID     pgtype.Int8 `json:"attack_id"`
-	TakenAt      time.Time   `json:"taken_at"`
-	Tz           string      `json:"tz"`
-	LocalDate    pgtype.Date `json:"local_date"`
-	Dose         string      `json:"dose"`
-	Relief       pgtype.Text `json:"relief"`
-	CreatedAt    time.Time   `json:"created_at"`
+	ID           int64     `json:"id"`
+	UserID       int64     `json:"user_id"`
+	MedicationID int64     `json:"medication_id"`
+	AttackID     *int64    `json:"attack_id"`
+	TakenAt      time.Time `json:"taken_at"`
+	Tz           string    `json:"tz"`
+	LocalDate    time.Time `json:"local_date"`
+	Dose         string    `json:"dose"`
+	Relief       *string   `json:"relief"`
+	CreatedAt    time.Time `json:"created_at"`
+	Qty          int16     `json:"qty"`
 }
 
 type Medication struct {
-	ID          int64     `json:"id"`
-	UserID      int64     `json:"user_id"`
-	Name        string    `json:"name"`
-	Class       string    `json:"class"`
-	DefaultDose string    `json:"default_dose"`
-	Archived    bool      `json:"archived"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID               int64     `json:"id"`
+	UserID           int64     `json:"user_id"`
+	Name             string    `json:"name"`
+	Class            string    `json:"class"`
+	DefaultDose      string    `json:"default_dose"`
+	Archived         bool      `json:"archived"`
+	CreatedAt        time.Time `json:"created_at"`
+	MonthlyLimitDays *int16    `json:"monthly_limit_days"`
 }
 
 type Reminder struct {
@@ -72,33 +79,37 @@ type Reminder struct {
 	LocalTime    pgtype.Time `json:"local_time"`
 	DaysMask     int16       `json:"days_mask"`
 	Tz           string      `json:"tz"`
-	MedicationID pgtype.Int8 `json:"medication_id"`
-	MedIntakeID  pgtype.Int8 `json:"med_intake_id"`
+	MedicationID *int64      `json:"medication_id"`
+	MedIntakeID  *int64      `json:"med_intake_id"`
 	NextFireAt   time.Time   `json:"next_fire_at"`
 	LastSentAt   *time.Time  `json:"last_sent_at"`
 	Enabled      bool        `json:"enabled"`
 	CreatedAt    time.Time   `json:"created_at"`
 	UpdatedAt    time.Time   `json:"updated_at"`
+	AttackID     *int64      `json:"attack_id"`
 }
 
 type Trigger struct {
-	ID        int64       `json:"id"`
-	UserID    pgtype.Int8 `json:"user_id"`
-	Code      pgtype.Text `json:"code"`
-	Title     string      `json:"title"`
-	Emoji     string      `json:"emoji"`
-	Archived  bool        `json:"archived"`
-	CreatedAt time.Time   `json:"created_at"`
+	ID        int64     `json:"id"`
+	UserID    *int64    `json:"user_id"`
+	Code      *string   `json:"code"`
+	Title     string    `json:"title"`
+	Emoji     string    `json:"emoji"`
+	Archived  bool      `json:"archived"`
+	CreatedAt time.Time `json:"created_at"`
+	Sort      int16     `json:"sort"`
 }
 
 type User struct {
-	ID          int64       `json:"id"`
-	FirstName   string      `json:"first_name"`
-	Username    pgtype.Text `json:"username"`
-	Locale      string      `json:"locale"`
-	Tz          string      `json:"tz"`
-	Onboarded   bool        `json:"onboarded"`
-	WriteAccess bool        `json:"write_access"`
-	CreatedAt   time.Time   `json:"created_at"`
-	UpdatedAt   time.Time   `json:"updated_at"`
+	ID                int64     `json:"id"`
+	FirstName         string    `json:"first_name"`
+	Username          *string   `json:"username"`
+	Locale            string    `json:"locale"`
+	Tz                string    `json:"tz"`
+	Onboarded         bool      `json:"onboarded"`
+	WriteAccess       bool      `json:"write_access"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+	NotifyMedFollowup bool      `json:"notify_med_followup"`
+	NotifyPressure    bool      `json:"notify_pressure"`
 }

@@ -1,0 +1,1374 @@
+/* Общие стили Mini App по макету docs/design/mockups.html. Цвета только через переменные
+   из tokens.css (--mg-*), которые сами ссылаются на themeParams Telegram (--tg-theme-*). */
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/inter/700.css';
+@import '@fontsource/manrope/800.css';
+@import './tokens.css';
+
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--mg-secondary-bg);
+  color: var(--mg-text);
+  font: var(--mg-type-body);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overflow-x: hidden;
+}
+
+body {
+  min-height: var(--tg-viewport-stable-height, 100vh);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+input,
+select,
+textarea {
+  font-family: var(--mg-font-text);
+  font-size: 16px; /* меньше — и iOS зумит поле */
+}
+
+.app {
+  max-width: 480px;
+  margin: 0 auto;
+  min-height: var(--tg-viewport-stable-height, 100vh);
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--tg-viewport-content-safe-area-inset-top, 0px);
+}
+
+.screen {
+  flex: 1;
+  padding: var(--mg-space-screen) var(--mg-space-screen) 16px;
+}
+
+.screen.with-tabs {
+  padding-bottom: 88px;
+}
+
+.screen.with-main {
+  padding-bottom: 96px;
+}
+
+/* ---------- типографика ---------- */
+.h {
+  font: var(--mg-type-title);
+  margin: 0;
+}
+
+.h-xl {
+  font: 700 22px/1.25 var(--mg-font-text);
+  margin: 0 0 6px;
+}
+
+.hint {
+  color: var(--mg-hint);
+  font: var(--mg-type-label);
+}
+
+.lab {
+  font: var(--mg-type-label);
+  color: var(--mg-hint);
+  margin: 14px 4px 6px;
+}
+
+.lab:first-child {
+  margin-top: 2px;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.display {
+  font: var(--mg-type-number-x-l);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--mg-space-gap);
+}
+
+.grow {
+  flex: 1;
+}
+
+.muted-p {
+  margin: 4px 0 0;
+}
+
+/* ---------- карточки и списки ---------- */
+.card {
+  background: var(--mg-bg);
+  border-radius: var(--mg-radius-card);
+  padding: var(--mg-space-card);
+  margin-bottom: var(--mg-space-gap);
+}
+
+.list > * {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--mg-separator);
+}
+
+.list > *:last-child {
+  border: 0;
+  padding-bottom: 2px;
+}
+
+.list > *:first-child {
+  padding-top: 2px;
+}
+
+.cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--mg-touch);
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--mg-separator);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cell:last-child {
+  border-bottom: 0;
+}
+
+.cell .chev {
+  color: var(--mg-hint);
+  font-size: 20px;
+}
+
+.dot {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font: 700 14px var(--mg-font-text);
+  color: var(--mg-ink-on-pain);
+  flex: none;
+}
+
+/* ---------- кнопки ---------- */
+.btn {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: var(--mg-radius-button);
+  background: var(--mg-button);
+  color: var(--mg-button-text);
+  font: var(--mg-type-button);
+  padding: 14px;
+  cursor: pointer;
+  min-height: 48px;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+}
+
+.btn.ghost {
+  background: color-mix(in srgb, var(--mg-button) 14%, transparent);
+  color: var(--mg-link);
+}
+
+.btn.link {
+  background: none;
+  color: var(--mg-link);
+  padding: 10px 0;
+  min-height: var(--mg-touch);
+}
+
+.btn.danger {
+  background: none;
+  color: var(--mg-hint);
+}
+
+.big {
+  width: 100%;
+  border: 0;
+  border-radius: var(--mg-radius-big-button);
+  padding: 18px;
+  font: 700 18px var(--mg-font-text);
+  color: var(--mg-on-brand);
+  background: linear-gradient(135deg, var(--mg-big-from), var(--mg-big-to));
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 64px;
+  margin-bottom: var(--mg-space-gap);
+}
+
+.big svg {
+  stroke: var(--mg-on-brand);
+}
+
+.linkbtn {
+  border: 0;
+  background: none;
+  color: var(--mg-link);
+  cursor: pointer;
+  padding: 0;
+  font: inherit;
+  min-height: var(--mg-touch);
+}
+
+/* ---------- чипы ---------- */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mg-space-chip-gap);
+}
+
+.chip {
+  border: 1px solid var(--mg-separator);
+  background: var(--mg-bg);
+  color: var(--mg-text);
+  border-radius: var(--mg-radius-chip);
+  padding: 7px 12px;
+  font: var(--mg-type-chip);
+  cursor: pointer;
+  min-height: 36px;
+  position: relative;
+}
+
+/* Видимый чип 36 px как в макете, зона касания — 44 px. */
+.chip::after {
+  content: '';
+  position: absolute;
+  inset: -4px -2px;
+}
+
+.chip.on {
+  background: var(--mg-button);
+  border-color: var(--mg-button);
+  color: var(--mg-button-text);
+}
+
+.chip.add {
+  color: var(--mg-link);
+  border-style: dashed;
+}
+
+.chip.small {
+  padding: 5px 7px;
+  font-size: 12px;
+  min-width: var(--mg-touch);
+}
+
+/* ---------- переключатель ---------- */
+.tog {
+  width: 51px;
+  height: 31px;
+  border-radius: 16px;
+  background: var(--mg-toggle-on);
+  position: relative;
+  flex: none;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+  /* зона касания 44 px при видимом размере 51×31 */
+  box-shadow: 0 0 0 7px transparent;
+}
+
+.tog::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  background: var(--mg-on-brand);
+  transition: right var(--mg-motion);
+}
+
+.tog.off {
+  background: var(--mg-separator);
+}
+
+.tog.off::after {
+  right: 23px;
+}
+
+/* ---------- поля ---------- */
+.inp {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--mg-separator);
+  gap: 10px;
+  min-height: var(--mg-touch);
+}
+
+.inp:last-child {
+  border: 0;
+  padding-bottom: 0;
+}
+
+.inp input,
+.inp select {
+  font-weight: 500;
+  color: var(--mg-link);
+  background: var(--mg-secondary-bg);
+  border: 0;
+  border-radius: var(--mg-radius-input);
+  padding: 6px 8px;
+  min-height: 36px;
+  max-width: 190px;
+}
+
+.field {
+  width: 100%;
+  border: 0;
+  border-radius: var(--mg-radius-input);
+  background: var(--mg-secondary-bg);
+  color: var(--mg-text);
+  padding: 10px 12px;
+  min-height: var(--mg-touch);
+}
+
+textarea.field {
+  min-height: 80px;
+  resize: vertical;
+}
+
+/* ---------- состояния ---------- */
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--mg-bg) 0%,
+    color-mix(in srgb, var(--mg-hint) 12%, var(--mg-bg)) 50%,
+    var(--mg-bg) 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.2s infinite linear;
+  border-radius: var(--mg-radius-card);
+  margin-bottom: var(--mg-space-gap);
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.state {
+  text-align: center;
+  padding: 24px 16px;
+}
+
+.state .mascot {
+  width: 120px;
+  margin: 0 auto 8px;
+}
+
+.state p {
+  margin: 0 0 14px;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 100px;
+  transform: translateX(-50%);
+  background: color-mix(in srgb, var(--mg-text) 82%, transparent);
+  color: var(--mg-bg);
+  padding: 10px 16px;
+  border-radius: 14px;
+  font: 500 14px var(--mg-font-text);
+  z-index: 30;
+  max-width: calc(100% - 32px);
+  text-align: center;
+}
+
+/* ---------- нижняя навигация ---------- */
+.tabs {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  background: var(--mg-bg);
+  border-top: 1px solid var(--mg-separator);
+  padding: 6px 4px calc(10px + var(--tg-viewport-safe-area-inset-bottom, 0px));
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+.tabs a {
+  text-align: center;
+  font-size: 11px;
+  color: var(--mg-hint);
+  text-decoration: none;
+  min-height: var(--mg-touch);
+  padding-top: 2px;
+}
+
+.tabs svg {
+  display: block;
+  margin: 0 auto 2px;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tabs a.active {
+  color: var(--mg-link);
+}
+
+/* ---------- заменители нативных кнопок вне Telegram ---------- */
+.fake-main {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 10px 12px calc(18px + var(--tg-viewport-safe-area-inset-bottom, 0px));
+  background: var(--mg-bg);
+  border-top: 1px solid var(--mg-separator);
+}
+
+.fake-back {
+  align-self: flex-start;
+  border: 0;
+  background: none;
+  color: var(--mg-link);
+  font: 400 15px var(--mg-font-text);
+  padding: 10px var(--mg-space-screen) 0;
+  min-height: var(--mg-touch);
+  cursor: pointer;
+}
+
+/* ---------- маскот ---------- */
+.mascot {
+  display: block;
+}
+
+.mascot svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Тихий режим и экраны «во время приступа»: без анимаций независимо от системы. */
+.no-motion,
+.no-motion * {
+  animation: none !important;
+  transition: none !important;
+}
+
+.addchip {
+  display: flex;
+  gap: 6px;
+  flex-basis: 100%;
+}
+
+.addchip .field {
+  flex: 1;
+  border-radius: var(--mg-radius-chip);
+}
+
+/* ---------- онбординг ---------- */
+.ob {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(var(--tg-viewport-stable-height, 100vh) - 120px);
+}
+
+.ob-dots {
+  display: flex;
+  gap: 6px;
+  margin: 4px 0 18px;
+}
+
+.ob-dots i {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--mg-separator);
+}
+
+.ob-dots i.on {
+  background: var(--mg-button);
+}
+
+.ob .mascot {
+  width: 150px;
+  margin: 0 auto;
+}
+
+.ob .lead {
+  font-size: 15px;
+  margin: 0 0 14px;
+}
+
+.ob .tzlink {
+  color: var(--mg-link);
+}
+
+/* ---------- аптечка ---------- */
+.med {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--mg-separator);
+  flex-wrap: wrap;
+}
+
+.med:last-child {
+  border: 0;
+}
+
+button.med {
+  width: 100%;
+  background: none;
+  border-left: 0;
+  border-right: 0;
+  border-top: 0;
+  text-align: left;
+  cursor: pointer;
+  min-height: var(--mg-touch);
+}
+
+.pill {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.pill svg {
+  width: 20px;
+  height: 20px;
+}
+
+.usage {
+  flex-basis: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--mg-secondary-bg);
+  margin-left: 42px;
+}
+
+.usage i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.step button {
+  width: var(--mg-touch);
+  height: var(--mg-touch);
+  border-radius: 50%;
+  border: 0;
+  background: var(--mg-secondary-bg);
+  color: var(--mg-link);
+  font: 700 18px var(--mg-font-text);
+  cursor: pointer;
+}
+
+.formcol {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.formcol label {
+  font: var(--mg-type-label);
+  color: var(--mg-hint);
+  margin: 6px 4px 0;
+}
+
+/* ---------- шкала боли ---------- */
+.scale {
+  text-align: center;
+}
+
+.face {
+  width: 150px;
+  height: 150px;
+  margin: -4px auto 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 54%, var(--face-bg) 0, var(--face-bg) 64px, transparent 65px);
+}
+
+.pv {
+  font: var(--mg-type-number-x-l);
+}
+
+.pl {
+  font-weight: 600;
+  margin: 2px 0 10px;
+}
+
+.pain-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: var(--mg-slider-height);
+  background: none;
+  margin: 0;
+  touch-action: pan-y;
+  --thumb-bg: var(--mg-on-brand);
+  --thumb-b: var(--mg-button);
+  --dim: transparent;
+}
+
+.pain-range::-webkit-slider-runnable-track {
+  height: var(--mg-slider-track);
+  border-radius: var(--mg-slider-track-radius);
+  background: linear-gradient(var(--dim), var(--dim)), var(--mg-pain-gradient);
+}
+
+.pain-range::-moz-range-track {
+  height: var(--mg-slider-track);
+  border-radius: var(--mg-slider-track-radius);
+  background: linear-gradient(var(--dim), var(--dim)), var(--mg-pain-gradient);
+}
+
+.pain-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: var(--mg-slider-thumb);
+  height: var(--mg-slider-thumb);
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: var(--mg-slider-thumb-border) solid var(--thumb-b);
+  margin-top: -12px;
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--mg-quiet-bg) 25%, transparent);
+}
+
+.pain-range::-moz-range-thumb {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: var(--mg-slider-thumb-border) solid var(--thumb-b);
+}
+
+.pain-range:focus-visible {
+  outline: 2px solid var(--thumb-b);
+  outline-offset: 4px;
+  border-radius: 10px;
+}
+
+.pain-range--quiet {
+  --thumb-bg: var(--mg-quiet-thumb);
+  --thumb-b: var(--mg-quiet-ink);
+  --dim: var(--mg-slider-quiet-dim);
+  margin-top: 14px;
+}
+
+.ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--mg-hint);
+  padding: 0 16px;
+}
+
+/* ---------- зоны головы ---------- */
+.head2d-wrap {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.head2d {
+  margin: 0;
+  text-align: center;
+}
+
+.head2d svg {
+  width: 100%;
+  max-width: 170px;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+
+.zone {
+  fill: color-mix(in srgb, var(--mg-hint) 18%, transparent);
+  stroke: var(--mg-bg);
+  stroke-width: 2;
+  cursor: pointer;
+  transition: fill 0.15s;
+  outline: none;
+}
+
+.zone:focus-visible {
+  stroke: var(--mg-button);
+}
+
+.zone.on {
+  fill: var(--mg-zone-on);
+}
+
+.zone.ep {
+  fill: var(--mg-zone-epicenter);
+}
+
+.head-outline {
+  fill: none;
+  stroke: color-mix(in srgb, var(--mg-hint) 45%, transparent);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
+.head-face {
+  fill: var(--mg-text);
+  stroke: var(--mg-text);
+  pointer-events: none;
+}
+
+.head-face path {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.zl3 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.zl3 button {
+  border: 0;
+  border-radius: 14px;
+  padding: 5px 10px;
+  font: 500 13px var(--mg-font-text);
+  cursor: pointer;
+  background: var(--mg-zone-chip);
+  color: var(--mg-zone-chip-ink);
+  min-height: 32px;
+}
+
+.zl3 button.ep {
+  background: var(--mg-zone-epicenter);
+  color: var(--mg-on-brand);
+}
+
+.side {
+  margin-top: 8px;
+  font-size: 14px;
+}
+
+.side b {
+  color: var(--mg-zone-epicenter);
+}
+
+/* ---------- запись ---------- */
+.dur {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.dur > div {
+  background: var(--mg-secondary-bg);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.dur small {
+  display: block;
+  color: var(--mg-hint);
+  font-size: 12px;
+}
+
+.dur b,
+.dur input {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.dur input {
+  border: 0;
+  background: none;
+  color: var(--mg-text);
+  padding: 0;
+  font-family: var(--mg-font-text);
+  width: 100%;
+}
+
+.notice {
+  background: color-mix(in srgb, var(--mg-warn) 16%, var(--mg-bg));
+  border-radius: var(--mg-radius-card);
+  padding: 12px 14px;
+  font-size: 13px;
+  margin: 8px 0 10px;
+}
+
+.notice .btn {
+  margin-top: 8px;
+}
+
+.rec-title {
+  font: var(--mg-type-title);
+  margin: 2px 4px 10px;
+}
+
+.inline-time {
+  border: 0;
+  background: var(--mg-secondary-bg);
+  color: var(--mg-link);
+  border-radius: 6px;
+  padding: 0 4px;
+  font-size: 16px;
+  min-height: 28px;
+}
+
+/* ---------- 3D-голова ---------- */
+.h3 {
+  padding: 10px;
+}
+
+.h3c {
+  position: relative;
+  height: 300px;
+  border-radius: 12px;
+  background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--mg-button) 10%, var(--mg-bg)), var(--mg-bg) 70%);
+  touch-action: none;
+  cursor: grab;
+  margin-bottom: 0;
+}
+
+.h3c:active {
+  cursor: grabbing;
+}
+
+.h3c canvas {
+  display: block;
+}
+
+.h3tip {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  background: color-mix(in srgb, var(--mg-text) 78%, transparent);
+  color: var(--mg-bg);
+  font: 600 12px var(--mg-font-text);
+  padding: 5px 10px;
+  border-radius: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.views {
+  display: flex;
+  gap: 4px;
+  margin: 8px 0;
+  background: var(--mg-secondary-bg);
+  border-radius: 10px;
+  padding: 3px;
+}
+
+.views button {
+  flex: 1;
+  border: 0;
+  background: none;
+  color: var(--mg-text);
+  font: 500 12px var(--mg-font-text);
+  padding: 7px 0;
+  border-radius: 8px;
+  cursor: pointer;
+  min-height: 38px;
+}
+
+.views button.on {
+  background: var(--mg-bg);
+  color: var(--mg-link);
+  font-weight: 600;
+}
+
+/* ---------- тихий режим: всегда тёмный, без анимаций ---------- */
+.quiet {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  background: var(--mg-quiet-bg);
+  color: var(--mg-quiet-ink);
+  display: flex;
+  justify-content: center;
+  overflow-y: auto;
+}
+
+.qwrap {
+  width: 100%;
+  max-width: 480px;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: calc(20px + var(--tg-viewport-content-safe-area-inset-top, 0px)) 18px
+    calc(22px + var(--tg-viewport-safe-area-inset-bottom, 0px));
+  gap: 14px;
+}
+
+.qtop {
+  display: flex;
+  justify-content: space-between;
+  font-size: 15px;
+  color: var(--mg-quiet-muted);
+}
+
+.qm {
+  width: 120px;
+  margin: 0 auto -10px;
+}
+
+.qnum {
+  margin: auto 0;
+  text-align: center;
+}
+
+.qnum b {
+  display: block;
+  font: 800 84px/1 var(--mg-font-display);
+  color: color-mix(in srgb, var(--q-pain) 65%, var(--mg-quiet-bg));
+}
+
+.qnum > span {
+  font-size: 15px;
+}
+
+.qt {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  color: var(--mg-quiet-faint);
+  padding: 0 8px;
+}
+
+.qbtn {
+  border: 0;
+  border-radius: 20px;
+  padding: 20px;
+  font: 600 18px var(--mg-font-text);
+  background: var(--mg-quiet-button);
+  color: var(--mg-quiet-button-ink);
+  cursor: pointer;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 68px;
+}
+
+.qbtn:disabled {
+  cursor: default;
+}
+
+.qbtn svg {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+}
+
+.qbtn.done {
+  background: var(--mg-quiet-button-done);
+}
+
+/* ---------- главная ---------- */
+.hero {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.ring {
+  width: 96px;
+  flex: none;
+}
+
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--mg-hint);
+  margin-top: 10px;
+}
+
+.week b {
+  display: block;
+  margin: 4px auto 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--mg-secondary-bg);
+  line-height: 30px;
+  color: var(--mg-text);
+  font-weight: 600;
+}
+
+.week b.p {
+  color: var(--mg-ink-on-pain);
+}
+
+.week b.today {
+  outline: 2px solid var(--mg-button);
+}
+
+.segs {
+  display: flex;
+  gap: 3px;
+  margin: 10px 0 6px;
+}
+
+.segs i {
+  flex: 1;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--mg-secondary-bg);
+}
+
+.segs i.on {
+  background: var(--mg-pill-bar);
+}
+
+.active .row .btn {
+  min-height: var(--mg-touch);
+  padding: 10px;
+}
+
+/* ---------- календарь ---------- */
+.mhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.mhead button {
+  border: 0;
+  background: none;
+  color: var(--mg-link);
+  font-size: 24px;
+  width: var(--mg-touch);
+  height: var(--mg-touch);
+  cursor: pointer;
+}
+
+.mhead button:disabled {
+  color: var(--mg-separator);
+  cursor: default;
+}
+
+.cal {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+  text-align: center;
+}
+
+.cal .wd {
+  font-size: 11px;
+  color: var(--mg-hint);
+  padding-bottom: 4px;
+}
+
+.cal button {
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--mg-text);
+  font: 500 14px var(--mg-font-text);
+  cursor: pointer;
+  position: relative;
+  padding: 0;
+  min-height: 40px;
+}
+
+.cal button.p {
+  color: var(--mg-ink-on-pain);
+  font-weight: 700;
+}
+
+.cal button.free {
+  box-shadow: inset 0 0 0 2px var(--mg-pain-0);
+}
+
+.cal button.m::after {
+  content: '';
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border-radius: 50%;
+  background: var(--mg-ink-on-pain);
+  opacity: 0.6;
+}
+
+.cal button.sel {
+  outline: 2px solid var(--mg-button);
+  outline-offset: -2px;
+}
+
+.cal button.today {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.legend {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--mg-hint);
+  margin-top: 10px;
+}
+
+.legend i {
+  width: 16px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+/* Карточки под календарём выходят за пределы карточки месяца, как в макете. */
+.cal-after {
+  margin: 14px calc(-1 * var(--mg-space-card)) calc(-1 * var(--mg-space-card));
+  padding: 0;
+  background: var(--mg-secondary-bg);
+}
+
+.cal-after > *:last-child {
+  margin-bottom: 0;
+}
+
+.dot.muted {
+  background: var(--mg-secondary-bg);
+  color: var(--mg-hint);
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  text-align: center;
+}
+
+.stats b {
+  display: block;
+  font: 800 24px/1.1 var(--mg-font-display);
+}
+
+.stats span {
+  font-size: 12px;
+  color: var(--mg-hint);
+}
+
+.warn {
+  background: color-mix(in srgb, var(--mg-warn) 16%, var(--mg-bg));
+  border-radius: var(--mg-radius-card);
+  padding: 12px 14px;
+  font-size: 13px;
+  margin-bottom: var(--mg-space-gap);
+}
+
+/* ---------- динамика ---------- */
+.kpi {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: var(--mg-space-gap);
+}
+
+.kpi .card {
+  margin: 0;
+}
+
+.kpi b {
+  font: 800 26px/1.1 var(--mg-font-display);
+  display: block;
+}
+
+.kpi small {
+  color: var(--mg-hint);
+  font-size: 12px;
+}
+
+.dn {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dn.better {
+  color: var(--mg-improve);
+}
+
+.dn.worse,
+.dn.same {
+  color: var(--mg-hint);
+}
+
+.chart {
+  margin-top: 4px;
+}
+
+.hb {
+  display: grid;
+  grid-template-columns: 96px 1fr 30px;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  margin: 7px 0;
+}
+
+.hb i {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--mg-button);
+  display: block;
+}
+
+.hb em {
+  font-style: normal;
+  text-align: right;
+  color: var(--mg-hint);
+}
+
+.eff {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 10px;
+  font-size: 14px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--mg-separator);
+}
+
+.eff:last-child {
+  border: 0;
+}
+
+.eff .mt {
+  grid-column: 1 / 3;
+  display: flex;
+  gap: 3px;
+}
+
+.eff .mt i {
+  height: 8px;
+  flex: 1;
+  border-radius: 2px;
+  background: var(--mg-separator);
+}
+
+.eff .mt i.y {
+  background: var(--mg-toggle-on);
+}
+
+/* Вкладка с MainButton: место и под навигацию, и под кнопку вне Telegram. */
+.with-main-tabs {
+  padding-bottom: 170px;
+}
+
+/* Вне Telegram заменитель MainButton на вкладке стоит над нижней навигацией. */
+.app:has(.tabs) .fake-main {
+  bottom: calc(58px + var(--tg-viewport-safe-area-inset-bottom, 0px));
+  padding-bottom: 10px;
+  border-top: 0;
+  background: transparent;
+}
+
+/* ---------- уведомления ---------- */
+.utc {
+  background: var(--mg-secondary-bg);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  margin-top: 10px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.chips.days {
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.row.other {
+  padding: 8px 0;
+}
+
+.row.other + .row.other {
+  border-top: 1px solid var(--mg-separator);
+}
+
+.days-row {
+  flex-wrap: wrap;
+}
+
+.chips.days .chip.small {
+  min-width: 38px;
+  padding: 5px 0;
+}
+
+/* Нативные контролы (часы, стрелки select) в цветах тёмной темы Telegram. */
+:root[data-tg-theme='dark'] {
+  color-scheme: dark;
+}

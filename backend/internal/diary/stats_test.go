@@ -1,0 +1,126 @@
+package diary
+
+import (
+	"testing"
+)
+
+//go:fix inline
+func TestPeriodWindow(t *testing.T) {
+	tests := []struct {
+		today, period             string
+		curFrom, prevFrom, prevTo string
+	}{
+		{"2026-11-15", "1m", "2026-10-16", "2026-09-16", "2026-10-15"},
+		{"2026-11-30", "1m", "2026-10-31", "2026-10-01", "2026-10-30"},
+		{"2026-11-29", "3m", "2026-08-30", "2026-05-30", "2026-08-29"},
+		{"2026-03-31", "1m", "2026-03-01", "2026-01-29", "2026-02-28"},
+		{"2026-11-29", "1y", "2025-11-30", "2024-11-30", "2025-11-29"},
+	}
+	for _, tt := range tests {
+		cur, prev, err := PeriodWindow(date(tt.today), tt.period)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got := [3]string{cur[0].Format("2006-01-02"), prev[0].Format("2006-01-02"), prev[1].Format("2006-01-02")}
+		if want := [3]string{tt.curFrom, tt.prevFrom, tt.prevTo}; got != want {
+			t.Errorf("%s %s: got %v, want %v", tt.today, tt.period, got, want)
+		}
+
+		if !cur[1].Equal(date(tt.today)) {
+			t.Errorf("cur end %s", cur[1])
+		}
+	}
+
+	if _, _, err := PeriodWindow(date("2026-11-29"), "2w"); err == nil {
+		t.Fatal("unknown period must fail")
+	}
+}
+
+func TestComputeStats(t *testing.T) {
+	in := StatsInput{
+		Today: date("2026-11-30"),
+		First: date("2026-08-01"),
+		Attacks: []StatAttack{
+			{date("2026-11-03"), 3, []string{"Стресс"}},
+			{date("2026-11-10"), 5, []string{"Стресс", "Недосып"}},
+			{date("2026-11-10"), 4, []string{"Стресс"}}, // второй приступ в тот же день
+			{date("2026-11-12"), 5, nil},
+			{date("2026-11-20"), 6, []string{"Недосып"}},
+			{date("2026-11-25"), 7, []string{"Стресс"}},
+			{date("2026-11-28"), 4, nil},
+			{date("2026-10-05"), 8, []string{"Погода"}}, // прошлый период
+		},
+		Intakes: []StatIntake{
+			{date("2026-11-10"), "Ибупрофен 400 мг", new("full")},
+			{date("2026-11-12"), "Ибупрофен 400 мг", new("full")},
+			{date("2026-11-20"), "Ибупрофен 400 мг", new("partial")},
+			{date("2026-11-25"), "Ибупрофен 400 мг", new("full")},
+			{date("2026-11-28"), "Суматриптан 50 мг", nil}, // без ответа не считаем
+		},
+	}
+
+	s, err := ComputeStats(in, "1m")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if s.PainDaysPerMonth != 6 || *s.AvgIntensity != 5 {
+		t.Fatalf("kpi: %v %v", s.PainDaysPerMonth, *s.AvgIntensity)
+	}
+
+	if s.PainDaysPerMonthPre == nil || *s.PainDaysPerMonthPre != 1 || *s.AvgIntensityPrev != 8 {
+		t.Fatalf("prev: %v %v", s.PainDaysPerMonthPre, s.AvgIntensityPrev)
+	}
+
+	if len(s.TopTriggers) != 2 || s.TopTriggers[0] != (TriggerCount{"Стресс", 4}) || s.TopTriggers[1] != (TriggerCount{"Недосып", 2}) {
+		t.Fatalf("triggers: %+v", s.TopTriggers)
+	}
+
+	if len(s.Effectiveness) != 1 || s.Effectiveness[0] != (Effect{"Ибупрофен 400 мг", 3, 4}) {
+		t.Fatalf("effects: %+v", s.Effectiveness)
+	}
+
+	if s.BarUnit != "week" || s.Bars[0].Start != "2026-10-26" || s.Bars[len(s.Bars)-1].Start != "2026-11-30" {
+		t.Fatalf("bars: %+v", s.Bars)
+	}
+
+	year, _ := ComputeStats(in, "1y")
+	if year.BarUnit != "month" || len(year.Bars) != 12 || year.Bars[11].Label != "нояб" {
+		t.Fatalf("year bars: %d %+v", len(year.Bars), year.Bars)
+	}
+
+	// Дневник моложе прошлого периода — сравнения нет.
+	in.First = date("2026-11-01")
+	if s, _ := ComputeStats(in, "1m"); s.PainDaysPerMonthPre != nil {
+		t.Fatal("no comparison for a new diary")
+	}
+}
+
+func TestChronic(t *testing.T) {
+	pain := map[Date]int{}
+
+	for _, m := range []string{"2026-08", "2026-09", "2026-10"} {
+		for d := 1; d <= 15; d++ {
+			pain[date(m+"-"+pad(d))] = 5
+		}
+	}
+
+	if !chronic(pain, date("2026-11-29")) {
+		t.Fatal("3 months of 15 days must trigger the hint")
+	}
+
+	delete(pain, date("2026-09-01"))
+
+	if chronic(pain, date("2026-11-29")) {
+		t.Fatal("14 days in September must not trigger the hint")
+	}
+}
+
+func pad(d int) string {
+	if d < 10 {
+		return "0" + string(rune('0'+d))
+	}
+
+	return string(rune('0'+d/10)) + string(rune('0'+d%10))
+}

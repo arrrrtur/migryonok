@@ -4,7 +4,7 @@ include .env
 export
 endif
 
-.PHONY: help db-up db-down backend webapp test test-integration sqlc lint lint-fix build specs
+.PHONY: help db-up db-down backend webapp test e2e test-integration sqlc lint lint-fix build specs
 
 GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 
@@ -31,9 +31,12 @@ lint-fix: ## Автоисправления линтеров и форматир
 	cd backend && $(GOLANGCI_LINT) run --fix
 	cd webapp && npm run lint -- --fix
 
-test: lint ## Линтеры + unit-тесты backend + сборка webapp
+test: lint ## Линтеры + unit-тесты backend и webapp + сборка webapp
 	cd backend && go test ./...
-	cd webapp && npm run build
+	cd webapp && npm test && npm run build
+
+e2e: ## Скриншоты экранов Mini App (Playwright, нужен npx playwright install chromium)
+	cd webapp && npm run e2e
 
 test-integration: ## Тесты backend с реальной БД (нужен make db-up)
 	cd backend && TEST_DATABASE_URL="$(DATABASE_URL)" go test ./...

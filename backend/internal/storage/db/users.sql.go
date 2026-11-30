@@ -7,12 +7,20 @@ package db
 
 import (
 	"context"
-
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const deleteUser = `-- name: DeleteUser :exec
+DELETE FROM users WHERE id = $1
+`
+
+// Каскадно удаляет приступы, приёмы, аптечку, свои триггеры, дневные записи и напоминания.
+func (q *Queries) DeleteUser(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, deleteUser, id)
+	return err
+}
+
 const getUser = `-- name: GetUser :one
-SELECT id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at FROM users WHERE id = $1
+SELECT id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
@@ -28,8 +36,35 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 		&i.WriteAccess,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.NotifyMedFollowup,
+		&i.NotifyPressure,
 	)
 	return i, err
+}
+
+const setUserNotify = `-- name: SetUserNotify :exec
+UPDATE users SET notify_med_followup = $1, notify_pressure = $2, updated_at = now()
+WHERE id = $3
+`
+
+type SetUserNotifyParams struct {
+	NotifyMedFollowup bool  `json:"notify_med_followup"`
+	NotifyPressure    bool  `json:"notify_pressure"`
+	ID                int64 `json:"id"`
+}
+
+func (q *Queries) SetUserNotify(ctx context.Context, arg SetUserNotifyParams) error {
+	_, err := q.db.Exec(ctx, setUserNotify, arg.NotifyMedFollowup, arg.NotifyPressure, arg.ID)
+	return err
+}
+
+const setUserOnboarded = `-- name: SetUserOnboarded :exec
+UPDATE users SET onboarded = true, updated_at = now() WHERE id = $1
+`
+
+func (q *Queries) SetUserOnboarded(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, setUserOnboarded, id)
+	return err
 }
 
 const setUserTimezone = `-- name: SetUserTimezone :exec
@@ -68,15 +103,15 @@ SET first_name = EXCLUDED.first_name,
     username   = EXCLUDED.username,
     locale     = EXCLUDED.locale,
     updated_at = now()
-RETURNING id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at
+RETURNING id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure
 `
 
 type UpsertUserParams struct {
-	ID        int64       `json:"id"`
-	FirstName string      `json:"first_name"`
-	Username  pgtype.Text `json:"username"`
-	Locale    string      `json:"locale"`
-	Tz        string      `json:"tz"`
+	ID        int64   `json:"id"`
+	FirstName string  `json:"first_name"`
+	Username  *string `json:"username"`
+	Locale    string  `json:"locale"`
+	Tz        string  `json:"tz"`
 }
 
 // Вызывается при каждом открытии Mini App: обновляет профиль из initData.
@@ -100,6 +135,8 @@ func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (User, e
 		&i.WriteAccess,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.NotifyMedFollowup,
+		&i.NotifyPressure,
 	)
 	return i, err
 }
