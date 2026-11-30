@@ -23,7 +23,10 @@ services:
       test: ["CMD-SHELL", "pg_isready -U migryonok"]
       interval: 5s
       retries: 20
-    # Порт наружу не публикуем: база доступна только из сети compose.
+    # Порт открыт только на 127.0.0.1 сервера: из интернета базы не видно, а с ноутбука к ней
+    # подключаются через SSH-туннель (GoLand Data Sources → SSH/SSL, см. deploy/README.md).
+    ports:
+      - "127.0.0.1:5432:5432"
     mem_limit: 512m
     logging: *logging
 
