@@ -13,6 +13,8 @@
   react-router, TanStack Query, three.js + @react-three/fiber (3D-голова), recharts, Luxon.
   Без UI-кита: свои компоненты на токенах `src/design/tokens.ts`. Тексты — `src/i18n/ru.ts`.
 - `openspec/` — требования (OpenSpec, схема spec-driven).
+- `deploy/` — прод: docker compose + Caddy + DuckDNS на VPS, образы в GHCR. Релиз — тег `v*`,
+  workflow `.github/workflows/release.yml` (CI → образы → GitHub Release → деплой по SSH).
 
 ## Команды
 
@@ -110,7 +112,7 @@ make specs              # openspec validate --all --strict
   | `backend` | бэкенд целиком или `cmd/` |
   | `webapp` | Mini App |
   | `specs` | `openspec/` |
-  | `infra` | `Makefile`, `docker-compose.yml`, окружение разработки |
+  | `infra` | `Makefile`, `docker-compose.yml`, `deploy/`, Dockerfile, окружение разработки |
   | `ci` | `.github/workflows` (обычно с типом `ci`) |
   | `deps` | обновление зависимостей (обычно с типом `build`) |
 

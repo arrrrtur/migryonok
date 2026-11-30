@@ -46,6 +46,7 @@ webapp/             Telegram Mini App (React + Vite)
   e2e/              Playwright: скриншоты экранов в светлой и тёмной теме
 docs/design/        копия кликабельных макетов
 openspec/           спецификации и изменения (spec-driven разработка)
+deploy/             прод: docker compose, Caddyfile, скрипт деплоя
 ```
 
 ## Запуск на локалке для тестов
@@ -174,6 +175,13 @@ chromium` или уже установленный Google Chrome — `PW_CHANNEL
 5. Календарь, динамика, «Отчёт для врача (PDF)» приходит в чат.
 6. Уведомления: поставьте время на ближайшие минуты — придёт «Как голова сегодня?».
 7. `/delete` удаляет все данные.
+
+## Деплой и релизы
+
+Прод — VPS с `docker compose` (Postgres, backend, Caddy с HTTPS) и бесплатным доменом DuckDNS.
+Версия выходит тегом: `git tag v0.1.0 && git push origin v0.1.0` → GitHub Actions собирает образы
+в GHCR, публикует GitHub Release с changelog и деплоит на сервер. Настройка сервера, секреты и откат —
+в [deploy/README.md](deploy/README.md).
 
 ## Правила
 

@@ -1,0 +1,145 @@
+# Релиз: тег v* → проверки CI → образы в GHCR → GitHub Release с changelog → деплой на сервер.
+# Ручной запуск (Actions → Release → Run workflow) с уже существующим тегом передеплоит его,
+# так делается откат на предыдущую версию.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Существующий тег, например v0.1.0"
+        required: true
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  ci:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/ci.yml
+
+  images:
+    needs: ci
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - name: backend
+            context: backend
+            file: backend/Dockerfile
+          - name: web
+            context: .
+            file: deploy/web.Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: true
+          # Сервер x86_64; при переезде на ARM добавьте linux/arm64.
+          platforms: linux/amd64
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/migryonok-${{ matrix.name }}:${{ env.TAG }}
+            ghcr.io/${{ github.repository_owner }}/migryonok-${{ matrix.name }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ env.TAG }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  release:
+    needs: images
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Changelog из Conventional Commits
+        run: scripts/changelog.sh "$TAG" > notes.md && cat notes.md
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # v1.0.0-rc.1 и подобные помечаем как pre-release.
+          pre=""
+          case "$TAG" in *-*) pre="--prerelease" ;; esac
+          gh release create "$TAG" --title "$TAG" --notes-file notes.md --verify-tag $pre
+
+  deploy:
+    needs: images
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://${{ vars.DOMAIN }}
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: SSH-ключ
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Деплой
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          key_opts="-i $HOME/.ssh/id_deploy -o StrictHostKeyChecking=yes"
+          target="$SSH_USER@$SSH_HOST"
+
+          # Конфиги прода живут в репозитории и приезжают на сервер с каждой версией. .env не трогаем.
+          scp $key_opts -P "$SSH_PORT" deploy/docker-compose.yml deploy/deploy.sh deploy/.env.example "$target:migryonok/"
+
+          # Токен Actions действует только до конца job: передаём его через stdin,
+          # логинимся, тянем образы и сразу выходим из registry.
+          printf '%s' "$GHCR_TOKEN" | ssh $key_opts -p "$SSH_PORT" "$target" "
+            docker login ghcr.io -u '$GHCR_USER' --password-stdin || exit 1
+            ~/migryonok/deploy.sh '$TAG'; rc=\$?
+            docker logout ghcr.io
+            exit \$rc
+          "
+      - name: Проверка
+        env:
+          DOMAIN: ${{ vars.DOMAIN }}
+        run: |
+          [ -z "$DOMAIN" ] && { echo "переменная DOMAIN не задана, проверку пропускаем"; exit 0; }
+          for i in $(seq 1 30); do
+            if curl -fsS -o /dev/null "https://$DOMAIN/healthz"; then echo "ok: https://$DOMAIN"; exit 0; fi
+            sleep 5
+          done
+          echo "https://$DOMAIN/healthz не отвечает" >&2
+          exit 1
