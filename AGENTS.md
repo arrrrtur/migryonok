@@ -11,6 +11,8 @@
   (встроены в бинарник, применяются при старте). Один процесс: API + бот + планировщик.
 - `webapp/` — React 19 + TypeScript + Vite + `@telegram-apps/sdk-react`. Позже Three.js для 3D-головы.
 - `openspec/` — требования (OpenSpec, схема spec-driven).
+- `deploy/` — прод: docker compose + Caddy + DuckDNS на VPS, образы в GHCR. Релиз — тег `v*`,
+  workflow `.github/workflows/release.yml` (CI → образы → GitHub Release → деплой по SSH).
 
 ## Команды
 
@@ -105,7 +107,7 @@ make specs              # openspec validate --all --strict
   | `backend` | бэкенд целиком или `cmd/` |
   | `webapp` | Mini App |
   | `specs` | `openspec/` |
-  | `infra` | `Makefile`, `docker-compose.yml`, окружение разработки |
+  | `infra` | `Makefile`, `docker-compose.yml`, `deploy/`, Dockerfile, окружение разработки |
   | `ci` | `.github/workflows` (обычно с типом `ci`) |
   | `deps` | обновление зависимостей (обычно с типом `build`) |
 

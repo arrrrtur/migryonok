@@ -40,6 +40,7 @@ backend/            Go: REST API, бот и планировщик напоми�
     storage/        миграции, SQL-запросы, сгенерированный sqlc-код
 webapp/             Telegram Mini App (React + Vite)
 openspec/           спецификации и изменения (spec-driven разработка)
+deploy/             прод: docker compose, Caddyfile, скрипт деплоя
 ```
 
 ## Быстрый старт
@@ -69,6 +70,13 @@ openspec/           спецификации и изменения (spec-driven 
    или `Settings → Advanced → Experimental → Enable webview inspecting` в Telegram Desktop.
 
 Остальные команды: `make help`.
+
+## Деплой и релизы
+
+Прод — VPS с `docker compose` (Postgres, backend, Caddy с HTTPS) и бесплатным доменом DuckDNS.
+Версия выходит тегом: `git tag v0.1.0 && git push origin v0.1.0` → GitHub Actions собирает образы
+в GHCR, публикует GitHub Release с changelog и деплоит на сервер. Настройка сервера, секреты и откат —
+в [deploy/README.md](deploy/README.md).
 
 ## Правила
 
