@@ -3,9 +3,9 @@ import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 // Цвета пишем только в токенах. Исключения: сами токены и иллюстрация маскота
-// (временная SVG-заготовка, её заменит Rive-анимация).
+// (палитра персонажа в движке анимации).
 const ROOT = join(import.meta.dirname, '..');
-const ALLOWED = new Set(['design/tokens.ts', 'design/tokens.css', 'components/mascotSvg.ts']);
+const ALLOWED = new Set(['design/tokens.ts', 'design/tokens.css', 'components/mascotRig.ts']);
 const COLOR = /#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?)\(/;
 
 function files(dir: string): string[] {
