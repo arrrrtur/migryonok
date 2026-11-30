@@ -1,0 +1,86 @@
+# Прод: Postgres + backend + Caddy (HTTPS и статика) + обновление DuckDNS.
+# Лежит на сервере в ~/migryonok рядом с .env (см. deploy/README.md).
+# Образы собирает GitHub Actions в GHCR, версия — IMAGE_TAG в .env.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: migryonok
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задайте POSTGRES_PASSWORD в .env}
+      POSTGRES_DB: migryonok
+      TZ: UTC
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U migryonok"]
+      interval: 5s
+      retries: 20
+    # Порт наружу не публикуем: база доступна только из сети compose.
+    mem_limit: 512m
+    logging: *logging
+
+  backend:
+    image: ghcr.io/arrrrtur/migryonok-backend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      BOT_TOKEN: ${BOT_TOKEN:?задайте BOT_TOKEN в .env}
+      DATABASE_URL: postgres://migryonok:${POSTGRES_PASSWORD}@postgres:5432/migryonok?sslmode=disable
+      HTTP_ADDR: :8080
+      WEBAPP_URL: https://${DOMAIN}
+      # Пусто = long polling. Для webhook: https://<DOMAIN>/telegram/webhook (см. deploy/README.md).
+      BOT_WEBHOOK_URL: ${BOT_WEBHOOK_URL:-}
+      BOT_WEBHOOK_SECRET: ${BOT_WEBHOOK_SECRET:-}
+    mem_limit: 256m
+    logging: *logging
+
+  web:
+    image: ghcr.io/arrrrtur/migryonok-web:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    environment:
+      DOMAIN: ${DOMAIN:?задайте DOMAIN в .env}
+    volumes:
+      # Сертификаты в volume, чтобы не упереться в лимиты Let's Encrypt при пересоздании контейнера.
+      - caddy_data:/data
+      - caddy_config:/config
+    mem_limit: 128m
+    logging: *logging
+
+  # Раз в 5 минут сообщает DuckDNS текущий IP сервера (пустой ip= — DuckDNS берёт адрес запроса).
+  # При переезде на новый сервер домен сам переключится на новый IP.
+  duckdns:
+    image: curlimages/curl:8.11.1
+    restart: unless-stopped
+    environment:
+      DUCKDNS_SUBDOMAIN: ${DUCKDNS_SUBDOMAIN:?задайте DUCKDNS_SUBDOMAIN в .env}
+      DUCKDNS_TOKEN: ${DUCKDNS_TOKEN:?задайте DUCKDNS_TOKEN в .env}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          echo "duckdns: $$(curl -fsS "https://www.duckdns.org/update?domains=$${DUCKDNS_SUBDOMAIN}&token=$${DUCKDNS_TOKEN}&ip=")"
+          sleep 300
+        done
+    mem_limit: 32m
+    logging: *logging
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

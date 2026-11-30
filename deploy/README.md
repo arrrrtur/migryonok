@@ -1,0 +1,137 @@
+# Деплой
+
+Прод — один VPS с Docker. На нём работает `docker compose` из этой папки:
+
+| Сервис | Что делает |
+| --- | --- |
+| `postgres` | база, порт наружу не открыт, данные в volume `pgdata` |
+| `backend` | API + бот + планировщик (`ghcr.io/arrrrtur/migryonok-backend`) |
+| `web` | Caddy: HTTPS от Let's Encrypt, `/api/*`, `/telegram/*`, `/healthz` → backend, остальное — статика Mini App с SPA fallback (`ghcr.io/arrrrtur/migryonok-web`) |
+| `duckdns` | раз в 5 минут обновляет IP в DuckDNS |
+
+Логи контейнеров ограничены: 3 файла по 10 MB на сервис.
+
+## Как выходит версия
+
+```sh
+git checkout master && git pull
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Workflow [Release](../.github/workflows/release.yml) по тегу `v*`:
+
+1. гоняет CI (линтеры, тесты, сборка);
+2. собирает образы backend и web и кладёт в GHCR с тегами `v0.1.0` и `latest`;
+3. создаёт GitHub Release, changelog собирается из Conventional Commits ([scripts/changelog.sh](../scripts/changelog.sh));
+   теги вида `v1.0.0-rc.1` помечаются как pre-release;
+4. по SSH копирует на сервер `docker-compose.yml`, `deploy.sh`, `.env.example` и запускает `deploy.sh v0.1.0`;
+5. проверяет, что `https://<DOMAIN>/healthz` отвечает.
+
+Версии — [SemVer](https://semver.org/lang/ru/): `fix` → patch, `feat` → minor, `!` → major
+(до 1.0.0 ломающие изменения поднимают minor).
+
+**Откат:** Actions → Release → Run workflow → указать прежний тег, например `v0.1.0`.
+Или на сервере: `~/migryonok/deploy.sh v0.1.0` (если образы приватные — сначала `docker login ghcr.io`).
+Миграции базы назад не откатываются, поэтому миграции пишем обратно совместимыми.
+
+## Разовая настройка
+
+### 1. DuckDNS
+
+1. Войдите на https://www.duckdns.org (через GitHub или Google).
+2. Добавьте поддомен, например `migryonok` → получится `migryonok.duckdns.org`.
+   В поле `current ip` впишите IP сервера.
+3. Скопируйте `token` сверху страницы — он пойдёт в `.env` на сервере.
+
+### 2. Сервер (Ubuntu 24.04)
+
+Под root:
+
+```sh
+# Docker
+curl -fsSL https://get.docker.com | sh
+
+# Пользователь для деплоя
+adduser --disabled-password --gecos "" deploy
+usermod -aG docker deploy
+install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
+
+# Файрвол: SSH, HTTP (нужен для выпуска сертификата), HTTPS и HTTP/3
+ufw allow OpenSSH
+ufw allow 80/tcp
+ufw allow 443/tcp
+ufw allow 443/udp
+ufw enable
+```
+
+На своём компьютере создайте отдельный ключ для GitHub Actions и положите публичную часть на сервер:
+
+```sh
+ssh-keygen -t ed25519 -C migryonok-deploy -f ~/.ssh/migryonok_deploy -N ""
+ssh-copy-id -i ~/.ssh/migryonok_deploy.pub deploy@<IP>
+ssh-keyscan -H <IP>      # вывод пойдёт в секрет SSH_KNOWN_HOSTS
+```
+
+Под пользователем `deploy` подготовьте папку и `.env`:
+
+```sh
+ssh -i ~/.ssh/migryonok_deploy deploy@<IP>
+mkdir -p ~/migryonok && cd ~/migryonok
+curl -fsSLo .env https://raw.githubusercontent.com/arrrrtur/migryonok/master/deploy/.env.example
+chmod 600 .env
+nano .env   # DUCKDNS_TOKEN, DOMAIN, BOT_TOKEN, POSTGRES_PASSWORD (openssl rand -hex 24)
+```
+
+### 3. GitHub
+
+Settings → Secrets and variables → Actions:
+
+| Тип | Имя | Значение |
+| --- | --- | --- |
+| Secret | `SSH_HOST` | IP сервера |
+| Secret | `SSH_USER` | `deploy` |
+| Secret | `SSH_PRIVATE_KEY` | содержимое `~/.ssh/migryonok_deploy` (приватный ключ целиком) |
+| Secret | `SSH_KNOWN_HOSTS` | вывод `ssh-keyscan -H <IP>` |
+| Secret | `SSH_PORT` | необязательно, если SSH не на 22 |
+| Variable | `DOMAIN` | `migryonok.duckdns.org` — для проверки после деплоя |
+
+Секреты приложения (`BOT_TOKEN`, пароль базы, токен DuckDNS) в GitHub не нужны: они только в `.env` на сервере.
+Образы в GHCR приватные, сервер скачивает их с временным токеном job — PAT заводить не нужно.
+
+### 4. Telegram
+
+Когда первая версия задеплоена и `https://<DOMAIN>` открывается:
+
+- @BotFather → `/mybots` → бот → Bot Settings → Menu Button → `https://migryonok.duckdns.org`.
+- Остановите локальный `make backend` с прод-токеном: два процесса с одним токеном в режиме long polling
+  мешают друг другу. Для разработки удобнее отдельный тестовый бот.
+
+### Webhook вместо long polling (необязательно)
+
+Long polling работает и на сервере. Если захочется webhook: впишите в `.env`
+`BOT_WEBHOOK_URL=https://<DOMAIN>/telegram/webhook` и `BOT_WEBHOOK_SECRET=<openssl rand -hex 32>`,
+перезапустите (`docker compose up -d`) и один раз зарегистрируйте адрес:
+
+```sh
+curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook?url=https://<DOMAIN>/telegram/webhook&secret_token=<BOT_WEBHOOK_SECRET>"
+```
+
+## Полезное на сервере
+
+```sh
+cd ~/migryonok
+docker compose ps
+docker compose logs -f backend
+docker compose exec postgres psql -U migryonok
+```
+
+## Переезд на другой сервер
+
+1. Подготовьте новый сервер по шагам выше и перенесите `.env`.
+2. На старом снимите дамп и остановите всё (иначе его `duckdns` вернёт домен на старый IP):
+   `docker compose exec -T postgres pg_dump -U migryonok -Fc migryonok > migryonok.dump && docker compose down`.
+3. На новом поднимите базу и восстановите:
+   `docker compose up -d postgres && docker compose exec -T postgres pg_restore -U migryonok -d migryonok --clean --if-exists < migryonok.dump`.
+4. Поменяйте `SSH_HOST` и `SSH_KNOWN_HOSTS` в GitHub и перезапустите Release с текущим тегом.
+   Контейнер `duckdns` сам переключит домен на новый IP, Caddy выпустит сертификат заново.
