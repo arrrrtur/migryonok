@@ -114,7 +114,7 @@ function QuietScreen({ initial, tz, med }: { initial: Attack | null; tz: string;
           <span>{t.quiet.title}</span>
           {lasts && !over && <span>{t.quiet.lasts(lasts)}</span>}
         </div>
-        <Mascot state="quiet" className="qm" />
+        <Mascot state={tookText ? 'pill' : restText ? 'sleep' : 'quiet'} pain={tookText || restText ? undefined : value} still className="qm" />
         <div className="qnum">
           <b className="num" style={{ ['--q-pain' as string]: `var(--mg-pain-${value})` }}>{value}</b>
           <span>{t.quiet.now}</span>

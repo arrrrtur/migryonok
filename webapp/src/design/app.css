@@ -483,6 +483,13 @@ textarea.field {
   display: block;
   width: 100%;
   height: auto;
+  /* капля пота, «Z» и искорки выходят за рамку рисунка */
+  overflow: visible;
+}
+
+/* Тихий режим: маскот приглушён и не двигается. */
+.quiet .mascot svg {
+  filter: saturate(0.55) brightness(0.72);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -644,6 +651,12 @@ button.med {
   margin: -4px auto 0;
   border-radius: 50%;
   background: radial-gradient(circle at 50% 54%, var(--face-bg) 0, var(--face-bg) 64px, transparent 65px);
+}
+
+/* Тигрёнок выше круга: вписываем по высоте, чтобы не наезжал на цифру. */
+.face .mascot {
+  width: 124px;
+  margin: 4px auto 0;
 }
 
 .pv {
