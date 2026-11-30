@@ -62,7 +62,8 @@ services:
     mem_limit: 128m
     logging: *logging
 
-  # Раз в 5 минут сообщает DuckDNS текущий IP сервера (пустой ip= — DuckDNS берёт адрес запроса).
+  # Раз в 5 минут сообщает DuckDNS текущий IPv4 сервера (пустой ip= — DuckDNS берёт адрес запроса,
+  # -4 — чтобы запрос точно шёл по IPv4). IPv6 (AAAA) не задаём: для Telegram и Let's Encrypt хватает IPv4.
   # При переезде на новый сервер домен сам переключится на новый IP.
   duckdns:
     image: curlimages/curl:8.11.1
@@ -74,7 +75,7 @@ services:
     command:
       - |
         while true; do
-          echo "duckdns: $$(curl -fsS "https://www.duckdns.org/update?domains=$${DUCKDNS_SUBDOMAIN}&token=$${DUCKDNS_TOKEN}&ip=")"
+          echo "duckdns: $$(curl -4 -fsS "https://www.duckdns.org/update?domains=$${DUCKDNS_SUBDOMAIN}&token=$${DUCKDNS_TOKEN}&ip=")"
           sleep 300
         done
     mem_limit: 32m
