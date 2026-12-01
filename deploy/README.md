@@ -126,6 +126,32 @@ docker compose logs -f backend
 docker compose exec postgres psql -U migryonok
 ```
 
+## Доступ к базе
+
+Порт Postgres опубликован только на `127.0.0.1` сервера, из интернета он закрыт.
+Пароль — `POSTGRES_PASSWORD` из `~/migryonok/.env` на сервере.
+
+**Консоль на сервере:**
+
+```sh
+cd ~/migryonok && docker compose exec postgres psql -U migryonok
+```
+
+**GoLand (Database → + → Data Source → PostgreSQL):**
+
+- вкладка General: Host `localhost`, Port `5432`, User `migryonok`, Password — из `.env`, Database `migryonok`;
+- вкладка SSH/SSL: Use SSH tunnel → новый SSH-конфиг: Host — IP сервера, Port `22`, User `deploy`,
+  Authentication type `Key pair`, Private key `~/.ssh/migryonok_deploy`.
+
+**Туннель руками** (для любого клиента — TablePlus, DBeaver, psql):
+
+```sh
+ssh -N -L 5433:127.0.0.1:5432 -i ~/.ssh/migryonok_deploy deploy@<IP>
+# в другом терминале: psql "postgres://migryonok:<пароль>@localhost:5433/migryonok"
+```
+
+Это прод: правьте данные осторожно, схему — только миграциями.
+
 ## Переезд на другой сервер
 
 1. Подготовьте новый сервер по шагам выше и перенесите `.env`.
