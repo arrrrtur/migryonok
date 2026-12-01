@@ -14,17 +14,6 @@ export default defineConfig({
       '/api': 'http://localhost:8080',
     },
   },
-  build: {
-    rollupOptions: {
-      output: {
-        // three.js и графики грузятся отдельными чанками только на своих экранах.
-        manualChunks(id) {
-          if (id.includes('node_modules/three') || id.includes('@react-three')) return 'three';
-          if (id.includes('node_modules/recharts') || id.includes('node_modules/d3-')) return 'charts';
-        },
-      },
-    },
-  },
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',
