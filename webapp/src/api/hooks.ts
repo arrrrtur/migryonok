@@ -1,10 +1,15 @@
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from './client';
+import { ApiError, api } from './client';
 import type { Period } from './types';
 
 export const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: false },
+    queries: {
+      staleTime: 30_000,
+      // Ошибки 4xx (например, 401 с устаревшей initData) повтором не лечатся.
+      retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 1,
+      refetchOnWindowFocus: false,
+    },
   },
 });
 

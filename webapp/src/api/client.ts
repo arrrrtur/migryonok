@@ -7,6 +7,13 @@ import type {
 
 const BASE = (import.meta.env.VITE_API_URL ?? '') + '/api/v1';
 
+/**
+ * Telegram ответил 401: подпись initData устарела (сервер принимает её 24 часа) или не прошла
+ * проверку. Повтор запроса не поможет — нужна свежая initData, то есть перезапуск Mini App.
+ * Так бывает, когда приложение долго висело свёрнутым на телефоне.
+ */
+export let sessionExpired = false;
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -33,6 +40,7 @@ export async function request<T>(method: Method, path: string, body?: unknown): 
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {
+    if (res.status === 401) sessionExpired = true;
     let msg = `HTTP ${res.status}`;
     try {
       msg = ((await res.json()) as { error?: string }).error ?? msg;

@@ -1,7 +1,8 @@
 // Небольшой набор своих компонентов вместо UI-кита: всё на токенах и переменных темы Telegram.
 import type { ReactNode } from 'react';
 import { t } from '../i18n/ru';
-import { haptic } from '../telegram/init';
+import { sessionExpired } from '../api/client';
+import { closeApp, haptic } from '../telegram/init';
 import { Mascot } from './Mascot';
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
@@ -121,6 +122,18 @@ export function ScreenSkeleton() {
 }
 
 export function ErrorState({ onRetry, text = t.common.loadError }: { onRetry: () => void; text?: string }) {
+  if (sessionExpired) {
+    return (
+      <Card className="state">
+        <Mascot state="calm" />
+        <p className="h">{t.common.sessionExpired}</p>
+        <p className="hint">{t.common.sessionExpiredHint}</p>
+        <button type="button" className="btn ghost" onClick={closeApp}>
+          {t.common.close}
+        </button>
+      </Card>
+    );
+  }
   return (
     <Card className="state">
       <Mascot state="calm" />

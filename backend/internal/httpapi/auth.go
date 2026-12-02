@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -30,7 +32,17 @@ func Auth(botToken string, ttl time.Duration, now func() time.Time) func(http.Ha
 
 			data, err := initdata.Validate(strings.TrimPrefix(h, AuthHeaderPrefix), botToken, ttl, now())
 			if err != nil {
-				writeError(w, http.StatusUnauthorized, "invalid init data")
+				// Причина отказа (просрочена, не та подпись…) нужна для разбора жалоб «не грузится».
+				// Сама initData в лог не попадает.
+				slog.WarnContext(r.Context(), "auth: init data rejected", "err", err)
+
+				msg := "invalid init data"
+				if errors.Is(err, initdata.ErrExpired) {
+					msg = "init data expired"
+				}
+
+				writeError(w, http.StatusUnauthorized, msg)
+
 				return
 			}
 

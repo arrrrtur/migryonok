@@ -21,6 +21,17 @@ import { telegramThemes } from '../design/tokens';
 
 const params = new URLSearchParams(window.location.search);
 
+/**
+ * initData текущего запуска прямо из адреса, до того как cleanLaunchHash его почистит.
+ * SDK при неудачном разборе параметров молча берёт их из sessionStorage, а там на iPhone может
+ * лежать initData прошлого запуска: сервер отвечает 401 даже после перезапуска. Строку из
+ * адреса не разбираем схемой — её проверяет сервер.
+ */
+const launchInitData = (() => {
+  const raw = window.location.hash.slice(1) + '&' + window.location.search.slice(1);
+  return new URLSearchParams(raw.replace(/[?#]/g, '&')).get('tgWebAppData');
+})();
+
 /** `?mock=1` — работа на моковых данных макета без backend. */
 export const isMock = params.get('mock') === '1';
 
@@ -107,7 +118,13 @@ export function cleanLaunchHash() {
 
 /** Сырая строка initData: уходит на сервер в заголовке Authorization. */
 export function rawInitData(): string {
-  return retrieveRawInitData() ?? '';
+  return launchInitData ?? retrieveRawInitData() ?? '';
+}
+
+/** Закрывает Mini App: следующий запуск из бота придёт со свежей initData. */
+export function closeApp() {
+  if (miniApp.close.isAvailable()) miniApp.close();
+  else window.location.reload();
 }
 
 /** IANA-таймзона устройства, например Europe/Moscow. В initData её нет. */
