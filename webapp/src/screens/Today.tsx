@@ -1,27 +1,41 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
-import { invalidateDiary, keys, useMe, useToday, useTriggers } from '../api/hooks';
-import type { Attack, Me, Today as TodayData, Trigger } from '../api/types';
+import { invalidateDiary, keys, useMe, useMedications, useToday, useTriggers } from '../api/hooks';
+import type { Attack, Me, Medication, Today as TodayData, Trigger } from '../api/types';
 import { Mascot } from '../components/Mascot';
+import { PillIcon } from '../components/PillIcon';
+import { Sheet } from '../components/Sheet';
 import { Card, Query } from '../components/ui';
 import { t } from '../i18n/ru';
 import { attackDetails, attackTitle } from '../lib/attackText';
 import { painVar } from '../lib/pain';
-import { formatDuration, inTz, now, nowIn, shortDay } from '../lib/time';
+import { formatDuration, hhmm, inTz, now, nowIn, shortDay } from '../lib/time';
 import { haptic } from '../telegram/init';
+import { useToast } from '../components/useToast';
 
 function greeting(hour: number, name: string) {
   const g = hour >= 5 && hour < 11 ? 'Доброе утро' : hour < 17 && hour >= 11 ? 'Хорошего дня' : hour >= 17 && hour < 23 ? 'Хорошего вечера' : 'Доброй ночи';
   return name ? `${g}, ${name}!` : `${g}!`;
 }
 
-function Hero({ d, me }: { d: TodayData; me: Me }) {
+/** Сколько секунд тигрёнок обнимает таблетку после приёма с главной. */
+const PILL_MOOD_MS = 3200;
+
+function Hero({ d, me, pill }: { d: TodayData; me: Me; pill: boolean }) {
   const local = nowIn(me.tz);
+  const a = d.active_attack;
   return (
     <Card className="hero">
-      <Mascot state={d.streak > 0 ? 'happy' : 'calm'} className="ring" />
+      {a ? (
+        // Идёт приступ: тигрёнок как на шкале боли — на круге цвета боли, с той же позой.
+        <div className="ring face-ring" style={{ ['--face-bg' as string]: painVar(pill ? 0 : a.intensity) }} aria-hidden="true">
+          <Mascot state={pill ? 'pill' : 'calm'} pain={pill ? undefined : a.intensity} />
+        </div>
+      ) : (
+        <Mascot state={d.streak > 0 ? 'happy' : 'calm'} className="ring" />
+      )}
       <div>
         <p className="h">{t.today.streak(d.streak)}</p>
         <p className="hint muted-p">
@@ -33,10 +47,69 @@ function Hero({ d, me }: { d: TodayData; me: Me }) {
   );
 }
 
-function Active({ a, tz }: { a: Attack; tz: string }) {
+/** Обезболивающие для шторки: без архива и профилактики. */
+function painMeds(meds: Medication[]) {
+  return meds.filter((m) => !m.archived && m.kind !== 'preventive');
+}
+
+function lastTaken(m: Medication, a: Attack, tz: string) {
+  const mine = a.intakes.filter((i) => i.medication_id === m.id).map((i) => hhmm(inTz(i.taken_at, tz)));
+  if (mine.length) return t.today.takenToday(mine.join(', '));
+  if (!m.last_taken_at) return null;
+  const at = inTz(m.last_taken_at, tz);
+  const today = nowIn(tz).startOf('day');
+  if (at >= today) return t.today.takenToday(hhmm(at));
+  if (at >= today.minus({ days: 1 })) return t.today.takenYesterday(hhmm(at));
+  return t.today.takenOn(`${at.day} ${t.monthsShort[at.month - 1]}.`);
+}
+
+function PillSheet({ a, tz, meds, onClose, onTaken }: {
+  a: Attack; tz: string; meds: Medication[]; onClose: () => void; onTaken: (m: Medication) => Promise<void>;
+}) {
+  const nav = useNavigate();
+  const [busy, setBusy] = useState(false);
+  return (
+    <Sheet title={t.today.pillSheet} onClose={onClose}>
+      <p className="hint sheet-hint">{t.today.pillSheetHint(hhmm(nowIn(tz)))}</p>
+      <div>
+        {meds.map((m, i) => {
+          const limit = m.monthly_limit_days;
+          return (
+            <button key={m.id} type="button" className="med" disabled={busy} onClick={async () => {
+              setBusy(true);
+              try {
+                await onTaken(m);
+              } finally {
+                setBusy(false);
+              }
+            }}>
+              <PillIcon index={i} />
+              <div className="grow">
+                {m.name}
+                <div className="hint">{[m.dose, lastTaken(m, a, tz)].filter(Boolean).join(' · ')}</div>
+              </div>
+              {limit != null && <span className="hint num">{t.kit.daysOf(m.days_this_month, limit)}</span>}
+              {limit != null && (
+                <div className="usage" aria-hidden="true">
+                  <i style={{ width: `${Math.min(100, (m.days_this_month / limit) * 100)}%`, background: `var(--mg-pill-${i % 5})` }} />
+                </div>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      <button type="button" className="btn link sheet-link" onClick={() => nav('/kit/new')}>{t.today.addToKit}</button>
+      <button type="button" className="btn ghost" onClick={onClose}>{t.common.cancel}</button>
+    </Sheet>
+  );
+}
+
+function Active({ a, tz, meds, onTook }: { a: Attack; tz: string; meds: Medication[]; onTook: (m: Medication) => void }) {
   const nav = useNavigate();
   const qc = useQueryClient();
   const [, tick] = useState(0);
+  const [sheet, setSheet] = useState(false);
+  const closeSheet = useCallback(() => setSheet(false), []);
   useEffect(() => {
     const id = setInterval(() => tick((n) => n + 1), 60_000);
     return () => clearInterval(id);
@@ -44,6 +117,18 @@ function Active({ a, tz }: { a: Attack; tz: string }) {
   const end = async () => {
     await api.updateAttack(a.id, { end: true });
     haptic.success();
+    await invalidateDiary(qc);
+  };
+  const pain = painMeds(meds);
+  const openSheet = () => {
+    if (pain.length === 0) nav('/kit/new');
+    else setSheet(true);
+  };
+  const take = async (m: Medication) => {
+    await api.addIntake(a.id, { medication_id: m.id });
+    haptic.success();
+    setSheet(false);
+    onTook(m);
     await invalidateDiary(qc);
   };
   return (
@@ -55,10 +140,25 @@ function Active({ a, tz }: { a: Attack; tz: string }) {
           <div className="hint">{t.today.activeFor(formatDuration(now().diff(inTz(a.started_at, tz)).toMillis()))}</div>
         </div>
       </div>
-      <div className="row" style={{ marginTop: 10 }}>
+      {a.intakes.map((i) => {
+        const at = inTz(i.taken_at, tz);
+        const idx = pain.findIndex((m) => m.id === i.medication_id);
+        return (
+          <div key={i.id} className="taken">
+            <PillIcon index={Math.max(0, idx)} />
+            <div className="grow">
+              {t.today.takenLine(i.medication_name, i.dose, hhmm(at))}
+              {now().diff(at).as('hours') < 2 && <div className="hint">{t.today.askAt(hhmm(at.plus({ hours: 2 })))}</div>}
+            </div>
+          </div>
+        );
+      })}
+      <div className="row actions">
         <button type="button" className="btn ghost grow" onClick={() => nav(`/quiet/${a.id}`)}>{t.today.openQuiet}</button>
+        <button type="button" className="btn ghost grow" onClick={openSheet}>{t.today.tookPill}</button>
         <button type="button" className="btn ghost grow" onClick={() => void end()}>{t.today.finished}</button>
       </div>
+      {sheet && <PillSheet a={a} tz={tz} meds={pain} onClose={closeSheet} onTaken={take} />}
     </Card>
   );
 }
@@ -152,14 +252,30 @@ export function Today() {
   const me = useMe();
   const today = useToday();
   const triggers = useTriggers();
+  const meds = useMedications();
+  const [toast, showToast] = useToast();
+  const [pill, setPill] = useState(false);
+  const pillTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (pillTimer.current) clearTimeout(pillTimer.current);
+  }, []);
+  const onTook = (m: Medication) => {
+    const at = nowIn(me.data?.tz ?? 'utc');
+    showToast(t.today.tookToast(m.name, hhmm(at), hhmm(at.plus({ hours: 2 }))));
+    setPill(true);
+    if (pillTimer.current) clearTimeout(pillTimer.current);
+    pillTimer.current = setTimeout(() => setPill(false), PILL_MOOD_MS);
+  };
   return (
     <main className="screen with-tabs">
       <Query q={today}>
         {(d) => (
           <>
             {me.data && <TzPrompt me={me.data} />}
-            {me.data && <Hero d={d} me={me.data} />}
-            {d.active_attack && me.data && <Active a={d.active_attack} tz={me.data.tz} />}
+            {me.data && <Hero d={d} me={me.data} pill={pill} />}
+            {d.active_attack && me.data && (
+              <Active a={d.active_attack} tz={me.data.tz} meds={meds.data ?? []} onTook={onTook} />
+            )}
             <button type="button" className="big" onClick={() => nav('/record')}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
                 <path d="M12 5v14M5 12h14" />
@@ -169,6 +285,7 @@ export function Today() {
             {me.data && <Week d={d} tz={me.data.tz} />}
             {me.data && <Pills d={d} tz={me.data.tz} />}
             <Last a={d.last_attack} triggers={triggers.data ?? []} />
+            {toast}
           </>
         )}
       </Query>

@@ -1104,6 +1104,99 @@ button.med {
   padding: 10px;
 }
 
+/* Три кнопки в ряд: «Тихий режим», «Принял таблетку», «Закончился» — подпись может уйти на 2 строки. */
+.active .actions {
+  margin-top: 10px;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.active .actions .btn {
+  padding: 8px 6px;
+  line-height: 1.2;
+  font-size: 15px;
+}
+
+/* Принятая в приступе таблетка. */
+.taken {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--mg-separator);
+}
+
+/* Тигрёнок идущего приступа — на круге цвета боли, как на шкале. */
+.face-ring {
+  height: 96px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 55%, var(--face-bg) 0, var(--face-bg) 43px, transparent 44px);
+}
+
+.face-ring .mascot {
+  width: 80px;
+  margin: 4px auto 0;
+}
+
+/* ---------- шторка ---------- */
+.sheet-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: color-mix(in srgb, var(--mg-quiet-bg) 45%, transparent);
+  animation: sheet-fade 0.2s;
+}
+
+.sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 41;
+  max-width: 480px;
+  max-height: 85vh;
+  margin: 0 auto;
+  overflow-y: auto;
+  background: var(--mg-bg);
+  border-radius: 20px 20px 0 0;
+  padding: 8px var(--mg-space-screen) calc(20px + var(--tg-viewport-safe-area-inset-bottom, 0px));
+  animation: sheet-up 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+  outline: none;
+}
+
+.sheet-grip {
+  width: 36px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--mg-separator);
+  margin: 0 auto 12px;
+}
+
+.sheet-hint {
+  margin: 4px 0 6px;
+}
+
+.sheet .med .hint.num {
+  margin-left: auto;
+}
+
+.sheet .btn.sheet-link {
+  text-align: left;
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes sheet-fade {
+  from {
+    opacity: 0;
+  }
+}
+
 /* ---------- календарь ---------- */
 .mhead {
   display: flex;
