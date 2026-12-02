@@ -52,6 +52,24 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
+// Шторка «Принял таблетку» на главной при идущем приступе.
+for (const theme of ['light', 'dark'] as const) {
+  test(`today-pill-sheet ${theme}`, async ({ page }) => {
+    await page.goto(`/?mock=1&theme=${theme}&active=1#/`);
+    await page.getByRole('button', { name: 'Принял таблетку' }).click();
+    await expect(page.getByRole('dialog', { name: 'Какую таблетку приняли?' })).toBeVisible();
+    await page.screenshot({ path: `e2e/__screenshots__/today-pill-sheet-${theme}.png`, animations: 'disabled' });
+  });
+}
+
+test('приём таблетки с главной попадает в приступ', async ({ page }) => {
+  await page.goto('/?mock=1&active=1#/');
+  await page.getByRole('button', { name: 'Принял таблетку' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /Ибупрофен/ }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.taken').filter({ hasText: 'Ибупрофен 400 мг в' })).toBeVisible();
+});
+
 // Telegram открывает Mini App с параметрами запуска в хеше: роутер не должен принять их за путь.
 // TelegramWebviewProxy — мост, который мобильный Telegram добавляет в WebView.
 test.beforeEach(async ({ page }, info) => {
