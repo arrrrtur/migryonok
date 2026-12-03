@@ -9,6 +9,8 @@ export interface Me {
   device_tz?: string;
   tz_mismatch: boolean;
   write_access: boolean;
+  /** Включено отслеживание цикла; по умолчанию выключено. */
+  track_cycle: boolean;
 }
 
 export type MedKind = 'triptan' | 'nsaid' | 'analgesic' | 'other' | 'preventive';
@@ -147,6 +149,8 @@ export interface CalendarDay {
   had_med: boolean;
   /** Был ответ «не болела» в чек-ине. */
   pain_free: boolean;
+  /** В этот день начались месячные (только при включённом отслеживании цикла). */
+  cycle_start: boolean;
   attacks: Attack[];
 }
 
@@ -179,6 +183,16 @@ export interface Stats {
   effectiveness: { medication: string; helped: number; total: number }[];
   /** 15+ дней с болью три месяца подряд: мягкая подсказка обсудить с врачом. */
   chronic_hint: boolean;
+  /** Приступы около начала месячных; нет поля — отслеживание цикла выключено. */
+  cycle?: CycleShare;
+}
+
+/** Сколько приступов периода пришлось на окно −2…+3 дня от начала месячных. */
+export interface CycleShare {
+  in_window: number;
+  attacks: number;
+  /** Отметки, чьё окно задевает период; 0 — просим отметить начало месячных. */
+  starts: number;
 }
 
 export interface DailyReminder {
