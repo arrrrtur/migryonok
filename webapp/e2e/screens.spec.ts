@@ -11,6 +11,8 @@ const screens: { name: string; path: string; query?: string }[] = [
   { name: 'quiet', path: '/quiet', query: 'active=1' },
   { name: 'calendar', path: '/calendar' },
   { name: 'dynamics', path: '/dynamics' },
+  { name: 'calendar-cycle', path: '/calendar', query: 'cycle=1' },
+  { name: 'dynamics-cycle', path: '/dynamics', query: 'cycle=1' },
   { name: 'settings', path: '/settings' },
   { name: 'kit', path: '/kit' },
   { name: 'notifications', path: '/notifications' },
@@ -121,4 +123,14 @@ test('открытие из Telegram с параметрами в хеше', asy
 test('неизвестный путь ведёт на главную', async ({ page }) => {
   await page.goto('/?mock=1#/nope');
   await expect(page.getByRole('button', { name: 'Болит сейчас' })).toBeVisible();
+});
+
+test('отметка начала месячных ставится и снимается на выбранный день', async ({ page }) => {
+  await page.goto('/?mock=1&cycle=1#/calendar');
+  await page.getByRole('button', { name: /^8 ноября/ }).click();
+  const mark = page.getByRole('button', { name: 'Отметить' });
+  await mark.click();
+  await expect(page.getByRole('button', { name: '8 ноября, начало месячных' })).toBeVisible();
+  await page.getByRole('button', { name: 'Отмечено' }).click();
+  await expect(page.getByRole('button', { name: 'Отметить' })).toBeVisible();
 });

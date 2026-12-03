@@ -1518,3 +1518,24 @@ button.med {
 :root[data-tg-theme='dark'] {
   color-scheme: dark;
 }
+
+/* Отметка «начало месячных»: точка в левом верхнем углу дня (правый занят отметкой «без боли») и в легенде. */
+.cal button.cy::before,
+.cy-dot {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mg-cycle);
+}
+
+.cal button.cy::before {
+  position: absolute;
+  top: 4px;
+  left: 5px;
+}
+
+.cy-dot {
+  display: inline-block;
+  margin-right: -2px;
+}

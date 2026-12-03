@@ -26,7 +26,11 @@ const me: Me = {
   onboarded: params.get('onboarding') !== '1',
   tz_mismatch: false,
   write_access: true,
+  track_cycle: params.get('cycle') === '1',
 };
+
+// Отметки начала месячных для режима ?cycle=1.
+const cycleStarts = new Set(['2026-10-18', '2026-11-15']);
 
 let medications: Medication[] = structuredClone(mockMedications);
 let triggers: Trigger[] = structuredClone(mockTriggers);
@@ -97,6 +101,8 @@ const diary = (): DiaryInput => ({
   triggers,
   today: now().setZone(me.tz).toISODate()!,
   since: '2026-09-01',
+  trackCycle: me.track_cycle,
+  cycleStarts,
 });
 
 function withUsage(list: Medication[]): Medication[] {
@@ -270,6 +276,13 @@ const routes: [string, RegExp, Handler][] = [
   ['GET', /^\/calendar$/, (_, __, q) => computeCalendar(diary(), q.get('month')!)],
   ['GET', /^\/stats$/, (_, __, q) => computeStats(diary(), q.get('period') as Period)],
   ['POST', /^\/reports\/pdf$/, () => undefined],
+  ['PUT', /^\/cycle\/starts\/(\d{4}-\d{2}-\d{2})$/, (m) => {
+    if (m[1] > diary().today) throw new ApiError(422, 'date in the future');
+    cycleStarts.add(m[1]);
+  }],
+  ['DELETE', /^\/cycle\/starts\/(\d{4}-\d{2}-\d{2})$/, (m) => {
+    cycleStarts.delete(m[1]);
+  }],
   ['GET', /^\/attacks$/, (_, __, q) =>
     attacks.filter((a) => a.local_date >= q.get('from')! && a.local_date <= q.get('to')!)],
   ['POST', /^\/attacks$/, (_, b) => createAttack(b as AttackInput)],

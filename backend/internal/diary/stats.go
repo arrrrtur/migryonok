@@ -44,6 +44,10 @@ type StatsInput struct {
 	Today   Date
 	// First — первая дата дневника (регистрация или самая ранняя запись).
 	First Date
+	// TrackCycle — включено отслеживание цикла; CycleStarts — отметки начала месячных
+	// в пределах CycleSpan текущего периода.
+	TrackCycle  bool
+	CycleStarts []Date
 }
 
 // Bar — столбец графика.
@@ -81,6 +85,8 @@ type Stats struct {
 	TopTriggers         []TriggerCount `json:"top_triggers"`
 	Effectiveness       []Effect       `json:"effectiveness"`
 	ChronicHint         bool           `json:"chronic_hint"`
+	// Cycle — приступы около начала месячных; nil, если отслеживание цикла выключено.
+	Cycle *CycleShare `json:"cycle,omitempty"`
 }
 
 // addMonths сдвигает дату на n месяцев, прижимая число к концу месяца (31 марта − 1 = 28 февраля).
@@ -172,7 +178,21 @@ func ComputeStats(in StatsInput, period string) (Stats, error) {
 	s.Effectiveness = effects(in.Intakes, cur[0], cur[1])
 	s.ChronicHint = chronic(pain, in.Today)
 
+	if in.TrackCycle {
+		share := CycleAttacks(attackDates(in.Attacks), in.CycleStarts, cur[0], cur[1])
+		s.Cycle = &share
+	}
+
 	return s, nil
+}
+
+func attackDates(attacks []StatAttack) []Date {
+	out := make([]Date, 0, len(attacks))
+	for _, a := range attacks {
+		out = append(out, a.Date)
+	}
+
+	return out
 }
 
 func bars(pain map[Date]int, from, to Date, monthly bool) (string, []Bar) {
