@@ -4,7 +4,8 @@ import { DateTime } from 'luxon';
 import { api } from '../api/client';
 import { invalidateDiary, useAttack, useMe, useMedications, useToday, useTriggers } from '../api/hooks';
 import type {
-  Attack, Character, DurationBucket, Medication, Radiate, SidePattern, Symptom, Trigger, Zone, ZoneId,
+  Attack, AuraDuration, AuraTiming, AuraType, Character, DurationBucket, Impact, Medication, Radiate, SidePattern,
+  Symptom, Trigger, Zone, ZoneId,
 } from '../api/types';
 import { AddChip } from '../components/AddChip';
 import { HeadPicker } from '../components/HeadPicker';
@@ -14,6 +15,7 @@ import { Card, Label, MultiChips, Query, SingleChips, Toggle } from '../componen
 import { useToast } from '../components/useToast';
 import { ZoneSummary } from '../components/ZoneSummary';
 import { t } from '../i18n/ru';
+import { hasRedFlag, RED_FLAGS } from '../lib/redFlags';
 import { cycleZone, toggleWhole } from '../lib/zones';
 import { formatDuration, hhmm, inTz, now as nowUtc } from '../lib/time';
 import { useBackButton, useMainButton } from '../telegram/buttons';
@@ -22,8 +24,11 @@ import { confirmDialog, haptic, setVerticalSwipe } from '../telegram/init';
 const SIDE: SidePattern[] = ['always_same', 'alternates', 'switched'];
 const RADIATES: Radiate[] = ['eye', 'neck', 'teeth'];
 const CHARACTERS: Character[] = ['pulsating', 'pressing', 'squeezing', 'stabbing', 'dull'];
-const SYMPTOMS: Symptom[] = ['nausea', 'photophobia', 'phonophobia', 'aura'];
-const RED_FLAGS = ['thunderclap', 'fever', 'weakness', 'speech'] as const;
+const SYMPTOMS: Symptom[] = ['nausea', 'vomiting', 'photophobia', 'phonophobia', 'worse_on_activity', 'aura'];
+const IMPACTS: Impact[] = ['normal', 'reduced', 'bedridden'];
+const AURA_TYPES: AuraType[] = ['visual', 'sensory', 'speech'];
+const AURA_DURATIONS: AuraDuration[] = ['lt5m', '5to60m', 'gt60m'];
+const AURA_TIMINGS: AuraTiming[] = ['before', 'during', 'without'];
 const BUCKETS: DurationBucket[] = ['lt1h', '1to4h', '4to72h', 'all_day', 'ongoing'];
 
 interface MedLine {
@@ -40,6 +45,10 @@ export interface FormState {
   character: Character[];
   triggers: number[];
   symptoms: string[];
+  impact: Impact | null;
+  auraTypes: AuraType[];
+  auraDuration: AuraDuration | null;
+  auraTiming: AuraTiming | null;
   bucket: DurationBucket;
   /** Локальное время начала, ISO без зоны (yyyy-MM-ddTHH:mm) в зоне пользователя. */
   start: string;
@@ -58,6 +67,7 @@ function initialState(tz: string, a: Attack | null, pastDate: string | null): Fo
     const past = pastDate && /^\d{4}-\d{2}-\d{2}$/.test(pastDate) && pastDate < nowUtc().setZone(tz).toISODate()!;
     return {
       intensity: 6, zones: [], side: null, radiates: [], character: [], triggers: [], symptoms: [],
+      impact: null, auraTypes: [], auraDuration: null, auraTiming: null,
       bucket: past ? '1to4h' : 'ongoing', start: past ? `${pastDate}T12:00` : local(nowUtc().toISO()!),
       stillHurts: true, meds: {}, note: '',
     };
@@ -69,6 +79,8 @@ function initialState(tz: string, a: Attack | null, pastDate: string | null): Fo
   return {
     intensity: a.intensity, zones: a.zones, side: a.side_pattern, radiates: a.radiates, character: a.character,
     triggers: a.trigger_ids, symptoms: a.symptoms, bucket: a.duration_bucket ?? (a.ended_at ? '1to4h' : 'ongoing'),
+    impact: a.impact ?? null, auraTypes: a.aura_types ?? [], auraDuration: a.aura_duration ?? null,
+    auraTiming: a.aura_timing ?? null,
     start: local(a.started_at), stillHurts: a.ended_at == null, meds, note: a.note,
   };
 }
@@ -151,7 +163,8 @@ function Form({ tz, attack, meds, triggers, last, pastDate }: {
   const startDt = useMemo(() => DateTime.fromISO(s.start, { zone: tz }), [s.start, tz]);
   const activeMeds = meds.filter((m) => !m.archived && (m.kind !== 'preventive' || s.meds[m.id]));
   const allTriggers = [...triggers, ...extraTriggers.filter((x) => !triggers.some((y) => y.id === x.id))];
-  const redFlag = s.symptoms.some((x) => (RED_FLAGS as readonly string[]).includes(x));
+  const aura = s.symptoms.includes('aura');
+  const redFlag = hasRedFlag({ symptoms: s.symptoms, auraTypes: s.auraTypes, auraDuration: s.auraDuration });
 
   const save = async (thenQuiet = false) => {
     setSaving(true);
@@ -161,6 +174,10 @@ function Form({ tz, attack, meds, triggers, last, pastDate }: {
       const body = {
         intensity: s.intensity, zones: s.zones, side_pattern: s.side, radiates: s.radiates,
         character: s.character, symptoms: s.symptoms as Symptom[], trigger_ids: s.triggers, note: s.note,
+        impact: s.impact,
+        // Подробности ауры без отметки «Аура» не храним: сервер их тоже очищает.
+        aura_types: aura ? s.auraTypes : [], aura_duration: aura ? s.auraDuration : null,
+        aura_timing: aura ? s.auraTiming : null,
         started_at: started, duration_bucket: s.bucket,
         ...(ongoing ? { ended_at: s.stillHurts ? null : nowUtc().toISO()! } : {}),
         ...(thenQuiet ? { quiet_mode_used: true } : {}),
@@ -228,6 +245,12 @@ function Form({ tz, attack, meds, triggers, last, pastDate }: {
         </button>
       )}
 
+      <Section label={t.record.impact}>
+        <SingleChips ariaLabel={t.record.impact} value={s.impact} onChange={(impact) => set({ impact })}
+          options={IMPACTS.map((v) => ({ value: v, label: t.record.impacts[v] }))} />
+        <p className="hint sub-hint">{t.record.impactHint}</p>
+      </Section>
+
       <Section label={t.record.where}>
         <Card className="h3">
           <HeadPicker zones={s.zones} flat={flatHead} onTap={(id: ZoneId) => {
@@ -267,6 +290,22 @@ function Form({ tz, attack, meds, triggers, last, pastDate }: {
       <Section label={t.record.symptoms}>
         <MultiChips ariaLabel={t.record.symptoms} value={s.symptoms} onChange={(symptoms) => set({ symptoms })}
           options={SYMPTOMS.map((v) => ({ value: v, label: t.record.symptomList[v] }))} />
+        <p className="hint sub-hint">{t.record.activityHint}</p>
+        {aura && (
+          <Card className="aura">
+            <p className="aura-h">{t.record.aura.types}</p>
+            <MultiChips ariaLabel={t.record.aura.types} value={s.auraTypes} onChange={(auraTypes) => set({ auraTypes })}
+              options={AURA_TYPES.map((v) => ({ value: v, label: t.record.aura.typeList[v] }))} />
+            <p className="aura-h">{t.record.aura.duration}</p>
+            <SingleChips ariaLabel={t.record.aura.duration} value={s.auraDuration}
+              onChange={(auraDuration) => set({ auraDuration })}
+              options={AURA_DURATIONS.map((v) => ({ value: v, label: t.record.aura.durations[v] }))} />
+            <p className="aura-h">{t.record.aura.timing}</p>
+            <SingleChips ariaLabel={t.record.aura.timing} value={s.auraTiming}
+              onChange={(auraTiming) => set({ auraTiming })}
+              options={AURA_TIMINGS.map((v) => ({ value: v, label: t.record.aura.timings[v] }))} />
+          </Card>
+        )}
         {s.symptoms.includes('photophobia') && (
           <div className="notice">
             {t.record.quietOffer}

@@ -194,10 +194,11 @@ function Week({ d, tz }: { d: TodayData; tz: string }) {
 }
 
 function Pills({ d, tz }: { d: TodayData; tz: string }) {
-  const { count, limit } = d.pill_days;
+  const { count, limit, warning } = d.pill_days;
   const month = t.monthsIn[nowIn(tz).month - 1];
   return (
     <Card>
+      {warning && <div className="warn" role="note">{t.calendar.warn(warning.days, month, warning.limit)}</div>}
       <div className="row"><p className="h grow">{t.today.pillDays}</p><b className="num">{t.today.pillOf(count, limit)}</b></div>
       <div className="segs" role="img" aria-label={t.today.pillOf(count, limit)}>
         {Array.from({ length: limit }, (_, i) => <i key={i} className={i < count ? 'on' : ''} />)}
