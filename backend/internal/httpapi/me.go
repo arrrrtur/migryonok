@@ -17,6 +17,8 @@ type meResponse struct {
 	DeviceTz    string `json:"device_tz,omitempty"`
 	TzMismatch  bool   `json:"tz_mismatch"`
 	WriteAccess bool   `json:"write_access"`
+	// TrackCycle — включено отслеживание цикла (по умолчанию выключено).
+	TrackCycle bool `json:"track_cycle"`
 }
 
 func toMe(u db.User, deviceTZ string) meResponse {
@@ -28,6 +30,7 @@ func toMe(u db.User, deviceTZ string) meResponse {
 		DeviceTz:    deviceTZ,
 		TzMismatch:  deviceTZ != "" && deviceTZ != u.Tz,
 		WriteAccess: u.WriteAccess,
+		TrackCycle:  u.TrackCycle,
 	}
 }
 
@@ -93,10 +96,11 @@ func (s *Server) getMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toMe(u, deviceTZ))
 }
 
-// patchMe сохраняет результат requestWriteAccess.
+// patchMe сохраняет результат requestWriteAccess и настройку «Отслеживать цикл».
 func (s *Server) patchMe(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		WriteAccess *bool `json:"write_access"`
+		TrackCycle  *bool `json:"track_cycle"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -108,6 +112,13 @@ func (s *Server) patchMe(w http.ResponseWriter, r *http.Request) {
 	if body.WriteAccess != nil {
 		if err := q.SetUserWriteAccess(ctx, db.SetUserWriteAccessParams{ID: userID(ctx), WriteAccess: *body.WriteAccess}); err != nil {
 			s.fail(w, r, "write access", err)
+			return
+		}
+	}
+
+	if body.TrackCycle != nil {
+		if err := q.SetUserTrackCycle(ctx, db.SetUserTrackCycleParams{ID: userID(ctx), TrackCycle: *body.TrackCycle}); err != nil {
+			s.fail(w, r, "track cycle", err)
 			return
 		}
 	}

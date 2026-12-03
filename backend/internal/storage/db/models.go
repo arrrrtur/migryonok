@@ -36,6 +36,12 @@ type AttackTrigger struct {
 	TriggerID int64 `json:"trigger_id"`
 }
 
+type CycleStart struct {
+	UserID    int64     `json:"user_id"`
+	LocalDate time.Time `json:"local_date"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type DayLog struct {
 	UserID      int64          `json:"user_id"`
 	LocalDate   time.Time      `json:"local_date"`
@@ -112,4 +118,5 @@ type User struct {
 	UpdatedAt         time.Time `json:"updated_at"`
 	NotifyMedFollowup bool      `json:"notify_med_followup"`
 	NotifyPressure    bool      `json:"notify_pressure"`
+	TrackCycle        bool      `json:"track_cycle"`
 }

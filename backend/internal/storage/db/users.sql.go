@@ -20,7 +20,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id int64) error {
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure FROM users WHERE id = $1
+SELECT id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure, track_cycle FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
@@ -38,6 +38,7 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 		&i.UpdatedAt,
 		&i.NotifyMedFollowup,
 		&i.NotifyPressure,
+		&i.TrackCycle,
 	)
 	return i, err
 }
@@ -81,6 +82,20 @@ func (q *Queries) SetUserTimezone(ctx context.Context, arg SetUserTimezoneParams
 	return err
 }
 
+const setUserTrackCycle = `-- name: SetUserTrackCycle :exec
+UPDATE users SET track_cycle = $1, updated_at = now() WHERE id = $2
+`
+
+type SetUserTrackCycleParams struct {
+	TrackCycle bool  `json:"track_cycle"`
+	ID         int64 `json:"id"`
+}
+
+func (q *Queries) SetUserTrackCycle(ctx context.Context, arg SetUserTrackCycleParams) error {
+	_, err := q.db.Exec(ctx, setUserTrackCycle, arg.TrackCycle, arg.ID)
+	return err
+}
+
 const setUserWriteAccess = `-- name: SetUserWriteAccess :exec
 UPDATE users SET write_access = $1, updated_at = now() WHERE id = $2
 `
@@ -103,7 +118,7 @@ SET first_name = EXCLUDED.first_name,
     username   = EXCLUDED.username,
     locale     = EXCLUDED.locale,
     updated_at = now()
-RETURNING id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure
+RETURNING id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure, track_cycle
 `
 
 type UpsertUserParams struct {
@@ -137,6 +152,7 @@ func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (User, e
 		&i.UpdatedAt,
 		&i.NotifyMedFollowup,
 		&i.NotifyPressure,
+		&i.TrackCycle,
 	)
 	return i, err
 }
