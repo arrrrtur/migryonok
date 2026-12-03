@@ -37,7 +37,7 @@
 
 ## Impact
 
-- Миграция `00006_checkin_factors.sql`: `users.notify_checkin_factors boolean NOT NULL DEFAULT true`,
+- Миграция `20261203190200_checkin_factors.sql`: `users.notify_checkin_factors boolean NOT NULL DEFAULT true`,
   `users.missed_asked_through date NULL`.
 - `backend/internal/storage/queries` (`day_logs.sql`, `users.sql`) и sqlc.
 - `backend/internal/diary` — чистые функции: поиск пропущенных дней, корзины сна и стресса.

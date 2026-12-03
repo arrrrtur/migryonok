@@ -2,7 +2,7 @@
 
 ## 1. Данные
 
-- [x] 1.1 Миграция 00006: `users.notify_checkin_factors`, `users.missed_asked_through` (с Down)
+- [x] 1.1 Миграция 20261203190200_checkin_factors: `users.notify_checkin_factors`, `users.missed_asked_through` (с Down)
 - [x] 1.2 Запросы: пропущенные дни без боли, сон, стресс, флаг и маркер; `DayLogs` отдаёт сон и стресс; sqlc
 
 ## 2. Логика
