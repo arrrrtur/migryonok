@@ -82,6 +82,11 @@ export const ui = {
   headLight: ['#ebe5f6', '#f8f5ff', '#9d92bd'],
   headDark: ['#4a5870', '#5d6d88', '#26303f'],
   headEye: '#2a2540',
+  /** Мультяшное лицо 3D-головы: блик в глазах, румянец, носик и внутренняя часть ушек. */
+  headShine: '#ffffff',
+  headCheek: '#ff9fb2',
+  headNose: '#f58ba0',
+  headEarInner: '#ffc4cf',
   /** Свет сцены: небо и земля полусферного света. */
   lightSky: '#ffffff',
   lightGround: '#7a6f99',

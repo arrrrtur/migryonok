@@ -1,10 +1,10 @@
-// 3D-голова для отметки зон (ТЗ 4.3.1). Порт сцены из макета docs/design/mockups.html на
-// @react-three/fiber. Грузится лениво отдельным чанком только на экране записи.
+// 3D-голова для отметки зон (ТЗ 4.3.1): круглая, мультяшная, в стиле маскота-тигрёнка.
+// Сцена на @react-three/fiber. Грузится лениво отдельным чанком только на экране записи.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Zone, ZoneId } from '../api/types';
-import { ui } from '../design/tokens';
+import { brand, ui } from '../design/tokens';
 import { t } from '../i18n/ru';
 import { ZONE_IDS, zoneName, zoneOf } from '../lib/zones';
 
@@ -28,21 +28,31 @@ float zone(vec3 p){p=normalize(p);float ax=abs(p.x);float s=p.x>0.?0.:1.;
 if(p.y>.8)return 0.;
 if(p.z>.5&&p.y>.28)return ax<.14?1.:2.+s;
 if(p.z>.7&&p.y>-.05)return ax<.13?4.:5.+s;
-if(p.z>.3&&p.y<=-.05)return 17.+s;
-if(ax>.62&&p.y>-.15&&p.z>-.45)return 7.+s;
-if(ax>.55&&p.y<=-.15)return 15.+s;
-if(p.z<=-.3)return p.y<-.25?13.+s:11.+s;
+if(p.z>.3&&p.y<=-.05)return p.y>-.36?17.+s:21.+s;
+if(ax>.55&&p.z<=-.16&&p.z>-.45&&p.y>-.45&&p.y<=.55)return 19.+s;
+if(ax>.62&&p.y>-.15&&p.z>-.16)return 7.+s;
+if(ax>.55&&p.y<=-.15&&p.z>-.16)return 15.+s;
+if(p.y<-.62)return p.z<=-.1?23.+s:21.+s;
+if(p.z<=-.3||(p.z<=-.16&&p.y<-.15))return p.y<-.25?13.+s:11.+s;
 return 9.+s;}
 `;
 
-/** Деформация сферы в голову: уже по бокам, вытянута, затылок чуть больше. */
+/** Пропорции головы: ширина, высота и сужение к подбородку. */
+const SX = 0.9;
+const SY = 1.0;
+const JAW = 0.15;
+
+/** Деформация сферы в мультяшную голову: чуть овальная, мягкий подбородок. */
 function deform(x: number, y: number, z: number): [number, number, number] {
-  const k = y < -0.15 ? 1 - (-0.15 - y) * 0.32 : 1;
-  return [
-    x * 0.8 * k,
-    y * 1.1,
-    (z < 0 ? z * 1.06 : z * (1 + Math.max(0, -y) * 0.06)) * (y < -0.3 ? 1 - (-0.3 - y) * 0.12 : 1),
-  ];
+  const k = y < -0.3 ? 1 - (-0.3 - y) * JAW : 1;
+  return [x * SX * k, y * SY, z < 0 ? z * 1.04 : z];
+}
+
+/** Точка на передней поверхности головы (для деталей лица); out — сдвиг наружу. */
+function surf(x: number, y: number, out = 0): [number, number, number] {
+  const u = x / SX;
+  const w = y / SY;
+  return [x, y, Math.sqrt(Math.max(0, 1 - u * u - w * w)) + out];
 }
 
 function useHeadGeometry() {
@@ -68,11 +78,11 @@ function useHeadMaterial(uniforms: Record<string, THREE.IUniform>) {
         'attribute vec3 u;\nvarying vec3 vU;\n' +
         sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvU=u;');
       sh.fragmentShader =
-        'varying vec3 vU;\nuniform float lv[19];\nuniform float hv;\nuniform vec3 cb;\nuniform vec3 ch;\nuniform vec3 cs;\nuniform vec3 con;\nuniform vec3 cep;\n' +
+        'varying vec3 vU;\nuniform float lv[25];\nuniform float hv;\nuniform vec3 cb;\nuniform vec3 ch;\nuniform vec3 cs;\nuniform vec3 con;\nuniform vec3 cep;\n' +
         GLSL_ZONE +
         sh.fragmentShader.replace(
           'vec4 diffuseColor = vec4( diffuse, opacity );',
-          `float z=zone(vU);float l=0.;for(int i=0;i<19;i++){if(abs(float(i)-z)<.5)l=lv[i];}
+          `float z=zone(vU);float l=0.;for(int i=0;i<25;i++){if(abs(float(i)-z)<.5)l=lv[i];}
 vec3 col=l>1.5?cep:l>.5?con:(abs(z-hv)<.5?ch:cb);
 vec3 nn=normalize(vU);vec3 t1=normalize(cross(nn,vec3(.0001,1.,.0002)));vec3 t2=cross(nn,t1);float ee=.011;
 float sm=(zone(nn+t1*ee)!=z||zone(nn-t1*ee)!=z||zone(nn+t2*ee)!=z||zone(nn-t2*ee)!=z)?1.:0.;col=mix(col,cs,sm*.55);
@@ -97,7 +107,7 @@ function Scene({ zones, hover, dark, target, instant, onPick, onHover }: ScenePr
   const geometry = useHeadGeometry();
   const uniforms = useMemo(
     () => ({
-      lv: { value: new Array(19).fill(0) },
+      lv: { value: new Array(25).fill(0) },
       hv: { value: -1 },
       cb: { value: new THREE.Color() },
       ch: { value: new THREE.Color() },
@@ -109,7 +119,6 @@ function Scene({ zones, hover, dark, target, instant, onPick, onHover }: ScenePr
   );
   const material = useHeadMaterial(uniforms);
   const feature = useMemo(() => new THREE.MeshStandardMaterial({ roughness: 0.85 }), []);
-  const eyeMat = useMemo(() => new THREE.MeshStandardMaterial({ color: ui.headEye, roughness: 0.4 }), []);
   const group = useRef<THREE.Group>(null);
   const invalidate = useThree((s) => s.invalidate);
 
@@ -163,7 +172,7 @@ function Scene({ zones, hover, dark, target, instant, onPick, onHover }: ScenePr
     <>
       <hemisphereLight args={[ui.lightSky, ui.lightGround, 0.6 * Math.PI]} />
       <directionalLight position={[-2, 3, 4]} intensity={0.6 * Math.PI} />
-      <group ref={group} position={[0, -0.12, 0]} rotation={[target.current.rx, target.current.ry, 0]}>
+      <group ref={group} position={[0, 0.02, 0]} rotation={[target.current.rx, target.current.ry, 0]}>
         <mesh
           geometry={geometry}
           material={material}
@@ -179,23 +188,88 @@ function Scene({ zones, hover, dark, target, instant, onPick, onHover }: ScenePr
           }}
           onPointerOut={() => onHover(null)}
         />
-        <mesh position={[0, -0.1, 1.0]} scale={[0.75, 1.5, 1]} material={feature}>
-          <sphereGeometry args={[0.1, 24, 16]} />
-        </mesh>
-        <mesh position={[0.8, -0.06, -0.05]} scale={[0.35, 1.1, 0.7]} material={feature}>
-          <sphereGeometry args={[0.14, 24, 16]} />
-        </mesh>
-        <mesh position={[-0.8, -0.06, -0.05]} scale={[0.35, 1.1, 0.7]} material={feature}>
-          <sphereGeometry args={[0.14, 24, 16]} />
-        </mesh>
-        <mesh position={[0.27, 0.13, 0.88]} scale={[1, 0.7, 0.55]} material={eyeMat}>
-          <sphereGeometry args={[0.085, 16, 12]} />
-        </mesh>
-        <mesh position={[-0.27, 0.13, 0.88]} scale={[1, 0.7, 0.55]} material={eyeMat}>
-          <sphereGeometry args={[0.085, 16, 12]} />
-        </mesh>
+        <Face base={feature} />
       </group>
     </>
+  );
+}
+
+type Vec3 = [number, number, number];
+
+function Blob({ at, r, scale, mat, rot = [0, 0, 0] }: { at: Vec3; r: number; scale: Vec3; mat: THREE.Material; rot?: Vec3 }) {
+  return (
+    <mesh position={at} scale={scale} rotation={rot} material={mat}>
+      <sphereGeometry args={[r, 24, 16]} />
+    </mesh>
+  );
+}
+
+/** Дуга-улыбка: половина тора, выпуклостью вниз. */
+function Smile({ at, r, mat }: { at: Vec3; r: number; mat: THREE.Material }) {
+  return (
+    <mesh position={at} rotation={[-0.25, 0, Math.PI]} material={mat}>
+      <torusGeometry args={[r, 0.015, 8, 24, Math.PI]} />
+    </mesh>
+  );
+}
+
+/**
+ * Мультяшное лицо в стиле маскота: ушки и росток на макушке, большие глаза с бликами, румянец,
+ * носик и ротик «ω». Детали не ловят касания — луч проходит до головы и отмечает зону под ними.
+ */
+function Face({ base }: { base: THREE.Material }) {
+  const m = useMemo(
+    () => ({
+      eye: new THREE.MeshStandardMaterial({ color: ui.headEye, roughness: 0.25 }),
+      shine: new THREE.MeshBasicMaterial({ color: ui.headShine }),
+      cheek: new THREE.MeshStandardMaterial({ color: ui.headCheek, roughness: 0.9, transparent: true, opacity: 0.75 }),
+      nose: new THREE.MeshStandardMaterial({ color: ui.headNose, roughness: 0.5 }),
+      inner: new THREE.MeshStandardMaterial({ color: ui.headEarInner, roughness: 0.8 }),
+      leaf: new THREE.MeshStandardMaterial({ color: brand.leaf, roughness: 0.6 }),
+    }),
+    [],
+  );
+  const noRaycast = useMemo(() => () => null, []);
+  const group = useRef<THREE.Group>(null);
+
+  useEffect(() => {
+    group.current?.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.raycast = noRaycast;
+    });
+  }, [noRaycast]);
+
+  return (
+    <group ref={group}>
+      {[1, -1].map((s) => {
+        const eye = surf(s * 0.32, 0.06, -0.02);
+        return (
+          <group key={s}>
+            {/* ушки на макушке */}
+            <Blob at={[s * SX * 0.62, SY * 0.74, -0.05]} r={0.24} scale={[1, 1, 0.45]} mat={base} rot={[0, 0, -s * 0.5]} />
+            <Blob at={[s * SX * 0.62, SY * 0.74, 0.04]} r={0.14} scale={[1, 1, 0.3]} mat={m.inner} rot={[0, 0, -s * 0.5]} />
+            {/* уши по бокам — ориентир для зон «висок», «за ухом» и «около уха» */}
+            <Blob at={[s * (SX + 0.02), -0.05, -0.05]} r={0.15} scale={[0.4, 1, 0.8]} mat={base} />
+            {/* глаза с двумя бликами */}
+            <Blob at={eye} r={0.12} scale={[1, 1.2, 0.45]} mat={m.eye} />
+            <Blob at={[eye[0] + 0.035, eye[1] + 0.05, eye[2] + 0.05]} r={0.038} scale={[1, 1, 0.5]} mat={m.shine} />
+            <Blob at={[eye[0] - 0.03, eye[1] - 0.04, eye[2] + 0.05]} r={0.018} scale={[1, 1, 0.5]} mat={m.shine} />
+            {/* румянец */}
+            <Blob at={surf(s * 0.52, -0.16, -0.015)} r={0.1} scale={[1.3, 0.75, 0.3]} mat={m.cheek} rot={[0, s * 0.45, 0]} />
+            {/* ротик «ω» из двух дуг */}
+            <Smile at={surf(s * 0.055, -0.15)} r={0.055} mat={m.eye} />
+          </group>
+        );
+      })}
+      <Blob at={surf(0, -0.08, -0.005)} r={0.045} scale={[1.3, 0.8, 0.6]} mat={m.nose} />
+      {/* росток, как у тигрёнка */}
+      <group position={[0, SY - 0.02, 0]}>
+        <mesh position={[0, 0.08, 0]} material={m.leaf}>
+          <cylinderGeometry args={[0.02, 0.025, 0.18, 8]} />
+        </mesh>
+        <Blob at={[0.12, 0.2, 0]} r={0.13} scale={[1, 0.4, 0.6]} mat={m.leaf} rot={[0, 0, 0.35]} />
+        <Blob at={[-0.12, 0.2, 0]} r={0.13} scale={[1, 0.4, 0.6]} mat={m.leaf} rot={[0, 0, -0.35]} />
+      </group>
+    </group>
   );
 }
 
@@ -261,7 +335,7 @@ export default function Head3D({ zones, onTap }: { zones: Zone[]; onTap: (id: Zo
         <Canvas
           frameloop="demand"
           dpr={[1, 2]}
-          camera={{ fov: 30, position: [0, 0, 4.9], near: 0.1, far: 50 }}
+          camera={{ fov: 30, position: [0, 0, 5.4], near: 0.1, far: 50 }}
           gl={{ antialias: true, alpha: true }}
           aria-label={t.head.aria}
           role="img"

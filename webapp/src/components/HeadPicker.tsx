@@ -25,7 +25,7 @@ class Fallback extends Component<{ fallback: ReactNode; children: ReactNode }, {
   }
 }
 
-/** 3D-голова при наличии WebGL, иначе плоская схема с теми же 19 зонами. */
+/** 3D-голова при наличии WebGL, иначе плоская схема с теми же зонами. */
 export function HeadPicker({ zones, onTap, flat }: { zones: Zone[]; onTap: (id: ZoneId) => void; flat?: boolean }) {
   const webgl = useMemo(() => !flat && hasWebGL(), [flat]);
   const flatView = <HeadZones2D zones={zones} onTap={onTap} />;

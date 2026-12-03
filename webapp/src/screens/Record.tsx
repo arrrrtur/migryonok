@@ -14,7 +14,7 @@ import { Card, Label, MultiChips, Query, SingleChips, Toggle } from '../componen
 import { useToast } from '../components/useToast';
 import { ZoneSummary } from '../components/ZoneSummary';
 import { t } from '../i18n/ru';
-import { cycleZone } from '../lib/zones';
+import { cycleZone, toggleWhole } from '../lib/zones';
 import { formatDuration, hhmm, inTz, now as nowUtc } from '../lib/time';
 import { useBackButton, useMainButton } from '../telegram/buttons';
 import { confirmDialog, haptic, setVerticalSwipe } from '../telegram/init';
@@ -234,7 +234,12 @@ function Form({ tz, attack, meds, triggers, last, pastDate }: {
             haptic.selection();
             set((st) => ({ zones: cycleZone(st.zones, id) }));
           }} />
-          <ZoneSummary zones={s.zones} onRemove={(id) => set((st) => ({ zones: st.zones.filter((z) => z.id !== id) }))} />
+          <ZoneSummary zones={s.zones}
+            onRemove={(id) => set((st) => ({ zones: st.zones.filter((z) => z.id !== id) }))}
+            onWhole={() => {
+              haptic.selection();
+              set((st) => ({ zones: toggleWhole(st.zones) }));
+            }} />
         </Card>
       </Section>
 

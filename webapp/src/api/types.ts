@@ -54,7 +54,9 @@ export interface Trigger {
 export type ZoneId =
   | 'crown' | 'fore_c' | 'fore_l' | 'fore_r' | 'bridge' | 'eye_l' | 'eye_r'
   | 'temple_l' | 'temple_r' | 'par_l' | 'par_r' | 'occ_l' | 'occ_r'
-  | 'neck_l' | 'neck_r' | 'ear_l' | 'ear_r' | 'face_l' | 'face_r';
+  | 'neck_l' | 'neck_r' | 'ear_l' | 'ear_r' | 'face_l' | 'face_r'
+  | 'behind_ear_l' | 'behind_ear_r' | 'jaw_l' | 'jaw_r'
+  | 'nape_l' | 'nape_r';
 
 export interface Zone {
   id: ZoneId;

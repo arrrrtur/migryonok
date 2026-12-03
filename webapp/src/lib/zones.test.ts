@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cycleZone, sideOf, zoneOf, zonesShort } from './zones';
+import { cycleZone, isWhole, sideOf, toggleWhole, ZONE_IDS, zoneOf, zonesShort } from './zones';
 
 const n = (x: number, y: number, z: number) => {
   const l = Math.hypot(x, y, z);
@@ -15,10 +15,17 @@ describe('zoneOf: разметка единичной сферы', () => {
     [[0, 0.1, 0.99], 'bridge'],
     [[0.3, 0.1, 0.95], 'eye_l'],
     [[-0.3, 0.1, 0.95], 'eye_r'],
-    [[0.4, -0.4, 0.8], 'face_l'],
+    [[0.4, -0.25, 0.85], 'face_l'],
+    [[0.3, -0.55, 0.75], 'jaw_l'],
+    [[-0.3, -0.55, 0.75], 'jaw_r'],
     [[0.9, 0.1, 0.3], 'temple_l'],
     [[-0.9, 0.1, 0.3], 'temple_r'],
+    [[0.85, 0.1, -0.4], 'behind_ear_l'],
+    [[-0.85, 0.1, -0.4], 'behind_ear_r'],
+    [[0.85, -0.3, -0.35], 'behind_ear_l'],
     [[0.8, -0.5, 0], 'ear_l'],
+    [[0.2, -0.8, -0.5], 'nape_l'],
+    [[-0.2, -0.8, -0.5], 'nape_r'],
     [[0.3, 0.2, -0.9], 'occ_l'],
     [[-0.3, -0.5, -0.8], 'neck_r'],
     [[0.45, 0.6, -0.1], 'par_l'],
@@ -59,5 +66,19 @@ describe('сторона боли', () => {
     expect(zonesShort([{ id: 'temple_l', level: 2 }, { id: 'temple_r', level: 1 }])).toBe('Виски');
     expect(zonesShort([{ id: 'temple_l', level: 2 }])).toBe('Левый висок');
     expect(zonesShort([{ id: 'fore_c', level: 1 }])).toBe('Лоб');
+  });
+});
+
+describe('toggleWhole: «Вся голова»', () => {
+  it('отмечает все зоны и сохраняет эпицентр', () => {
+    const z = toggleWhole([{ id: 'temple_l', level: 2 }]);
+    expect(z).toHaveLength(ZONE_IDS.length);
+    expect(isWhole(z)).toBe(true);
+    expect(z.filter((x) => x.level === 2)).toEqual([{ id: 'temple_l', level: 2 }]);
+    expect(zonesShort(z)).toBe('Вся голова');
+  });
+
+  it('второе нажатие снимает все отметки', () => {
+    expect(toggleWhole(toggleWhole([]))).toEqual([]);
   });
 });
