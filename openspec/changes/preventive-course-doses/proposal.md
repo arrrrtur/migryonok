@@ -33,7 +33,7 @@
 
 ## Impact
 
-- БД: миграция 00006 — `medications.course_started_on/course_ended_on`,
+- БД: миграция 20261203190300_preventive_course — `medications.course_started_on/course_ended_on`,
   `reminders.interval_days/last_dose_on/due_on`.
 - Backend: `internal/reminders` (`NextDoseFireAt`, `NextFor`), `internal/diary` (`CourseEffect`),
   `internal/httpapi` (аптечка, напоминание профилактики, `/stats`), `internal/bot` (напоминание

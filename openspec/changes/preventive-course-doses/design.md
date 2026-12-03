@@ -2,7 +2,7 @@
 
 ## Данные
 
-Миграция `00006_preventive_course.sql`, только добавления:
+Миграция `20261203190300_preventive_course.sql`, только добавления:
 
 - `medications.course_started_on date NULL`, `course_ended_on date NULL`,
   `CHECK (course_ended_on IS NULL OR course_started_on IS NOT NULL AND course_ended_on >= course_started_on)`.
