@@ -101,9 +101,6 @@ export function longDay(date: string): string {
 /** Понедельник недели, в которую попадает дата. */
 export const weekStart = (date: DateTime) => date.startOf('week');
 
-/** «15 декабря» */
-export const dayMonth = (dt: DateTime) => `${dt.day} ${t.monthsGen[dt.month - 1]}`;
-
 /** Момент UTC → значение поля datetime-local «на часах» в зоне tz. */
 export const toLocalInput = (iso: string, tz: string) => inTz(iso, tz).toFormat("yyyy-MM-dd'T'HH:mm");
 
@@ -111,4 +108,10 @@ export const toLocalInput = (iso: string, tz: string) => inTz(iso, tz).toFormat(
 export function fromLocalInput(value: string, tz: string): string | null {
   const dt = DateTime.fromISO(value, { zone: tz });
   return value && dt.isValid ? dt.toUTC().toISO({ suppressMilliseconds: true }) : null;
+}
+
+/** «10 декабря» */
+export function dayMonth(date: string): string {
+  const d = DateTime.fromISO(date);
+  return `${d.day} ${t.monthsGen[d.month - 1]}`;
 }

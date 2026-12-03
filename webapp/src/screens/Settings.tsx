@@ -1,8 +1,8 @@
 import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
-import { useMe } from '../api/hooks';
-import { Card, Label, Query } from '../components/ui';
+import { keys, useMe } from '../api/hooks';
+import { Card, Label, Query, Toggle } from '../components/ui';
 import { useToast } from '../components/useToast';
 import { t } from '../i18n/ru';
 import { tzOptions } from '../lib/time';
@@ -37,6 +37,18 @@ export function Settings() {
     }
   };
 
+  const toggleCycle = async (on: boolean) => {
+    try {
+      qc.setQueryData(keys.me, await api.patchMe({ track_cycle: on }));
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['calendar'] }),
+        qc.invalidateQueries({ queryKey: ['stats'] }),
+      ]);
+    } catch {
+      showToast(t.common.saveError);
+    }
+  };
+
   const deleteAll = async () => {
     if (!(await confirmDialog(t.settings.deleteConfirm, t.common.delete))) return;
     try {
@@ -58,6 +70,13 @@ export function Settings() {
             <Card>
               <Cell title={t.settings.kit} hint={t.settings.kitHint} to="/kit" />
               <Cell title={t.settings.notifications} hint={t.settings.notificationsHint} to="/notifications" />
+            </Card>
+
+            <Card>
+              <div className="row">
+                <div className="grow">{t.settings.cycle}<div className="hint">{t.settings.cycleHint}</div></div>
+                <Toggle on={m.track_cycle} label={t.settings.cycle} onChange={(on) => void toggleCycle(on)} />
+              </div>
             </Card>
 
             {m.tz_mismatch && m.device_tz && (

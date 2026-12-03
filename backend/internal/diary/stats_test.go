@@ -85,6 +85,18 @@ func TestComputeStats(t *testing.T) {
 		t.Fatalf("bars: %+v", s.Bars)
 	}
 
+	if s.Cycle != nil {
+		t.Fatalf("cycle must be nil while tracking is off: %+v", s.Cycle)
+	}
+
+	withCycle := in
+	withCycle.TrackCycle = true
+	withCycle.CycleStarts = []Date{date("2026-11-10")}
+
+	if c, _ := ComputeStats(withCycle, "1m"); c.Cycle == nil || *c.Cycle != (CycleShare{InWindow: 3, Attacks: 7, Starts: 1}) {
+		t.Fatalf("cycle: %+v", c.Cycle)
+	}
+
 	year, _ := ComputeStats(in, "1y")
 	if year.BarUnit != "month" || len(year.Bars) != 12 || year.Bars[11].Label != "нояб" {
 		t.Fatalf("year bars: %d %+v", len(year.Bars), year.Bars)

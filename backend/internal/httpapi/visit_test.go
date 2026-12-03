@@ -76,7 +76,8 @@ func TestMidasAPI(t *testing.T) {
 		} `json:"results"`
 		Due  bool `json:"due"`
 		Hint struct {
-			PainDays int `json:"pain_days"`
+			PainDays   int `json:"pain_days"`
+			ImpactDays int `json:"impact_days"`
 		} `json:"hint"`
 	}
 
@@ -86,7 +87,8 @@ func TestMidasAPI(t *testing.T) {
 		t.Fatalf("пустая история: %+v", st)
 	}
 
-	c.do(http.MethodPost, "/attacks", map[string]any{"intensity": 5, "started_at": "2026-11-20T10:00:00Z"}, http.StatusCreated, nil)
+	c.do(http.MethodPost, "/attacks", map[string]any{"intensity": 5, "started_at": "2026-11-20T10:00:00Z", "impact": "reduced"}, http.StatusCreated, nil)
+	c.do(http.MethodPost, "/attacks", map[string]any{"intensity": 3, "started_at": "2026-11-22T10:00:00Z", "impact": "normal"}, http.StatusCreated, nil)
 
 	c.do(http.MethodPost, "/midas", map[string]any{"answers": []int{2, 3, 1, 4, 0}}, http.StatusCreated, nil)
 	c.do(http.MethodPost, "/midas", map[string]any{"answers": []int{2, 3, 1, 4}}, http.StatusUnprocessableEntity, nil)
@@ -98,8 +100,8 @@ func TestMidasAPI(t *testing.T) {
 		t.Fatalf("после прохождения: %+v", st)
 	}
 
-	if st.Hint.PainDays != 1 {
-		t.Errorf("подсказка: %d дней с болью, want 1", st.Hint.PainDays)
+	if st.Hint.PainDays != 2 || st.Hint.ImpactDays != 1 {
+		t.Errorf("подсказка: %d дней с болью, %d мешала, want 2 и 1", st.Hint.PainDays, st.Hint.ImpactDays)
 	}
 }
 

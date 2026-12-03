@@ -14,8 +14,6 @@ import { confirmDialog, copyText, haptic, shareLink } from '../telegram/init';
 
 type Toast = (msg: string) => void;
 
-/** Локальная дата YYYY-MM-DD как DateTime (для подписи «28 августа»). */
-const dateOf = (localDate: string) => inTz(`${localDate}T12:00:00Z`, 'utc');
 
 /** Дата приёма и подпись о напоминании за 3 дня. */
 function VisitDate({ v, tz, toast }: { v: VisitState; tz: string; toast: Toast }) {
@@ -44,7 +42,7 @@ function VisitDate({ v, tz, toast }: { v: VisitState; tz: string; toast: Toast }
   const hint = !v.visit
     ? t.visit.reminderNone
     : reminder
-      ? t.visit.reminder(`${dayMonth(reminder)} в ${hhmm(reminder)}`)
+      ? t.visit.reminder(`${dayMonth(reminder.toISODate()!)} в ${hhmm(reminder)}`)
       : t.visit.reminderTooSoon;
 
   return (
@@ -130,7 +128,7 @@ function MidasCard({ m }: { m: MidasState }) {
       <Card>
         <p className="muted-p" style={{ marginTop: 0 }}>
           {last
-            ? t.visit.midasLast(dayMonth(dateOf(last.local_date)), t.midas.points(last.score))
+            ? t.visit.midasLast(dayMonth(last.local_date), t.midas.points(last.score))
             : t.visit.midasNever}
         </p>
         {last && m.due && <p className="hint muted-p">{t.visit.midasDue}</p>}
@@ -212,7 +210,7 @@ function Send({ l, tz, toast, sendPdf, sending }: {
             <div className="row">
               <span className="vi" aria-hidden="true">🔗</span>
               <div className="grow">
-                {t.visit.linkActive(`${dayMonth(inTz(link.expires_at, tz))}, ${hhmm(inTz(link.expires_at, tz))}`)}
+                {t.visit.linkActive(`${dayMonth(inTz(link.expires_at, tz).toISODate()!)}, ${hhmm(inTz(link.expires_at, tz))}`)}
                 <div className="hint url">{url}</div>
               </div>
             </div>

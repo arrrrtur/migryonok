@@ -27,9 +27,11 @@ type midasStateJSON struct {
 	Due bool `json:"due"`
 	// Hint — подсказка из дневника за последние 3 месяца.
 	Hint struct {
-		PainDays int    `json:"pain_days"`
-		From     string `json:"from"`
-		To       string `json:"to"`
+		PainDays int `json:"pain_days"`
+		// ImpactDays — из них дней, когда боль мешала делам (отмечено в записи приступа).
+		ImpactDays int    `json:"impact_days"`
+		From       string `json:"from"`
+		To         string `json:"to"`
 	} `json:"hint"`
 }
 
@@ -94,7 +96,14 @@ func (s *Server) getMidas(w http.ResponseWriter, r *http.Request) {
 		d.Logs = append(d.Logs, diary.DayLog{Date: l.LocalDate, HadHeadache: l.HadHeadache})
 	}
 
+	impact, err := q.CountImpactDays(ctx, db.CountImpactDaysParams{UserID: u.ID, FromDate: cur[0], ToDate: cur[1]})
+	if err != nil {
+		s.fail(w, r, "midas impact days", err)
+		return
+	}
+
 	out.Hint.PainDays = len(d.PainByDay())
+	out.Hint.ImpactDays = int(impact)
 	out.Hint.From, out.Hint.To = cur[0].Format(time.DateOnly), cur[1].Format(time.DateOnly)
 
 	writeJSON(w, http.StatusOK, out)

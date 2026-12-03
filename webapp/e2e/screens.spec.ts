@@ -11,8 +11,11 @@ const screens: { name: string; path: string; query?: string }[] = [
   { name: 'quiet', path: '/quiet', query: 'active=1' },
   { name: 'calendar', path: '/calendar' },
   { name: 'dynamics', path: '/dynamics' },
+  { name: 'calendar-cycle', path: '/calendar', query: 'cycle=1' },
+  { name: 'dynamics-cycle', path: '/dynamics', query: 'cycle=1' },
   { name: 'settings', path: '/settings' },
   { name: 'kit', path: '/kit' },
+  { name: 'kit-preventive', path: '/kit/5' },
   { name: 'notifications', path: '/notifications' },
   { name: 'visit', path: '/visit' },
   { name: 'midas', path: '/midas' },
@@ -44,6 +47,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.goto(`/?mock=1&theme=${theme}#/record`);
     const head = page.locator('.h3c');
     await head.waitFor();
+    await head.scrollIntoViewIfNeeded();
     await page.waitForTimeout(600);
     const box = (await head.boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.3);
@@ -61,6 +65,32 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Принял таблетку' }).click();
     await expect(page.getByRole('dialog', { name: 'Какую таблетку приняли?' })).toBeVisible();
     await page.screenshot({ path: `e2e/__screenshots__/today-pill-sheet-${theme}.png`, animations: 'disabled' });
+  });
+}
+
+// Подробности ауры раскрываются по чипу «Аура»; затяжная аура показывает предупреждение.
+for (const theme of ['light', 'dark'] as const) {
+  test(`record-aura ${theme}`, async ({ page }) => {
+    await page.goto(`/?mock=1&theme=${theme}#/record`);
+    await page.getByRole('radio', { name: 'С трудом' }).click();
+    const symptoms = page.getByRole('group', { name: 'Сопутствующее' });
+    await symptoms.getByRole('button', { name: 'Рвота' }).click();
+    await expect(page.getByRole('radiogroup', { name: 'Сколько длилась' })).toHaveCount(0);
+    await symptoms.getByRole('button', { name: 'Аура' }).click();
+    await page.getByRole('group', { name: 'Какая была аура' }).getByRole('button', { name: /Зрение/ }).click();
+    await page.getByRole('radio', { name: 'До боли' }).click();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await page.getByRole('radio', { name: 'Больше часа' }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    // Кадр от «Как боль мешала делам» до предупреждения, в координатах страницы.
+    const top = (el: Element) => el.getBoundingClientRect().top + window.scrollY;
+    const y0 = await page.getByText('Как боль мешала делам').evaluate(top);
+    const alert = page.getByRole('alert');
+    const y1 = (await alert.evaluate(top)) + (await alert.evaluate((el) => el.getBoundingClientRect().height));
+    await page.screenshot({
+      path: `e2e/__screenshots__/record-aura-${theme}.png`, fullPage: true, animations: 'disabled',
+      clip: { x: 0, y: y0 - 8, width: 390, height: y1 - y0 + 16 },
+    });
   });
 }
 
@@ -119,4 +149,14 @@ test('экран «К врачу»: вопрос, ссылка и MIDAS', async 
   await page.getByRole('button', { name: 'Сохранить' }).click();
   await expect(page.locator('.midas-done .display')).toHaveText('4 балла');
   await expect(page.locator('.midas-prev')).toContainText('21 балл');
+});
+
+test('отметка начала месячных ставится и снимается на выбранный день', async ({ page }) => {
+  await page.goto('/?mock=1&cycle=1#/calendar');
+  await page.getByRole('button', { name: /^8 ноября/ }).click();
+  const mark = page.getByRole('button', { name: 'Отметить' });
+  await mark.click();
+  await expect(page.getByRole('button', { name: '8 ноября, начало месячных' })).toBeVisible();
+  await page.getByRole('button', { name: 'Отмечено' }).click();
+  await expect(page.getByRole('button', { name: 'Отметить' })).toBeVisible();
 });

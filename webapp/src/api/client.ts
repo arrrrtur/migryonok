@@ -1,8 +1,8 @@
 import { deviceTimezone, isMock, rawInitData } from '../telegram/init';
 import type {
   Attack, AttackInput, AttackPatch, CalendarMonth, DoctorLinkState, Intake, IntakeInput, Me,
-  Medication, MedicationInput, MidasResult, MidasState, OnboardingInput, Period, Relief,
-  ReminderPatch, ReminderSettings, Stats, Today, Trigger, VisitQuestion, VisitState,
+  Medication, MedicationInput, MedReminderInput, MidasResult, MidasState, OnboardingInput, Period,
+  Relief, ReminderPatch, ReminderSettings, Stats, Today, Trigger, VisitQuestion, VisitState,
 } from './types';
 
 const BASE = (import.meta.env.VITE_API_URL ?? '') + '/api/v1';
@@ -58,7 +58,7 @@ const q = (params: Record<string, string>) => '?' + new URLSearchParams(params).
 export const api = {
   me: () => request<Me>('GET', '/me'),
   setTimezone: (tz: string) => request<void>('PUT', '/me/timezone', { tz }),
-  patchMe: (p: { write_access?: boolean }) => request<Me>('PATCH', '/me', p),
+  patchMe: (p: { write_access?: boolean; track_cycle?: boolean }) => request<Me>('PATCH', '/me', p),
   deleteMe: () => request<void>('DELETE', '/me'),
   onboarding: (p: OnboardingInput) => request<Me>('POST', '/onboarding', p),
 
@@ -66,7 +66,7 @@ export const api = {
   createMedication: (p: MedicationInput) => request<Medication>('POST', '/medications', p),
   updateMedication: (id: number, p: Partial<MedicationInput>) =>
     request<Medication>('PATCH', `/medications/${id}`, p),
-  setMedicationReminder: (id: number, p: { enabled: boolean; local_time: string }) =>
+  setMedicationReminder: (id: number, p: MedReminderInput) =>
     request<Medication>('PUT', `/medications/${id}/reminder`, p),
 
   triggers: () => request<Trigger[]>('GET', '/triggers'),
@@ -89,6 +89,8 @@ export const api = {
   calendar: (month: string) => request<CalendarMonth>('GET', '/calendar' + q({ month })),
   stats: (period: Period) => request<Stats>('GET', '/stats' + q({ period })),
   reportPdf: (period: Period) => request<void>('POST', '/reports/pdf', { period }),
+  /** Ставит или снимает отметку «месячные начались» на локальную дату. */
+  setCycleStart: (date: string, on: boolean) => request<void>(on ? 'PUT' : 'DELETE', `/cycle/starts/${date}`),
 
   midas: () => request<MidasState>('GET', '/midas'),
   saveMidas: (answers: number[]) => request<MidasResult>('POST', '/midas', { answers }),

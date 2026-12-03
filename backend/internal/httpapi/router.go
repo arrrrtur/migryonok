@@ -84,6 +84,8 @@ func (s *Server) Router() http.Handler {
 		r.Get("/doctor-link", s.getDoctorLink)
 		r.Post("/doctor-link", s.postDoctorLink)
 		r.Delete("/doctor-link", s.deleteDoctorLink)
+		r.Put("/cycle/starts/{date}", s.putCycleStart)
+		r.Delete("/cycle/starts/{date}", s.deleteCycleStart)
 
 		r.Get("/reminders", s.getReminders)
 		r.Patch("/reminders", s.patchReminders)

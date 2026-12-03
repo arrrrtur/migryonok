@@ -55,7 +55,11 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		return fmt.Errorf("migrate lock: %w", err)
 	}
 
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, fsys, goose.WithSessionLocker(locker))
+	// Новые миграции именуются временной меткой (goose create), параллельные ветки не спорят за
+	// номер. Ветку могут смёржить позже ветки с более поздней меткой, поэтому разрешаем накатывать
+	// пропущенные миграции не по порядку: миграции только добавляют независимые поля и таблицы.
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, fsys,
+		goose.WithSessionLocker(locker), goose.WithAllowOutofOrder(true))
 	if err != nil {
 		return fmt.Errorf("migrate: %w", err)
 	}

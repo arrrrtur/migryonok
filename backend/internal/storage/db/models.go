@@ -29,11 +29,21 @@ type Attack struct {
 	Character      []string   `json:"character"`
 	IntensityLog   []byte     `json:"intensity_log"`
 	QuietModeUsed  bool       `json:"quiet_mode_used"`
+	Impact         *string    `json:"impact"`
+	AuraTypes      []string   `json:"aura_types"`
+	AuraDuration   *string    `json:"aura_duration"`
+	AuraTiming     *string    `json:"aura_timing"`
 }
 
 type AttackTrigger struct {
 	AttackID  int64 `json:"attack_id"`
 	TriggerID int64 `json:"trigger_id"`
+}
+
+type CycleStart struct {
+	UserID    int64     `json:"user_id"`
+	LocalDate time.Time `json:"local_date"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type DayLog struct {
@@ -81,14 +91,16 @@ type MedIntake struct {
 }
 
 type Medication struct {
-	ID               int64     `json:"id"`
-	UserID           int64     `json:"user_id"`
-	Name             string    `json:"name"`
-	Class            string    `json:"class"`
-	DefaultDose      string    `json:"default_dose"`
-	Archived         bool      `json:"archived"`
-	CreatedAt        time.Time `json:"created_at"`
-	MonthlyLimitDays *int16    `json:"monthly_limit_days"`
+	ID               int64      `json:"id"`
+	UserID           int64      `json:"user_id"`
+	Name             string     `json:"name"`
+	Class            string     `json:"class"`
+	DefaultDose      string     `json:"default_dose"`
+	Archived         bool       `json:"archived"`
+	CreatedAt        time.Time  `json:"created_at"`
+	MonthlyLimitDays *int16     `json:"monthly_limit_days"`
+	CourseStartedOn  *time.Time `json:"course_started_on"`
+	CourseEndedOn    *time.Time `json:"course_ended_on"`
 }
 
 type MidasResult struct {
@@ -117,6 +129,9 @@ type Reminder struct {
 	CreatedAt    time.Time   `json:"created_at"`
 	UpdatedAt    time.Time   `json:"updated_at"`
 	AttackID     *int64      `json:"attack_id"`
+	IntervalDays *int16      `json:"interval_days"`
+	LastDoseOn   *time.Time  `json:"last_dose_on"`
+	DueOn        *time.Time  `json:"due_on"`
 }
 
 type Trigger struct {
@@ -131,17 +146,20 @@ type Trigger struct {
 }
 
 type User struct {
-	ID                int64     `json:"id"`
-	FirstName         string    `json:"first_name"`
-	Username          *string   `json:"username"`
-	Locale            string    `json:"locale"`
-	Tz                string    `json:"tz"`
-	Onboarded         bool      `json:"onboarded"`
-	WriteAccess       bool      `json:"write_access"`
-	CreatedAt         time.Time `json:"created_at"`
-	UpdatedAt         time.Time `json:"updated_at"`
-	NotifyMedFollowup bool      `json:"notify_med_followup"`
-	NotifyPressure    bool      `json:"notify_pressure"`
+	ID                   int64      `json:"id"`
+	FirstName            string     `json:"first_name"`
+	Username             *string    `json:"username"`
+	Locale               string     `json:"locale"`
+	Tz                   string     `json:"tz"`
+	Onboarded            bool       `json:"onboarded"`
+	WriteAccess          bool       `json:"write_access"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+	NotifyMedFollowup    bool       `json:"notify_med_followup"`
+	NotifyPressure       bool       `json:"notify_pressure"`
+	TrackCycle           bool       `json:"track_cycle"`
+	NotifyCheckinFactors bool       `json:"notify_checkin_factors"`
+	MissedAskedThrough   *time.Time `json:"missed_asked_through"`
 }
 
 type VisitQuestion struct {

@@ -54,11 +54,14 @@ func keyboard(rows ...[]models.InlineKeyboardButton) models.ReplyMarkup {
 func (b *Bot) SendReminder(ctx context.Context, r db.Reminder) error {
 	p := &tgbot.SendMessageParams{ChatID: r.UserID}
 
-	var err error
+	var (
+		err       error
+		afterSend func(context.Context) // что сделать после успешной отправки
+	)
 
 	switch r.Kind {
 	case "daily_checkin":
-		b.checkin(r, p)
+		afterSend = b.checkin(ctx, r, p)
 	case "med_followup":
 		err = b.followup(ctx, r, p)
 	case "rest_check":
@@ -86,21 +89,39 @@ func (b *Bot) SendReminder(ctx context.Context, r db.Reminder) error {
 		return reminders.ErrRecipientBlocked
 	}
 
+	if err == nil && afterSend != nil {
+		afterSend(ctx)
+	}
+
 	return err
 }
 
-// checkin — «Как голова сегодня?» за дату срабатывания в зоне напоминания.
-func (b *Bot) checkin(r db.Reminder, p *tgbot.SendMessageParams) {
-	day := diary.LocalDate(r.NextFireAt, loadLocation(r.Tz))
+// checkin — «Как голова сегодня?» за дату срабатывания в зоне напоминания. Если перед ней
+// 2+ пустых дня, вместо него — вопрос о пропущенных днях (то же одно сообщение в день).
+func (b *Bot) checkin(ctx context.Context, r db.Reminder, p *tgbot.SendMessageParams) func(context.Context) {
+	loc := loadLocation(r.Tz)
+	day := diary.LocalDate(r.NextFireAt, loc)
+
+	if from, to, ok := b.missedRange(ctx, r.UserID, day, loc); ok {
+		return b.missedQuestion(r.UserID, from, to, p)
+	}
+
 	p.Text = "Как голова сегодня?"
-	p.ReplyMarkup = keyboard(
-		[]models.InlineKeyboardButton{
+	p.ReplyMarkup = keyboard(b.todayRows(day)...)
+
+	return nil
+}
+
+// todayRows — кнопки ответа «Не болит / Немного / Сильно» за day и «Записать подробно».
+func (b *Bot) todayRows(day time.Time) [][]models.InlineKeyboardButton {
+	return [][]models.InlineKeyboardButton{
+		{
 			{Text: "Не болит", CallbackData: checkinData(answerNone, day)},
 			{Text: "Немного", CallbackData: checkinData(answerMild, day)},
 			{Text: "Сильно", CallbackData: checkinData(answerStrong, day)},
 		},
 		b.webAppButton("Записать подробно", "record"),
-	)
+	}
 }
 
 func (b *Bot) onCheckin(ctx context.Context, api *tgbot.Bot, u *models.Update) {
@@ -122,41 +143,47 @@ func (b *Bot) onCheckin(ctx context.Context, api *tgbot.Bot, u *models.Update) {
 		return
 	}
 
-	streak := 0
 	if answer == answerNone {
-		streak = b.streak(ctx, q, cq.From.ID)
+		b.onCheckinNone(ctx, cq, q, day)
+		return
 	}
 
-	var markup models.ReplyMarkup
-
-	if answer != answerNone {
-		quiet := []models.InlineKeyboardButton(nil)
-		if answer == answerStrong {
-			quiet = b.webAppButton("Тихий режим", "quiet")
-		}
-
-		markup = keyboard(b.webAppButton("Записать подробно", "record"), quiet)
+	var quiet []models.InlineKeyboardButton
+	if answer == answerStrong {
+		quiet = b.webAppButton("Тихий режим", "quiet")
 	}
 
-	b.editOrSend(ctx, cq, checkinReply(answer, streak), markup)
+	b.editOrSend(ctx, cq, checkinReply(answer, 0), keyboard(b.webAppButton("Записать подробно", "record"), quiet))
+}
+
+// onCheckinNone — «Не болит»: серия без боли и, если не выключено, вопрос о сне.
+func (b *Bot) onCheckinNone(ctx context.Context, cq *models.CallbackQuery, q *db.Queries, day time.Time) {
+	u, err := q.GetUser(ctx, cq.From.ID)
+	if err != nil {
+		b.editOrSend(ctx, cq, checkinReply(answerNone, 0), nil)
+		return
+	}
+
+	text := checkinReply(answerNone, b.streak(ctx, q, u))
+	if !u.NotifyCheckinFactors {
+		b.editOrSend(ctx, cq, text, nil)
+		return
+	}
+
+	b.editOrSend(ctx, cq, text+"\n\n"+sleepQuestion, sleepKeyboard(day))
 }
 
 // streak — дней без боли подряд на сегодня (как на главной Mini App).
-func (b *Bot) streak(ctx context.Context, q *db.Queries, userID int64) int {
-	u, err := q.GetUser(ctx, userID)
-	if err != nil {
-		return 0
-	}
-
+func (b *Bot) streak(ctx context.Context, q *db.Queries, u db.User) int {
 	loc := loadLocation(u.Tz)
 	today := diary.LocalDate(time.Now(), loc)
 
-	pains, err := q.PainDays(ctx, db.PainDaysParams{UserID: userID, FromDate: today.AddDate(0, 0, -historyDays), ToDate: today})
+	pains, err := q.PainDays(ctx, db.PainDaysParams{UserID: u.ID, FromDate: today.AddDate(0, 0, -historyDays), ToDate: today})
 	if err != nil {
 		return 0
 	}
 
-	logs, _ := q.DayLogs(ctx, db.DayLogsParams{UserID: userID, FromDate: today.AddDate(0, 0, -historyDays), ToDate: today})
+	logs, _ := q.DayLogs(ctx, db.DayLogsParams{UserID: u.ID, FromDate: today.AddDate(0, 0, -historyDays), ToDate: today})
 
 	var d diary.Days
 	for _, p := range pains {
@@ -281,6 +308,11 @@ func (b *Bot) preventive(ctx context.Context, r db.Reminder, p *tgbot.SendMessag
 
 	if err != nil {
 		return err
+	}
+
+	if r.IntervalDays != nil && r.DueOn != nil {
+		b.dose(r, m, p)
+		return nil
 	}
 
 	p.Text = "Время принять " + m.Name + " 💊"

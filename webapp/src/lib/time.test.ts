@@ -51,6 +51,6 @@ describe('поле даты приёма', () => {
   });
 
   it('«15 декабря»', () => {
-    expect(dayMonth(inTz('2026-12-15T08:00:00Z', 'Europe/Moscow'))).toBe('15 декабря');
+    expect(dayMonth(inTz('2026-12-15T08:00:00Z', 'Europe/Moscow').toISODate()!)).toBe('15 декабря');
   });
 });

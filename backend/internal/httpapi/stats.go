@@ -14,9 +14,16 @@ import (
 func (s *Server) statsInput(ctx context.Context, q *db.Queries, u db.User, period string) (diary.StatsInput, error) {
 	in := diary.StatsInput{Today: diary.LocalDate(s.Now(), loadLocation(u.Tz))}
 
-	_, prev, err := diary.PeriodWindow(in.Today, period)
+	cur, prev, err := diary.PeriodWindow(in.Today, period)
 	if err != nil {
 		return in, err
+	}
+
+	if u.TrackCycle {
+		in.TrackCycle = true
+		if in.CycleStarts, err = cycleStarts(ctx, q, u.ID, cur[0], cur[1]); err != nil {
+			return in, err
+		}
 	}
 
 	from := prev[0]
@@ -108,7 +115,13 @@ func (s *Server) getStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, st)
+	cs, err := courses(ctx, db.New(s.Pool), u.ID, in.Today, in.First)
+	if err != nil {
+		s.fail(w, r, "courses", err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, statsJSON{Stats: st, Courses: cs})
 }
 
 // dateOnly — дата без времени из строки YYYY-MM-DD.

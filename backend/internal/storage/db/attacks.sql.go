@@ -11,7 +11,7 @@ import (
 )
 
 const activeAttack = `-- name: ActiveAttack :one
-SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used FROM attacks
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing FROM attacks
 WHERE user_id = $1 AND ended_at IS NULL AND started_at >= $2
 ORDER BY started_at DESC LIMIT 1
 `
@@ -44,6 +44,10 @@ func (q *Queries) ActiveAttack(ctx context.Context, arg ActiveAttackParams) (Att
 		&i.Character,
 		&i.IntensityLog,
 		&i.QuietModeUsed,
+		&i.Impact,
+		&i.AuraTypes,
+		&i.AuraDuration,
+		&i.AuraTiming,
 	)
 	return i, err
 }
@@ -76,15 +80,37 @@ func (q *Queries) ClearAttackTriggers(ctx context.Context, attackID int64) error
 	return err
 }
 
+const countImpactDays = `-- name: CountImpactDays :one
+SELECT count(DISTINCT local_date)::bigint FROM attacks
+WHERE user_id = $1 AND local_date BETWEEN $2 AND $3
+  AND impact IN ('reduced', 'bedridden')
+`
+
+type CountImpactDaysParams struct {
+	UserID   int64     `json:"user_id"`
+	FromDate time.Time `json:"from_date"`
+	ToDate   time.Time `json:"to_date"`
+}
+
+// Дни, когда боль мешала делам («с трудом» или «не мог(ла)»): подсказка в опроснике MIDAS.
+func (q *Queries) CountImpactDays(ctx context.Context, arg CountImpactDaysParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countImpactDays, arg.UserID, arg.FromDate, arg.ToDate)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createAttack = `-- name: CreateAttack :one
 INSERT INTO attacks (
     user_id, started_at, ended_at, tz, local_date, intensity, duration_bucket, zones, side_pattern,
-    radiates, character, symptoms, note, intensity_log, quiet_mode_used
+    radiates, character, symptoms, note, intensity_log, quiet_mode_used, impact, aura_types, aura_duration,
+    aura_timing
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7,
-    $8, $9, $10, $11, $12, $13, $14, $15
+    $8, $9, $10, $11, $12, $13, $14, $15,
+    $16, $17, $18, $19
 )
-RETURNING id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used
+RETURNING id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing
 `
 
 type CreateAttackParams struct {
@@ -103,6 +129,10 @@ type CreateAttackParams struct {
 	Note           string     `json:"note"`
 	IntensityLog   []byte     `json:"intensity_log"`
 	QuietModeUsed  bool       `json:"quiet_mode_used"`
+	Impact         *string    `json:"impact"`
+	AuraTypes      []string   `json:"aura_types"`
+	AuraDuration   *string    `json:"aura_duration"`
+	AuraTiming     *string    `json:"aura_timing"`
 }
 
 func (q *Queries) CreateAttack(ctx context.Context, arg CreateAttackParams) (Attack, error) {
@@ -122,6 +152,10 @@ func (q *Queries) CreateAttack(ctx context.Context, arg CreateAttackParams) (Att
 		arg.Note,
 		arg.IntensityLog,
 		arg.QuietModeUsed,
+		arg.Impact,
+		arg.AuraTypes,
+		arg.AuraDuration,
+		arg.AuraTiming,
 	)
 	var i Attack
 	err := row.Scan(
@@ -143,6 +177,10 @@ func (q *Queries) CreateAttack(ctx context.Context, arg CreateAttackParams) (Att
 		&i.Character,
 		&i.IntensityLog,
 		&i.QuietModeUsed,
+		&i.Impact,
+		&i.AuraTypes,
+		&i.AuraDuration,
+		&i.AuraTiming,
 	)
 	return i, err
 }
@@ -197,7 +235,7 @@ func (q *Queries) FirstAttackDate(ctx context.Context, userID int64) (time.Time,
 }
 
 const getAttack = `-- name: GetAttack :one
-SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used FROM attacks WHERE id = $1 AND user_id = $2
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing FROM attacks WHERE id = $1 AND user_id = $2
 `
 
 type GetAttackParams struct {
@@ -227,12 +265,16 @@ func (q *Queries) GetAttack(ctx context.Context, arg GetAttackParams) (Attack, e
 		&i.Character,
 		&i.IntensityLog,
 		&i.QuietModeUsed,
+		&i.Impact,
+		&i.AuraTypes,
+		&i.AuraDuration,
+		&i.AuraTiming,
 	)
 	return i, err
 }
 
 const lastAttack = `-- name: LastAttack :one
-SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used FROM attacks WHERE user_id = $1 ORDER BY started_at DESC LIMIT 1
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing FROM attacks WHERE user_id = $1 ORDER BY started_at DESC LIMIT 1
 `
 
 func (q *Queries) LastAttack(ctx context.Context, userID int64) (Attack, error) {
@@ -257,6 +299,10 @@ func (q *Queries) LastAttack(ctx context.Context, userID int64) (Attack, error) 
 		&i.Character,
 		&i.IntensityLog,
 		&i.QuietModeUsed,
+		&i.Impact,
+		&i.AuraTypes,
+		&i.AuraDuration,
+		&i.AuraTiming,
 	)
 	return i, err
 }
@@ -286,7 +332,7 @@ func (q *Queries) ListAttackTriggers(ctx context.Context, attackIds []int64) ([]
 }
 
 const listAttacksByDates = `-- name: ListAttacksByDates :many
-SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used FROM attacks
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing FROM attacks
 WHERE user_id = $1 AND local_date BETWEEN $2 AND $3
 ORDER BY started_at
 `
@@ -325,6 +371,10 @@ func (q *Queries) ListAttacksByDates(ctx context.Context, arg ListAttacksByDates
 			&i.Character,
 			&i.IntensityLog,
 			&i.QuietModeUsed,
+			&i.Impact,
+			&i.AuraTypes,
+			&i.AuraDuration,
+			&i.AuraTiming,
 		); err != nil {
 			return nil, err
 		}
@@ -429,9 +479,10 @@ SET started_at = $1, ended_at = $2, local_date = $3,
     intensity = $4, duration_bucket = $5, zones = $6,
     side_pattern = $7, radiates = $8, character = $9,
     symptoms = $10, note = $11, intensity_log = $12,
-    quiet_mode_used = $13, updated_at = now()
-WHERE id = $14 AND user_id = $15
-RETURNING id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used
+    quiet_mode_used = $13, impact = $14, aura_types = $15,
+    aura_duration = $16, aura_timing = $17, updated_at = now()
+WHERE id = $18 AND user_id = $19
+RETURNING id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing
 `
 
 type UpdateAttackParams struct {
@@ -448,6 +499,10 @@ type UpdateAttackParams struct {
 	Note           string     `json:"note"`
 	IntensityLog   []byte     `json:"intensity_log"`
 	QuietModeUsed  bool       `json:"quiet_mode_used"`
+	Impact         *string    `json:"impact"`
+	AuraTypes      []string   `json:"aura_types"`
+	AuraDuration   *string    `json:"aura_duration"`
+	AuraTiming     *string    `json:"aura_timing"`
 	ID             int64      `json:"id"`
 	UserID         int64      `json:"user_id"`
 }
@@ -468,6 +523,10 @@ func (q *Queries) UpdateAttack(ctx context.Context, arg UpdateAttackParams) (Att
 		arg.Note,
 		arg.IntensityLog,
 		arg.QuietModeUsed,
+		arg.Impact,
+		arg.AuraTypes,
+		arg.AuraDuration,
+		arg.AuraTiming,
 		arg.ID,
 		arg.UserID,
 	)
@@ -491,6 +550,10 @@ func (q *Queries) UpdateAttack(ctx context.Context, arg UpdateAttackParams) (Att
 		&i.Character,
 		&i.IntensityLog,
 		&i.QuietModeUsed,
+		&i.Impact,
+		&i.AuraTypes,
+		&i.AuraDuration,
+		&i.AuraTiming,
 	)
 	return i, err
 }

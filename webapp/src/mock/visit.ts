@@ -52,10 +52,14 @@ function midasState(ctx: Ctx): MidasState {
   const today = now().setZone(ctx.tz());
   const from = today.minus({ months: 3 }).plus({ days: 1 }).toISODate()!;
   const to = today.toISODate()!;
-  const days = new Set(ctx.attacks().filter((a) => a.local_date >= from && a.local_date <= to).map((a) => a.local_date));
+  const inWindow = ctx.attacks().filter((a) => a.local_date >= from && a.local_date <= to);
+  const days = new Set(inWindow.map((a) => a.local_date));
+  const impact = new Set(
+    inWindow.filter((a) => a.impact === 'reduced' || a.impact === 'bedridden').map((a) => a.local_date),
+  );
   const last = state.midas[0];
   const due = !last || today.diff(DateTime.fromISO(last.local_date, { zone: ctx.tz() }), 'days').days >= 90;
-  return { results: state.midas, due, hint: { pain_days: days.size, from, to } };
+  return { results: state.midas, due, hint: { pain_days: days.size, impact_days: impact.size, from, to } };
 }
 
 export function visitRoutes(ctx: Ctx): [string, RegExp, MockHandler][] {

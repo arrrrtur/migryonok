@@ -58,6 +58,61 @@ func TestTexts(t *testing.T) {
 	}
 }
 
+func TestDoseTexts(t *testing.T) {
+	d := func(s string) time.Time {
+		v, _ := time.Parse(time.DateOnly, s)
+		return v
+	}
+	last := d("2026-12-01")
+
+	tests := []struct{ got, want string }{
+		{doseEveText("эренумаб 140 мг", &last, d("2026-12-28")), "Завтра укол: эренумаб 140 мг. Прошло 27 дней с прошлого, 1 декабря."},
+		{doseEveText("эренумаб 140 мг", &last, d("2026-12-02")), "Завтра укол: эренумаб 140 мг. Прошёл 1 день с прошлого, 1 декабря."},
+		{doseEveText("эренумаб 140 мг", &last, d("2026-12-23")), "Завтра укол: эренумаб 140 мг. Прошло 22 дня с прошлого, 1 декабря."},
+		{doseEveText("ботокс", nil, d("2026-12-28")), "Завтра укол: ботокс."},
+		{doseDayText("эренумаб 140 мг"), "Сегодня день укола: эренумаб 140 мг."},
+		{doseTakenReply(d("2026-12-29"), d("2026-12-29"), d("2027-01-26")), "Записал. Следующий укол — 26 января."},
+		{doseTakenReply(d("2026-12-27"), d("2026-12-29"), d("2027-01-24")), "Записал укол 27 декабря. Следующий — 24 января."},
+		{medTitle("Эренумаб", "140 мг"), "эренумаб 140 мг"},
+	}
+	for _, tt := range tests {
+		if tt.got != tt.want {
+			t.Errorf("got %q, want %q", tt.got, tt.want)
+		}
+	}
+}
+
+func TestDoseDay(t *testing.T) {
+	today, _ := time.Parse(time.DateOnly, "2026-12-29")
+
+	tests := []struct {
+		action  string
+		day     string
+		taken   bool
+		wantErr bool
+	}{
+		{"done", "2026-12-29", true, false},
+		{"tomorrow", "2026-12-29", false, false},
+		{"on:2026-12-27", "2026-12-27", true, false},
+		{"on:2026-11-28", "2026-11-28", true, false},
+		{"on:2026-11-27", "", false, true}, // старше 31 дня
+		{"on:2026-12-30", "", false, true}, // в будущем
+		{"on:вчера", "", false, true},
+		{"later", "", false, true},
+	}
+	for _, tt := range tests {
+		day, taken, err := doseDay(tt.action, today)
+		if (err != nil) != tt.wantErr {
+			t.Errorf("%s: err = %v", tt.action, err)
+			continue
+		}
+
+		if !tt.wantErr && (day.Format(time.DateOnly) != tt.day || taken != tt.taken) {
+			t.Errorf("%s: got %s %v, want %s %v", tt.action, day.Format(time.DateOnly), taken, tt.day, tt.taken)
+		}
+	}
+}
+
 func TestVisitPrepText(t *testing.T) {
 	loc, _ := time.LoadLocation("Europe/Moscow")
 	got := visitPrepText(time.Date(2026, 12, 15, 11, 0, 0, 0, loc))

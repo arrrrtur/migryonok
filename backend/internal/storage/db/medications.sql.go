@@ -11,17 +11,20 @@ import (
 )
 
 const createMedication = `-- name: CreateMedication :one
-INSERT INTO medications (user_id, name, class, default_dose, monthly_limit_days)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, user_id, name, class, default_dose, archived, created_at, monthly_limit_days
+INSERT INTO medications (user_id, name, class, default_dose, monthly_limit_days, course_started_on, course_ended_on)
+VALUES ($1, $2, $3, $4, $5,
+        $6, $7)
+RETURNING id, user_id, name, class, default_dose, archived, created_at, monthly_limit_days, course_started_on, course_ended_on
 `
 
 type CreateMedicationParams struct {
-	UserID           int64  `json:"user_id"`
-	Name             string `json:"name"`
-	Class            string `json:"class"`
-	DefaultDose      string `json:"default_dose"`
-	MonthlyLimitDays *int16 `json:"monthly_limit_days"`
+	UserID           int64      `json:"user_id"`
+	Name             string     `json:"name"`
+	Class            string     `json:"class"`
+	DefaultDose      string     `json:"default_dose"`
+	MonthlyLimitDays *int16     `json:"monthly_limit_days"`
+	CourseStartedOn  *time.Time `json:"course_started_on"`
+	CourseEndedOn    *time.Time `json:"course_ended_on"`
 }
 
 func (q *Queries) CreateMedication(ctx context.Context, arg CreateMedicationParams) (Medication, error) {
@@ -31,6 +34,8 @@ func (q *Queries) CreateMedication(ctx context.Context, arg CreateMedicationPara
 		arg.Class,
 		arg.DefaultDose,
 		arg.MonthlyLimitDays,
+		arg.CourseStartedOn,
+		arg.CourseEndedOn,
 	)
 	var i Medication
 	err := row.Scan(
@@ -42,12 +47,14 @@ func (q *Queries) CreateMedication(ctx context.Context, arg CreateMedicationPara
 		&i.Archived,
 		&i.CreatedAt,
 		&i.MonthlyLimitDays,
+		&i.CourseStartedOn,
+		&i.CourseEndedOn,
 	)
 	return i, err
 }
 
 const getMedication = `-- name: GetMedication :one
-SELECT id, user_id, name, class, default_dose, archived, created_at, monthly_limit_days FROM medications WHERE id = $1 AND user_id = $2
+SELECT id, user_id, name, class, default_dose, archived, created_at, monthly_limit_days, course_started_on, course_ended_on FROM medications WHERE id = $1 AND user_id = $2
 `
 
 type GetMedicationParams struct {
@@ -67,12 +74,52 @@ func (q *Queries) GetMedication(ctx context.Context, arg GetMedicationParams) (M
 		&i.Archived,
 		&i.CreatedAt,
 		&i.MonthlyLimitDays,
+		&i.CourseStartedOn,
+		&i.CourseEndedOn,
 	)
 	return i, err
 }
 
+const listCourses = `-- name: ListCourses :many
+SELECT id, user_id, name, class, default_dose, archived, created_at, monthly_limit_days, course_started_on, course_ended_on FROM medications
+WHERE user_id = $1 AND class = 'preventive' AND NOT archived AND course_started_on IS NOT NULL
+ORDER BY course_started_on DESC, id
+`
+
+// Курсы профилактики для «было — стало» в «Динамике».
+func (q *Queries) ListCourses(ctx context.Context, userID int64) ([]Medication, error) {
+	rows, err := q.db.Query(ctx, listCourses, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Medication{}
+	for rows.Next() {
+		var i Medication
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Name,
+			&i.Class,
+			&i.DefaultDose,
+			&i.Archived,
+			&i.CreatedAt,
+			&i.MonthlyLimitDays,
+			&i.CourseStartedOn,
+			&i.CourseEndedOn,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMedications = `-- name: ListMedications :many
-SELECT id, user_id, name, class, default_dose, archived, created_at, monthly_limit_days FROM medications WHERE user_id = $1 ORDER BY archived, created_at, id
+SELECT id, user_id, name, class, default_dose, archived, created_at, monthly_limit_days, course_started_on, course_ended_on FROM medications WHERE user_id = $1 ORDER BY archived, created_at, id
 `
 
 func (q *Queries) ListMedications(ctx context.Context, userID int64) ([]Medication, error) {
@@ -93,6 +140,8 @@ func (q *Queries) ListMedications(ctx context.Context, userID int64) ([]Medicati
 			&i.Archived,
 			&i.CreatedAt,
 			&i.MonthlyLimitDays,
+			&i.CourseStartedOn,
+			&i.CourseEndedOn,
 		); err != nil {
 			return nil, err
 		}
@@ -177,19 +226,22 @@ func (q *Queries) MedicationLastTaken(ctx context.Context, userID int64) ([]Medi
 const updateMedication = `-- name: UpdateMedication :one
 UPDATE medications
 SET name = $1, class = $2, default_dose = $3,
-    monthly_limit_days = $4, archived = $5
-WHERE id = $6 AND user_id = $7
-RETURNING id, user_id, name, class, default_dose, archived, created_at, monthly_limit_days
+    monthly_limit_days = $4, archived = $5,
+    course_started_on = $6, course_ended_on = $7
+WHERE id = $8 AND user_id = $9
+RETURNING id, user_id, name, class, default_dose, archived, created_at, monthly_limit_days, course_started_on, course_ended_on
 `
 
 type UpdateMedicationParams struct {
-	Name             string `json:"name"`
-	Class            string `json:"class"`
-	DefaultDose      string `json:"default_dose"`
-	MonthlyLimitDays *int16 `json:"monthly_limit_days"`
-	Archived         bool   `json:"archived"`
-	ID               int64  `json:"id"`
-	UserID           int64  `json:"user_id"`
+	Name             string     `json:"name"`
+	Class            string     `json:"class"`
+	DefaultDose      string     `json:"default_dose"`
+	MonthlyLimitDays *int16     `json:"monthly_limit_days"`
+	Archived         bool       `json:"archived"`
+	CourseStartedOn  *time.Time `json:"course_started_on"`
+	CourseEndedOn    *time.Time `json:"course_ended_on"`
+	ID               int64      `json:"id"`
+	UserID           int64      `json:"user_id"`
 }
 
 func (q *Queries) UpdateMedication(ctx context.Context, arg UpdateMedicationParams) (Medication, error) {
@@ -199,6 +251,8 @@ func (q *Queries) UpdateMedication(ctx context.Context, arg UpdateMedicationPara
 		arg.DefaultDose,
 		arg.MonthlyLimitDays,
 		arg.Archived,
+		arg.CourseStartedOn,
+		arg.CourseEndedOn,
 		arg.ID,
 		arg.UserID,
 	)
@@ -212,6 +266,8 @@ func (q *Queries) UpdateMedication(ctx context.Context, arg UpdateMedicationPara
 		&i.Archived,
 		&i.CreatedAt,
 		&i.MonthlyLimitDays,
+		&i.CourseStartedOn,
+		&i.CourseEndedOn,
 	)
 	return i, err
 }

@@ -3,13 +3,15 @@
 import { DateTime } from 'luxon';
 import { ApiError } from '../api/client';
 import type {
-  Attack, AttackInput, AttackPatch, Intake, IntakeInput, Me, Medication, MedicationInput,
+  Attack, AttackInput, AttackPatch, Course, Intake, IntakeInput, Me, Medication, MedicationInput, MedReminderInput,
   OnboardingInput, Period, ReminderPatch, ReminderSettings, Trigger,
 } from '../api/types';
-import { computeCalendar, computeStats, computeToday, medDaysThisMonth, type DiaryInput } from '../lib/diary';
+import { computeCourse, nextDose } from '../lib/course';
+import { computeCalendar, computeStats, computeToday, medDaysThisMonth, painByDay, type DiaryInput } from '../lib/diary';
 import { now, setFixedNow } from '../lib/time';
 import {
-  earlierAttacks, MOCK_NOW, MOCK_TZ, mockMedications, mockTriggers, novemberAttacks, type SeedAttack,
+  earlierAttacks, MOCK_NOW, MOCK_TZ, mockDayFactors, mockMedications, mockPainFreeDays, mockTriggers, novemberAttacks,
+  summerAttacks, type SeedAttack,
 } from './data';
 import { resetVisit, visitRoutes, type MockHandler } from './visit';
 
@@ -27,7 +29,11 @@ const me: Me = {
   onboarded: params.get('onboarding') !== '1',
   tz_mismatch: false,
   write_access: true,
+  track_cycle: params.get('cycle') === '1',
 };
+
+// Отметки начала месячных для режима ?cycle=1.
+const cycleStarts = new Set(['2026-10-18', '2026-11-15']);
 
 let medications: Medication[] = structuredClone(mockMedications);
 let triggers: Trigger[] = structuredClone(mockTriggers);
@@ -38,6 +44,7 @@ const reminders: ReminderSettings = {
   weekly_summary: { enabled: true },
   med_followup: { enabled: true },
   pressure: { enabled: false },
+  checkin_factors: { enabled: true },
   next_checkin_at: null,
 };
 
@@ -59,6 +66,10 @@ function seed(s: SeedAttack): Attack {
     radiates: [],
     character: s.character,
     symptoms: [],
+    impact: null,
+    aura_types: [],
+    aura_duration: null,
+    aura_timing: null,
     trigger_ids: s.triggers,
     note: s.note ?? '',
     quiet_mode_used: false,
@@ -78,7 +89,7 @@ function seed(s: SeedAttack): Attack {
 }
 
 if (params.get('empty') !== '1') {
-  attacks = [...earlierAttacks(), ...novemberAttacks].map(seed);
+  attacks = [...summerAttacks(), ...earlierAttacks(), ...novemberAttacks].map(seed);
 }
 if (params.get('active') === '1') {
   // Идущий приступ: начался в 16:10, как на макете тихого режима.
@@ -94,6 +105,10 @@ const diary = (): DiaryInput => ({
   triggers,
   today: now().setZone(me.tz).toISODate()!,
   since: '2026-09-01',
+  painFreeDays: mockPainFreeDays,
+  dayFactors: mockDayFactors,
+  trackCycle: me.track_cycle,
+  cycleStarts,
 });
 
 function withUsage(list: Medication[]): Medication[] {
@@ -153,6 +168,10 @@ function createAttack(p: AttackInput): Attack {
     radiates: p.radiates ?? [],
     character: p.character ?? [],
     symptoms: p.symptoms ?? [],
+    impact: p.impact ?? null,
+    aura_types: p.symptoms?.includes('aura') ? p.aura_types ?? [] : [],
+    aura_duration: p.symptoms?.includes('aura') ? p.aura_duration ?? null : null,
+    aura_timing: p.symptoms?.includes('aura') ? p.aura_timing ?? null : null,
     trigger_ids: p.trigger_ids ?? [],
     note: p.note ?? '',
     quiet_mode_used: p.quiet_mode_used ?? false,
@@ -174,6 +193,7 @@ function patchAttack(a: Attack, p: AttackPatch): Attack {
     a.ended_at = endFor(a.started_at, p.duration_bucket);
   }
   if (end) a.ended_at = now().toISO()!;
+  if (!a.symptoms.includes('aura')) Object.assign(a, { aura_types: [], aura_duration: null, aura_timing: null });
   return a;
 }
 
@@ -182,6 +202,7 @@ function patchReminders(p: ReminderPatch): ReminderSettings {
   if (p.weekly_summary) reminders.weekly_summary = p.weekly_summary;
   if (p.med_followup) reminders.med_followup = p.med_followup;
   if (p.pressure) reminders.pressure = p.pressure;
+  if (p.checkin_factors) reminders.checkin_factors = p.checkin_factors;
   return reminders;
 }
 
@@ -207,6 +228,30 @@ function newMedication(p: MedicationInput): Medication {
     last_taken_at: null,
     reminder: p.kind === 'preventive' ? { enabled: false, local_time: '09:00' } : null,
   };
+}
+
+/** Напоминание профилактики: поле interval_days не пришло — режим прежний (как на backend). */
+function putReminder(cur: Medication['reminder'], p: MedReminderInput): Medication['reminder'] {
+  const interval = p.interval_days !== undefined ? p.interval_days : (cur?.interval_days ?? null);
+  if (interval == null) return { enabled: p.enabled, local_time: p.local_time, interval_days: null, last_dose_on: null, next_dose_on: null };
+  const last = p.last_dose_on ?? cur?.last_dose_on ?? now().setZone(me.tz).toISODate()!;
+  return { enabled: p.enabled, local_time: p.local_time, interval_days: interval, last_dose_on: last, next_dose_on: nextDose(last, interval) };
+}
+
+/** «Было — стало» по неархивным курсам профилактики. */
+function courses(): Course[] {
+  const d = diary();
+  const pain = painByDay(d.attacks);
+  const first = d.attacks.reduce((m, a) => (a.local_date < m ? a.local_date : m), d.today);
+  return medications
+    .filter((m) => m.kind === 'preventive' && !m.archived && m.course_started_on)
+    .flatMap((m) => {
+      const c = computeCourse(pain, { started: m.course_started_on!, ended: m.course_ended_on ?? null }, d.today, first);
+      return c ? [{
+        medication_id: m.id, medication: `${m.name} ${m.dose}`.trim(), started_on: m.course_started_on!,
+        ended_on: m.course_ended_on ?? null, ...c,
+      }] : [];
+    });
 }
 
 type Handler = MockHandler;
@@ -243,7 +288,7 @@ const routes: [string, RegExp, Handler][] = [
   ['PUT', /^\/medications\/(\d+)\/reminder$/, (m, b) => {
     const med = medications.find((x) => x.id === +m[1]);
     if (!med) throw new ApiError(404, 'not found');
-    med.reminder = b as Medication['reminder'];
+    med.reminder = putReminder(med.reminder, b as MedReminderInput);
     return withUsage([med])[0];
   }],
   ['GET', /^\/triggers$/, () => {
@@ -261,8 +306,15 @@ const routes: [string, RegExp, Handler][] = [
   }],
   ['GET', /^\/today$/, () => computeToday(diary())],
   ['GET', /^\/calendar$/, (_, __, q) => computeCalendar(diary(), q.get('month')!)],
-  ['GET', /^\/stats$/, (_, __, q) => computeStats(diary(), q.get('period') as Period)],
+  ['GET', /^\/stats$/, (_, __, q) => ({ ...computeStats(diary(), q.get('period') as Period), courses: courses() })],
   ['POST', /^\/reports\/pdf$/, () => undefined],
+  ['PUT', /^\/cycle\/starts\/(\d{4}-\d{2}-\d{2})$/, (m) => {
+    if (m[1] > diary().today) throw new ApiError(422, 'date in the future');
+    cycleStarts.add(m[1]);
+  }],
+  ['DELETE', /^\/cycle\/starts\/(\d{4}-\d{2}-\d{2})$/, (m) => {
+    cycleStarts.delete(m[1]);
+  }],
   ['GET', /^\/attacks$/, (_, __, q) =>
     attacks.filter((a) => a.local_date >= q.get('from')! && a.local_date <= q.get('to')!)],
   ['POST', /^\/attacks$/, (_, b) => createAttack(b as AttackInput)],

@@ -1,10 +1,12 @@
 -- name: CreateAttack :one
 INSERT INTO attacks (
     user_id, started_at, ended_at, tz, local_date, intensity, duration_bucket, zones, side_pattern,
-    radiates, character, symptoms, note, intensity_log, quiet_mode_used
+    radiates, character, symptoms, note, intensity_log, quiet_mode_used, impact, aura_types, aura_duration,
+    aura_timing
 ) VALUES (
     @user_id, @started_at, sqlc.narg('ended_at'), @tz, @local_date, @intensity, sqlc.narg('duration_bucket'),
-    @zones, sqlc.narg('side_pattern'), @radiates, @character, @symptoms, @note, @intensity_log, @quiet_mode_used
+    @zones, sqlc.narg('side_pattern'), @radiates, @character, @symptoms, @note, @intensity_log, @quiet_mode_used,
+    sqlc.narg('impact'), @aura_types, sqlc.narg('aura_duration'), sqlc.narg('aura_timing')
 )
 RETURNING *;
 
@@ -18,7 +20,8 @@ SET started_at = @started_at, ended_at = sqlc.narg('ended_at'), local_date = @lo
     intensity = @intensity, duration_bucket = sqlc.narg('duration_bucket'), zones = @zones,
     side_pattern = sqlc.narg('side_pattern'), radiates = @radiates, character = @character,
     symptoms = @symptoms, note = @note, intensity_log = @intensity_log,
-    quiet_mode_used = @quiet_mode_used, updated_at = now()
+    quiet_mode_used = @quiet_mode_used, impact = sqlc.narg('impact'), aura_types = @aura_types,
+    aura_duration = sqlc.narg('aura_duration'), aura_timing = sqlc.narg('aura_timing'), updated_at = now()
 WHERE id = @id AND user_id = @user_id
 RETURNING *;
 
@@ -76,3 +79,9 @@ ORDER BY a.started_at;
 
 -- name: FirstAttackDate :one
 SELECT coalesce(min(local_date), current_date)::date FROM attacks WHERE user_id = @user_id;
+
+-- name: CountImpactDays :one
+-- Дни, когда боль мешала делам («с трудом» или «не мог(ла)»): подсказка в опроснике MIDAS.
+SELECT count(DISTINCT local_date)::bigint FROM attacks
+WHERE user_id = @user_id AND local_date BETWEEN @from_date AND @to_date
+  AND impact IN ('reduced', 'bedridden');

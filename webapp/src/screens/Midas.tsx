@@ -7,14 +7,13 @@ import type { MidasResult, MidasState } from '../api/types';
 import { Card, Query } from '../components/ui';
 import { useToast } from '../components/useToast';
 import { t } from '../i18n/ru';
-import { dayMonth, inTz } from '../lib/time';
+import { dayMonth } from '../lib/time';
 import { useBackButton, useMainButton } from '../telegram/buttons';
 import { haptic } from '../telegram/init';
 
 const COUNT = t.midas.questions.length;
 const MAX_DAYS = 92;
 const clamp = (v: number) => Math.min(MAX_DAYS, Math.max(0, Math.round(v) || 0));
-const dateOf = (localDate: string) => inTz(`${localDate}T12:00:00Z`, 'utc');
 
 function Prev({ r }: { r: MidasResult | undefined }) {
   if (!r) return null;
@@ -22,7 +21,7 @@ function Prev({ r }: { r: MidasResult | undefined }) {
     <Card className="midas-prev">
       <p className="hint" style={{ margin: 0 }}>{t.midas.prev}</p>
       <div className="row">
-        <span className="grow">{dayMonth(dateOf(r.local_date))}</span>
+        <span className="grow">{dayMonth(r.local_date)}</span>
         <b>{t.midas.points(r.score)}</b>
       </div>
     </Card>
@@ -100,7 +99,7 @@ function Flow({ m, backStepRef }: { m: MidasState; backStepRef: BackStep }) {
       </div>
       <Card>
         <p className="h" style={{ marginTop: 0 }}>{t.midas.questions[step]}</p>
-        {m.hint.pain_days > 0 && <p className="hint muted-p">{t.midas.hint(m.hint.pain_days)}</p>}
+        {m.hint.pain_days > 0 && <p className="hint muted-p">{t.midas.hint(m.hint.pain_days, m.hint.impact_days)}</p>}
         <div className="midas-step">
           <button type="button" aria-label={t.midas.less} onClick={() => { haptic.selection(); set(value - 1); }}>−</button>
           <label className="midas-val">

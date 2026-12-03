@@ -38,13 +38,18 @@ type attackJSON struct {
 	Radiates       []string               `json:"radiates"`
 	Character      []string               `json:"character"`
 	Symptoms       []string               `json:"symptoms"`
+	Impact         *string                `json:"impact"`
+	AuraTypes      []string               `json:"aura_types"`
+	AuraDuration   *string                `json:"aura_duration"`
+	AuraTiming     *string                `json:"aura_timing"`
 	TriggerIDs     []int64                `json:"trigger_ids"`
 	Note           string                 `json:"note"`
 	QuietModeUsed  bool                   `json:"quiet_mode_used"`
 	Intakes        []intakeJSON           `json:"intakes"`
 }
 
-// attackInput — тело POST и PATCH. В PATCH отсутствующее поле не меняется.
+// attackInput — тело POST и PATCH. В PATCH отсутствующее поле не меняется, явный null в
+// необязательном поле-перечислении очищает его.
 type attackInput struct {
 	StartedAt      *time.Time    `json:"started_at"`
 	EndedAt        *time.Time    `json:"ended_at"`
@@ -55,6 +60,10 @@ type attackInput struct {
 	Radiates       *[]string     `json:"radiates"`
 	Character      *[]string     `json:"character"`
 	Symptoms       *[]string     `json:"symptoms"`
+	Impact         *string       `json:"impact"`
+	AuraTypes      *[]string     `json:"aura_types"`
+	AuraDuration   *string       `json:"aura_duration"`
+	AuraTiming     *string       `json:"aura_timing"`
 	TriggerIDs     *[]int64      `json:"trigger_ids"`
 	Note           *string       `json:"note"`
 	QuietModeUsed  *bool         `json:"quiet_mode_used"`
@@ -92,6 +101,9 @@ func (in *attackInput) validate(now time.Time) error {
 	checks := []error{
 		diary.ValidateEnum("duration_bucket", in.DurationBucket, diary.DurationBuckets),
 		diary.ValidateEnum("side_pattern", in.SidePattern, diary.SidePatterns),
+		diary.ValidateEnum("impact", in.Impact, diary.Impacts),
+		diary.ValidateEnum("aura_duration", in.AuraDuration, diary.AuraDurations),
+		diary.ValidateEnum("aura_timing", in.AuraTiming, diary.AuraTimings),
 	}
 	for _, set := range []struct {
 		name    string
@@ -101,6 +113,7 @@ func (in *attackInput) validate(now time.Time) error {
 		{"radiates", in.Radiates, diary.Radiates},
 		{"character", in.Character, diary.Characters},
 		{"symptoms", in.Symptoms, diary.Symptoms},
+		{"aura_types", in.AuraTypes, diary.AuraTypes},
 	} {
 		if set.v != nil {
 			checks = append(checks, diary.ValidateSet(set.name, *set.v, set.allowed))
@@ -197,6 +210,7 @@ func attacksJSON(ctx context.Context, q *db.Queries, list []db.Attack) ([]attack
 			ID: a.ID, StartedAt: a.StartedAt, EndedAt: a.EndedAt, LocalDate: a.LocalDate.Format(time.DateOnly),
 			Tz: a.Tz, DurationBucket: a.DurationBucket, Intensity: a.Intensity, SidePattern: a.SidePattern,
 			Radiates: nonNil(a.Radiates), Character: nonNil(a.Character), Symptoms: nonNil(a.Symptoms),
+			Impact: a.Impact, AuraTypes: nonNil(a.AuraTypes), AuraDuration: a.AuraDuration, AuraTiming: a.AuraTiming,
 			TriggerIDs: nonNil(byAttack[a.ID]), Note: a.Note, QuietModeUsed: a.QuietModeUsed,
 			Intakes: nonNil(intakesBy[a.ID]),
 		}
@@ -264,6 +278,8 @@ func (s *Server) postAttack(w http.ResponseWriter, r *http.Request) {
 	}
 
 	zones, _ := json.Marshal(nonNil(or(in.Zones, nil)))
+	symptoms := nonNil(or(in.Symptoms, nil))
+	aura := auraOf(symptoms, auraFields{Types: nonNil(or(in.AuraTypes, nil)), Duration: in.AuraDuration, Timing: in.AuraTiming})
 
 	var a db.Attack
 
@@ -272,8 +288,9 @@ func (s *Server) postAttack(w http.ResponseWriter, r *http.Request) {
 			UserID: u.ID, StartedAt: started, EndedAt: ended, Tz: u.Tz, LocalDate: diary.LocalDate(started, loc),
 			Intensity: *in.Intensity, DurationBucket: bucket, Zones: zones, SidePattern: in.SidePattern,
 			Radiates: nonNil(or(in.Radiates, nil)), Character: nonNil(or(in.Character, nil)),
-			Symptoms: nonNil(or(in.Symptoms, nil)), Note: strings.TrimSpace(or(in.Note, "")),
-			IntensityLog: []byte("[]"), QuietModeUsed: or(in.QuietModeUsed, false),
+			Symptoms: symptoms, Note: strings.TrimSpace(or(in.Note, "")),
+			IntensityLog: []byte("[]"), QuietModeUsed: or(in.QuietModeUsed, false), Impact: in.Impact,
+			AuraTypes: aura.Types, AuraDuration: aura.Duration, AuraTiming: aura.Timing,
 		})
 		if err != nil {
 			return err
@@ -387,6 +404,24 @@ func (s *Server) patchAttack(w http.ResponseWriter, r *http.Request) {
 	s.writeAttack(w, r, db.New(s.Pool), a, http.StatusOK)
 }
 
+// auraFields — подробности ауры приступа.
+type auraFields struct {
+	Types    []string
+	Duration *string
+	Timing   *string
+}
+
+// auraOf оставляет подробности ауры, только если аура отмечена в симптомах.
+func auraOf(symptoms []string, f auraFields) auraFields {
+	if !diary.HasAura(symptoms) {
+		return auraFields{Types: []string{}}
+	}
+
+	f.Types = nonNil(f.Types)
+
+	return f
+}
+
 type badInput struct{ msg string }
 
 func (b badInput) Error() string { return b.msg }
@@ -397,7 +432,8 @@ func mergeAttack(cur db.Attack, in attackInput, raw map[string]json.RawMessage, 
 		ID: cur.ID, UserID: cur.UserID, StartedAt: cur.StartedAt, EndedAt: cur.EndedAt, LocalDate: cur.LocalDate,
 		Intensity: cur.Intensity, DurationBucket: cur.DurationBucket, Zones: cur.Zones, SidePattern: cur.SidePattern,
 		Radiates: cur.Radiates, Character: cur.Character, Symptoms: cur.Symptoms, Note: cur.Note,
-		IntensityLog: cur.IntensityLog, QuietModeUsed: cur.QuietModeUsed,
+		IntensityLog: cur.IntensityLog, QuietModeUsed: cur.QuietModeUsed, Impact: cur.Impact,
+		AuraTypes: cur.AuraTypes, AuraDuration: cur.AuraDuration, AuraTiming: cur.AuraTiming,
 	}
 	has := func(k string) bool { _, ok := raw[k]; return ok }
 
@@ -445,6 +481,22 @@ func mergeAttack(cur db.Attack, in attackInput, raw map[string]json.RawMessage, 
 	p.Radiates = or(in.Radiates, p.Radiates)
 	p.Character = or(in.Character, p.Character)
 	p.Symptoms = or(in.Symptoms, p.Symptoms)
+
+	if has("impact") {
+		p.Impact = in.Impact
+	}
+
+	aura := auraFields{Types: or(in.AuraTypes, p.AuraTypes), Duration: p.AuraDuration, Timing: p.AuraTiming}
+	if has("aura_duration") {
+		aura.Duration = in.AuraDuration
+	}
+
+	if has("aura_timing") {
+		aura.Timing = in.AuraTiming
+	}
+
+	aura = auraOf(p.Symptoms, aura)
+	p.AuraTypes, p.AuraDuration, p.AuraTiming = aura.Types, aura.Duration, aura.Timing
 
 	if in.Note != nil {
 		p.Note = strings.TrimSpace(*in.Note)
