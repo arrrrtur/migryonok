@@ -108,3 +108,11 @@ export function earlierAttacks(): SeedAttack[] {
   }
   return out;
 }
+
+/** Ответы вечернего чек-ина «Не болит» со сном и стрессом (часы — середина интервала, стресс 1–3). */
+export const mockDayFactors = new Map<string, { sleep_hours?: number; stress?: number }>([
+  ['2026-11-25', { sleep_hours: 7, stress: 2 }],
+  ['2026-11-26', { sleep_hours: 5, stress: 3 }],
+  ['2026-11-29', { sleep_hours: 7, stress: 1 }],
+]);
+export const mockPainFreeDays = new Set(mockDayFactors.keys());

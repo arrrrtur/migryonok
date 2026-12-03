@@ -9,11 +9,16 @@ import (
 )
 
 type calendarDay struct {
-	Date         string       `json:"date"`
-	MaxIntensity *int         `json:"max_intensity"`
-	HadMed       bool         `json:"had_med"`
-	PainFree     bool         `json:"pain_free"`
-	Attacks      []attackJSON `json:"attacks"`
+	Date         string `json:"date"`
+	MaxIntensity *int   `json:"max_intensity"`
+	HadMed       bool   `json:"had_med"`
+	PainFree     bool   `json:"pain_free"`
+	// CycleStart — в этот день начались месячные (только при включённом отслеживании цикла).
+	CycleStart bool         `json:"cycle_start"`
+	Attacks    []attackJSON `json:"attacks"`
+	// SleepHours и Stress — ответы вечернего чек-ина, если были.
+	SleepHours *float64 `json:"sleep_hours,omitempty"`
+	Stress     *int16   `json:"stress,omitempty"`
 }
 
 type calendarResponse struct {
@@ -34,6 +39,26 @@ func (s *Server) getCalendar(w http.ResponseWriter, r *http.Request) {
 	uid := userID(ctx)
 	from, to := diary.MonthStart(month), diary.MonthEnd(month)
 	q := db.New(s.Pool)
+
+	u, err := q.GetUser(ctx, uid)
+	if err != nil {
+		s.fail(w, r, "get user", err)
+		return
+	}
+
+	cycle := map[time.Time]bool{}
+
+	if u.TrackCycle {
+		starts, err := q.CycleStarts(ctx, db.CycleStartsParams{UserID: uid, FromDate: from, ToDate: to})
+		if err != nil {
+			s.fail(w, r, "cycle starts", err)
+			return
+		}
+
+		for _, d := range starts {
+			cycle[d] = true
+		}
+	}
 
 	d, err := loadDays(ctx, q, uid, from, to)
 	if err != nil {
@@ -58,6 +83,11 @@ func (s *Server) getCalendar(w http.ResponseWriter, r *http.Request) {
 		byDay[a.LocalDate] = append(byDay[a.LocalDate], a)
 	}
 
+	logs := make(map[diary.Date]diary.DayLog, len(d.Logs))
+	for _, l := range d.Logs {
+		logs[l.Date] = l
+	}
+
 	pain := d.PainByDay()
 	free := d.PainFreeDays()
 	pills, _ := d.PillDays(from, to)
@@ -66,7 +96,10 @@ func (s *Server) getCalendar(w http.ResponseWriter, r *http.Request) {
 
 	for day := from; !day.After(to); day = day.AddDate(0, 0, 1) {
 		key := day.Format(time.DateOnly)
-		cd := calendarDay{Date: key, HadMed: pills[day], PainFree: free[day], Attacks: nonNil(byDay[key])}
+		cd := calendarDay{
+			Date: key, HadMed: pills[day], PainFree: free[day], CycleStart: cycle[day], Attacks: nonNil(byDay[key]),
+			SleepHours: logs[day].SleepHours, Stress: logs[day].Stress,
+		}
 
 		if v, ok := pain[day]; ok && v >= 0 {
 			cd.MaxIntensity = &v

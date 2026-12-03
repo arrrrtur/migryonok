@@ -10,7 +10,8 @@ import { computeCourse, nextDose } from '../lib/course';
 import { computeCalendar, computeStats, computeToday, medDaysThisMonth, painByDay, type DiaryInput } from '../lib/diary';
 import { now, setFixedNow } from '../lib/time';
 import {
-  earlierAttacks, MOCK_NOW, MOCK_TZ, mockMedications, mockTriggers, novemberAttacks, summerAttacks, type SeedAttack,
+  earlierAttacks, MOCK_NOW, MOCK_TZ, mockDayFactors, mockMedications, mockPainFreeDays, mockTriggers, novemberAttacks,
+  summerAttacks, type SeedAttack,
 } from './data';
 
 setFixedNow(MOCK_NOW);
@@ -27,7 +28,11 @@ const me: Me = {
   onboarded: params.get('onboarding') !== '1',
   tz_mismatch: false,
   write_access: true,
+  track_cycle: params.get('cycle') === '1',
 };
+
+// Отметки начала месячных для режима ?cycle=1.
+const cycleStarts = new Set(['2026-10-18', '2026-11-15']);
 
 let medications: Medication[] = structuredClone(mockMedications);
 let triggers: Trigger[] = structuredClone(mockTriggers);
@@ -38,6 +43,7 @@ const reminders: ReminderSettings = {
   weekly_summary: { enabled: true },
   med_followup: { enabled: true },
   pressure: { enabled: false },
+  checkin_factors: { enabled: true },
   next_checkin_at: null,
 };
 
@@ -59,6 +65,10 @@ function seed(s: SeedAttack): Attack {
     radiates: [],
     character: s.character,
     symptoms: [],
+    impact: null,
+    aura_types: [],
+    aura_duration: null,
+    aura_timing: null,
     trigger_ids: s.triggers,
     note: s.note ?? '',
     quiet_mode_used: false,
@@ -94,6 +104,10 @@ const diary = (): DiaryInput => ({
   triggers,
   today: now().setZone(me.tz).toISODate()!,
   since: '2026-09-01',
+  painFreeDays: mockPainFreeDays,
+  dayFactors: mockDayFactors,
+  trackCycle: me.track_cycle,
+  cycleStarts,
 });
 
 function withUsage(list: Medication[]): Medication[] {
@@ -153,6 +167,10 @@ function createAttack(p: AttackInput): Attack {
     radiates: p.radiates ?? [],
     character: p.character ?? [],
     symptoms: p.symptoms ?? [],
+    impact: p.impact ?? null,
+    aura_types: p.symptoms?.includes('aura') ? p.aura_types ?? [] : [],
+    aura_duration: p.symptoms?.includes('aura') ? p.aura_duration ?? null : null,
+    aura_timing: p.symptoms?.includes('aura') ? p.aura_timing ?? null : null,
     trigger_ids: p.trigger_ids ?? [],
     note: p.note ?? '',
     quiet_mode_used: p.quiet_mode_used ?? false,
@@ -174,6 +192,7 @@ function patchAttack(a: Attack, p: AttackPatch): Attack {
     a.ended_at = endFor(a.started_at, p.duration_bucket);
   }
   if (end) a.ended_at = now().toISO()!;
+  if (!a.symptoms.includes('aura')) Object.assign(a, { aura_types: [], aura_duration: null, aura_timing: null });
   return a;
 }
 
@@ -182,6 +201,7 @@ function patchReminders(p: ReminderPatch): ReminderSettings {
   if (p.weekly_summary) reminders.weekly_summary = p.weekly_summary;
   if (p.med_followup) reminders.med_followup = p.med_followup;
   if (p.pressure) reminders.pressure = p.pressure;
+  if (p.checkin_factors) reminders.checkin_factors = p.checkin_factors;
   return reminders;
 }
 
@@ -286,6 +306,13 @@ const routes: [string, RegExp, Handler][] = [
   ['GET', /^\/calendar$/, (_, __, q) => computeCalendar(diary(), q.get('month')!)],
   ['GET', /^\/stats$/, (_, __, q) => ({ ...computeStats(diary(), q.get('period') as Period), courses: courses() })],
   ['POST', /^\/reports\/pdf$/, () => undefined],
+  ['PUT', /^\/cycle\/starts\/(\d{4}-\d{2}-\d{2})$/, (m) => {
+    if (m[1] > diary().today) throw new ApiError(422, 'date in the future');
+    cycleStarts.add(m[1]);
+  }],
+  ['DELETE', /^\/cycle\/starts\/(\d{4}-\d{2}-\d{2})$/, (m) => {
+    cycleStarts.delete(m[1]);
+  }],
   ['GET', /^\/attacks$/, (_, __, q) =>
     attacks.filter((a) => a.local_date >= q.get('from')! && a.local_date <= q.get('to')!)],
   ['POST', /^\/attacks$/, (_, b) => createAttack(b as AttackInput)],

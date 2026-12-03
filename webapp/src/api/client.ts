@@ -58,7 +58,7 @@ const q = (params: Record<string, string>) => '?' + new URLSearchParams(params).
 export const api = {
   me: () => request<Me>('GET', '/me'),
   setTimezone: (tz: string) => request<void>('PUT', '/me/timezone', { tz }),
-  patchMe: (p: { write_access?: boolean }) => request<Me>('PATCH', '/me', p),
+  patchMe: (p: { write_access?: boolean; track_cycle?: boolean }) => request<Me>('PATCH', '/me', p),
   deleteMe: () => request<void>('DELETE', '/me'),
   onboarding: (p: OnboardingInput) => request<Me>('POST', '/onboarding', p),
 
@@ -89,6 +89,8 @@ export const api = {
   calendar: (month: string) => request<CalendarMonth>('GET', '/calendar' + q({ month })),
   stats: (period: Period) => request<Stats>('GET', '/stats' + q({ period })),
   reportPdf: (period: Period) => request<void>('POST', '/reports/pdf', { period }),
+  /** Ставит или снимает отметку «месячные начались» на локальную дату. */
+  setCycleStart: (date: string, on: boolean) => request<void>(on ? 'PUT' : 'DELETE', `/cycle/starts/${date}`),
 
   reminders: () => request<ReminderSettings>('GET', '/reminders'),
   updateReminders: (p: ReminderPatch) => request<ReminderSettings>('PATCH', '/reminders', p),

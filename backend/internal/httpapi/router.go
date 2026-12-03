@@ -63,6 +63,9 @@ func (s *Server) Router() http.Handler {
 		r.Get("/stats", s.getStats)
 		r.Post("/reports/pdf", s.postReport)
 
+		r.Put("/cycle/starts/{date}", s.putCycleStart)
+		r.Delete("/cycle/starts/{date}", s.deleteCycleStart)
+
 		r.Get("/reminders", s.getReminders)
 		r.Patch("/reminders", s.patchReminders)
 

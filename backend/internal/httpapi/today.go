@@ -22,6 +22,8 @@ type todayResponse struct {
 	PillDays        struct {
 		Count int `json:"count"`
 		Limit int `json:"limit"`
+		// Warning — то же мягкое предупреждение, что в календаре за текущий месяц.
+		Warning *diary.PillWarning `json:"warning"`
 	} `json:"pill_days"`
 	LastAttack   *attackJSON `json:"last_attack"`
 	ActiveAttack *attackJSON `json:"active_attack"`
@@ -57,7 +59,9 @@ func loadDays(ctx context.Context, q *db.Queries, userID int64, from, to time.Ti
 	}
 
 	for _, l := range logs {
-		d.Logs = append(d.Logs, diary.DayLog{Date: l.LocalDate, HadHeadache: l.HadHeadache})
+		d.Logs = append(d.Logs, diary.DayLog{
+			Date: l.LocalDate, HadHeadache: l.HadHeadache, SleepHours: numericPtr(l.SleepHours), Stress: l.Stress,
+		})
 	}
 
 	return d, nil
@@ -121,8 +125,9 @@ func (s *Server) getToday(w http.ResponseWriter, r *http.Request) {
 	resp.BestStreakMonth = diary.BestStreak(pain, today, since)
 	resp.Week = diary.Week(pain, today)
 
-	pills, _ := d.PillDays(diary.MonthStart(today), today)
+	pills, triptan := d.PillDays(diary.MonthStart(today), today)
 	resp.PillDays.Count = len(pills)
+	resp.PillDays.Warning = diary.WarnPills(len(pills), triptan)
 
 	meds, err := q.ListMedications(ctx, u.ID)
 	if err != nil {

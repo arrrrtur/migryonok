@@ -101,3 +101,57 @@ func TestValidateSet(t *testing.T) {
 		t.Fatal("unknown must fail")
 	}
 }
+
+func TestNewAttackValues(t *testing.T) {
+	cases := []struct {
+		field   string
+		vs      []string
+		allowed []string
+		ok      bool
+	}{
+		{"symptoms", []string{"nausea", "vomiting", "worse_on_activity"}, Symptoms, true},
+		{"symptoms", []string{"dizziness"}, Symptoms, false},
+		{"aura_types", []string{"visual", "sensory", "speech"}, AuraTypes, true},
+		{"aura_types", []string{"smell"}, AuraTypes, false},
+	}
+	for _, c := range cases {
+		if err := ValidateSet(c.field, c.vs, c.allowed); (err == nil) != c.ok {
+			t.Errorf("%s %v: err %v, want ok=%v", c.field, c.vs, err, c.ok)
+		}
+	}
+
+	enums := []struct {
+		field   string
+		v       string
+		allowed []string
+		ok      bool
+	}{
+		{"impact", "bedridden", Impacts, true},
+		{"impact", "sick_leave", Impacts, false},
+		{"aura_duration", "gt60m", AuraDurations, true},
+		{"aura_duration", "1h", AuraDurations, false},
+		{"aura_timing", "without", AuraTimings, true},
+		{"aura_timing", "after", AuraTimings, false},
+	}
+	for _, c := range enums {
+		if err := ValidateEnum(c.field, &c.v, c.allowed); (err == nil) != c.ok {
+			t.Errorf("%s %q: err %v, want ok=%v", c.field, c.v, err, c.ok)
+		}
+	}
+}
+
+func TestHasAura(t *testing.T) {
+	cases := []struct {
+		symptoms []string
+		want     bool
+	}{
+		{nil, false},
+		{[]string{"nausea"}, false},
+		{[]string{"nausea", "aura"}, true},
+	}
+	for _, c := range cases {
+		if got := HasAura(c.symptoms); got != c.want {
+			t.Errorf("HasAura(%v) = %v, want %v", c.symptoms, got, c.want)
+		}
+	}
+}

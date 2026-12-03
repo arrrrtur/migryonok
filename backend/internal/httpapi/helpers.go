@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arrrrtur/migryonok/backend/internal/storage/db"
 )
@@ -111,4 +112,14 @@ func decodeWithKeys(w http.ResponseWriter, r *http.Request, v any) (map[string]j
 	}
 
 	return raw, true
+}
+
+// numericPtr — значение numeric из БД как *float64 (nil для NULL).
+func numericPtr(n pgtype.Numeric) *float64 {
+	f, err := n.Float64Value()
+	if err != nil || !f.Valid {
+		return nil
+	}
+
+	return &f.Float64
 }

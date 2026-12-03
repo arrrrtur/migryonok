@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DateTime } from 'luxon';
 import type { Attack, Medication } from '../api/types';
 import { earlierAttacks, MOCK_TZ, mockMedications, mockTriggers, novemberAttacks } from '../mock/data';
-import { computeCalendar, computeStats, computeToday, pillWarning, type DiaryInput } from './diary';
+import { computeCalendar, computeStats, computeToday, cycleShare, pillWarning, type DiaryInput } from './diary';
 
 function toAttack(s: (typeof novemberAttacks)[number], i: number): Attack {
   const start = DateTime.fromISO(`${s.date}T${s.start}`, { zone: MOCK_TZ });
@@ -11,6 +11,7 @@ function toAttack(s: (typeof novemberAttacks)[number], i: number): Attack {
     id: i, started_at: start.toUTC().toISO()!, ended_at: start.plus({ minutes: s.minutes }).toUTC().toISO()!,
     local_date: s.date, tz: MOCK_TZ, duration_bucket: s.bucket, intensity: s.intensity, intensity_log: [],
     zones: [], side_pattern: null, radiates: [], character: s.character, symptoms: [], trigger_ids: s.triggers,
+    impact: null, aura_types: [], aura_duration: null, aura_timing: null,
     note: '', quiet_mode_used: false,
     intakes: med ? [{
       id: i, attack_id: i, medication_id: med.id, medication_name: med.name, dose: med.dose, qty: 1,
@@ -42,7 +43,7 @@ describe('сводки по данным макета (ноябрь 2026)', () =
     expect(t.streak).toBe(1);
     expect(t.best_streak_month).toBe(4);
     expect(t.week.map((d) => d.max_intensity)).toEqual([null, 6, null, null, 7, 4, null]);
-    expect(t.pill_days).toEqual({ count: 7, limit: 10 });
+    expect(t.pill_days).toEqual({ count: 7, limit: 10, warning: { kind: 'triptan', days: 7, limit: 10 } });
     expect(t.last_attack?.local_date).toBe('2026-11-28');
   });
 
@@ -61,9 +62,42 @@ describe('предупреждение о частоте обезболиваю�
   it.each([
     [6, true, null],
     [7, true, { kind: 'triptan', days: 7, limit: 10 }],
-    [9, false, null],
+    [7, false, null],
+    [8, false, { kind: 'analgesic', days: 8, limit: 15 }],
     [10, false, { kind: 'analgesic', days: 10, limit: 15 }],
   ] as const)('%i дней, триптан=%s', (days, triptan, want) => {
     expect(pillWarning(days, triptan)).toEqual(want);
+  });
+});
+
+// Те же примеры, что в backend/internal/diary/cycle_test.go.
+describe('приступы около начала месячных (−2…+3)', () => {
+  const cases: [string, string[], string[], { in_window: number; attacks: number; starts: number }][] = [
+    ['ноябрь из макета', ['2026-11-03', '2026-11-09', '2026-11-10', '2026-11-17', '2026-11-22', '2026-11-26'],
+      ['2026-11-08'], { in_window: 2, attacks: 6, starts: 1 }],
+    ['границы окна', ['2026-11-08', '2026-11-13', '2026-11-14'], ['2026-11-10'], { in_window: 2, attacks: 3, starts: 1 }],
+    ['отметка до начала периода', ['2026-11-02'], ['2026-10-30'], { in_window: 1, attacks: 1, starts: 1 }],
+    ['отметка после конца периода', ['2026-11-29'], ['2026-12-01'], { in_window: 1, attacks: 1, starts: 1 }],
+    ['далёкие отметки не считаются', ['2026-11-15'], ['2026-10-28', '2026-12-03'], { in_window: 0, attacks: 1, starts: 0 }],
+    ['два окна — приступ один раз', ['2026-11-12', '2026-11-12'], ['2026-11-10', '2026-11-13'],
+      { in_window: 2, attacks: 2, starts: 2 }],
+    ['приступы вне периода', ['2026-10-31', '2026-11-01'], ['2026-11-01'], { in_window: 1, attacks: 1, starts: 1 }],
+    ['нет отметок', ['2026-11-05'], [], { in_window: 0, attacks: 1, starts: 0 }],
+  ];
+  it.each(cases)('%s', (_, attacks, starts, want) => {
+    expect(cycleShare(attacks, starts, '2026-11-01', '2026-11-30')).toEqual(want);
+  });
+
+  it('без включённого отслеживания ни точек, ни карточки', () => {
+    const d = { ...input(), cycleStarts: new Set(['2026-11-15']) };
+    expect(computeStats(d, '1m').cycle).toBeUndefined();
+    expect(computeCalendar(d, '2026-11').days.some((x) => x.cycle_start)).toBe(false);
+  });
+
+  it('включено: точка в календаре и доля в динамике', () => {
+    const d = { ...input(), trackCycle: true, cycleStarts: new Set(['2026-11-15']) };
+    expect(computeCalendar(d, '2026-11').days.filter((x) => x.cycle_start).map((x) => x.date)).toEqual(['2026-11-15']);
+    // Ноябрь макета: 16-е и 17-е попадают в окно 13–18 ноября.
+    expect(computeStats(d, '1m').cycle).toMatchObject({ in_window: 2, starts: 1 });
   });
 });
