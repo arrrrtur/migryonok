@@ -156,7 +156,7 @@ type DeleteAttackParams struct {
 	UserID int64 `json:"user_id"`
 }
 
-// Связи с триггерами удаляются каскадом, приёмы лекарств остаются без ссылки на приступ.
+// Связи с триггерами и приёмы лекарств из приступа удаляются каскадом.
 func (q *Queries) DeleteAttack(ctx context.Context, arg DeleteAttackParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteAttack, arg.ID, arg.UserID)
 	if err != nil {

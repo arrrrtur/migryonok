@@ -116,13 +116,34 @@ func TestAttacksAPI(t *testing.T) {
 	}}, http.StatusUnprocessableEntity, nil)
 	c.do(http.MethodPost, "/attacks", map[string]any{"intensity": 5, "intakes": []map[string]any{{"medication_id": 999999}}}, http.StatusUnprocessableEntity, nil)
 
-	// Удаление приступа: приёмы остаются без ссылки.
+	// Удаление приступа удаляет и его приёмы: счётчик дней в аптечке обнуляется.
+	c.do(http.MethodGet, "/medications", nil, http.StatusOK, &kit)
+
+	if kit[0].DaysThisMonth != 1 {
+		t.Fatalf("days before delete: %+v", kit[0])
+	}
+
 	c.do(http.MethodDelete, "/attacks/"+itoa(full.ID), nil, http.StatusNoContent, nil)
 	c.do(http.MethodGet, "/attacks/"+itoa(full.ID), nil, http.StatusNotFound, nil)
-	_ = c.pool.QueryRow(context.Background(), "SELECT count(*) FROM med_intakes WHERE user_id = $1 AND attack_id IS NULL", c.userID).Scan(&n)
+	_ = c.pool.QueryRow(context.Background(), "SELECT count(*) FROM med_intakes WHERE user_id = $1", c.userID).Scan(&n)
 
-	if n != 2 {
-		t.Fatalf("orphan intakes: %d", n)
+	if n != 0 {
+		t.Fatalf("intakes after delete: %d", n)
+	}
+
+	_ = c.pool.QueryRow(context.Background(),
+		"SELECT count(*) FROM reminders WHERE user_id = $1 AND kind = 'med_followup'", c.userID).Scan(&n)
+
+	if n != 0 {
+		t.Fatalf("followups after delete: %d", n)
+	}
+
+	c.do(http.MethodGet, "/medications", nil, http.StatusOK, &kit)
+
+	for _, m := range kit {
+		if m.DaysThisMonth != 0 {
+			t.Fatalf("days after delete: %+v", m)
+		}
 	}
 
 	// Свой триггер: дубликат без учёта регистра, частые триггеры первыми.

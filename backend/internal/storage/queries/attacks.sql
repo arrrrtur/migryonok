@@ -23,7 +23,7 @@ WHERE id = @id AND user_id = @user_id
 RETURNING *;
 
 -- name: DeleteAttack :execrows
--- Связи с триггерами удаляются каскадом, приёмы лекарств остаются без ссылки на приступ.
+-- Связи с триггерами и приёмы лекарств из приступа удаляются каскадом.
 DELETE FROM attacks WHERE id = @id AND user_id = @user_id;
 
 -- name: ListAttacksByDates :many
