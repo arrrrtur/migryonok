@@ -15,10 +15,15 @@ export function zoneOf(x: number, y: number, z: number): ZoneId {
   if (y > 0.8) return 'crown';
   if (z > 0.5 && y > 0.28) return ax < 0.14 ? 'fore_c' : (`fore${s}` as ZoneId);
   if (z > 0.7 && y > -0.05) return ax < 0.13 ? 'bridge' : (`eye${s}` as ZoneId);
-  if (z > 0.3 && y <= -0.05) return `face${s}` as ZoneId;
-  if (ax > 0.62 && y > -0.15 && z > -0.45) return `temple${s}` as ZoneId;
-  if (ax > 0.55 && y <= -0.15) return `ear${s}` as ZoneId;
-  if (z <= -0.3) return (y < -0.25 ? `neck${s}` : `occ${s}`) as ZoneId;
+  if (z > 0.3 && y <= -0.05) return (y > -0.36 ? `face${s}` : `jaw${s}`) as ZoneId;
+  // За ухом (сосцевидная область, ветви малого затылочного нерва): позади заднего края уха,
+  // от уровня виска до мочки.
+  if (ax > 0.55 && z <= -0.16 && z > -0.45 && y > -0.45 && y <= 0.55) return `behind_ear${s}` as ZoneId;
+  if (ax > 0.62 && y > -0.15 && z > -0.16) return `temple${s}` as ZoneId;
+  if (ax > 0.55 && y <= -0.15 && z > -0.16) return `ear${s}` as ZoneId;
+  // Шея сзади — ниже основания черепа; снизу спереди — челюсть.
+  if (y < -0.62) return (z <= -0.1 ? `nape${s}` : `jaw${s}`) as ZoneId;
+  if (z <= -0.3 || (z <= -0.16 && y < -0.15)) return (y < -0.25 ? `neck${s}` : `occ${s}`) as ZoneId;
   return `par${s}` as ZoneId;
 }
 
@@ -33,6 +38,19 @@ export function cycleZone(zones: Zone[], id: ZoneId): Zone[] {
   if (next === 0) return rest;
   const demoted = next === 2 ? rest.map((z) => (z.level === 2 ? { ...z, level: 1 as const } : z)) : rest;
   return [...demoted, { id, level: next as 1 | 2 }];
+}
+
+/** Отмечена вся голова: все зоны. */
+export const isWhole = (zones: Zone[]) => ZONE_IDS.every((id) => zones.some((z) => z.id === id));
+
+/**
+ * «Вся голова»: отмечает все зоны как «болит», уже отмеченные (и эпицентр) не меняет.
+ * Если вся голова уже отмечена — снимает все отметки.
+ */
+export function toggleWhole(zones: Zone[]): Zone[] {
+  if (isWhole(zones)) return [];
+  const missing = ZONE_IDS.filter((id) => !zones.some((z) => z.id === id));
+  return [...zones, ...missing.map((id) => ({ id, level: 1 as const }))];
 }
 
 export type Side = 'left' | 'right' | 'both' | 'center' | null;
@@ -56,10 +74,11 @@ export function zonesShort(zones: Zone[]): string {
   const ids = new Set(zones.map((z) => z.id));
   const group = (l: ZoneId, r: ZoneId, both: string) =>
     ids.has(l) && ids.has(r) ? both : ids.has(l) ? zoneName(l) : ids.has(r) ? zoneName(r) : null;
+  if (isWhole(zones)) return t.head.whole;
   const main = sortZones(zones)[0].id;
   if (main.startsWith('temple')) return group('temple_l', 'temple_r', 'Виски')!;
   if (main.startsWith('fore') || main === 'bridge') return 'Лоб';
-  if (main.startsWith('occ') || main.startsWith('neck')) return 'Затылок';
+  if (main.startsWith('occ') || main.startsWith('neck') || main.startsWith('nape')) return 'Затылок';
   if (main.startsWith('eye')) return group('eye_l', 'eye_r', 'Глаза')!;
   return zoneName(main);
 }

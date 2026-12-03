@@ -45,3 +45,15 @@ func TestBuild(t *testing.T) {
 		t.Fatalf("pages: %d, want ≥ 2", n)
 	}
 }
+
+func TestZoneNamesCoverAllZones(t *testing.T) {
+	for _, id := range diary.ZoneIDs {
+		if ZoneNames[id] == "" {
+			t.Errorf("нет подписи для зоны %q", id)
+		}
+	}
+
+	if len(ZoneNames) != len(diary.ZoneIDs) {
+		t.Errorf("подписей %d, зон %d", len(ZoneNames), len(diary.ZoneIDs))
+	}
+}

@@ -14,7 +14,8 @@ func TestValidateZones(t *testing.T) {
 	}{
 		{"пусто", nil, true},
 		{"висок и эпицентр в глазу", []Zone{{"temple_l", 1}, {"eye_l", 2}}, true},
-		{"все 19 зон", allZones(), true},
+		{"все зоны", allZones(), true},
+		{"за ухом, челюсть и шея", []Zone{{"behind_ear_l", 2}, {"jaw_r", 1}, {"nape_l", 1}}, true},
 		{"неизвестная зона", []Zone{{"nose", 1}}, false},
 		{"повтор", []Zone{{"crown", 1}, {"crown", 2}}, false},
 		{"два эпицентра", []Zone{{"fore_c", 2}, {"occ_l", 2}}, false},

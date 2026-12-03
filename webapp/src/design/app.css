@@ -774,6 +774,11 @@ button.med {
   fill: var(--mg-zone-epicenter);
 }
 
+.head-ear {
+  fill: color-mix(in srgb, var(--mg-hint) 18%, transparent);
+  pointer-events: none;
+}
+
 .head-outline {
   fill: none;
   stroke: color-mix(in srgb, var(--mg-hint) 45%, transparent);
@@ -809,6 +814,21 @@ button.med {
   background: var(--mg-zone-chip);
   color: var(--mg-zone-chip-ink);
   min-height: 32px;
+}
+
+.zl3 button.whole {
+  background: transparent;
+  color: var(--mg-text);
+  box-shadow: inset 0 0 0 1.5px var(--mg-zone-chip);
+}
+
+.zl3 button.whole.on {
+  background: var(--mg-zone-chip);
+  color: var(--mg-zone-chip-ink);
+}
+
+.zl3 .hint {
+  align-self: center;
 }
 
 .zl3 button.ep {
