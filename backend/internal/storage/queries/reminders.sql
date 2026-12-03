@@ -28,8 +28,10 @@ WHERE user_id = @user_id AND kind <> 'med_followup'
 ORDER BY id;
 
 -- name: CreateReminder :one
-INSERT INTO reminders (user_id, kind, local_time, days_mask, tz, medication_id, med_intake_id, next_fire_at)
-VALUES (@user_id, @kind, @local_time, @days_mask, @tz, sqlc.narg('medication_id'), sqlc.narg('med_intake_id'), @next_fire_at)
+INSERT INTO reminders (user_id, kind, local_time, days_mask, tz, medication_id, med_intake_id, next_fire_at,
+                       interval_days, last_dose_on, due_on)
+VALUES (@user_id, @kind, @local_time, @days_mask, @tz, sqlc.narg('medication_id'), sqlc.narg('med_intake_id'), @next_fire_at,
+        sqlc.narg('interval_days'), sqlc.narg('last_dose_on'), sqlc.narg('due_on'))
 RETURNING *;
 
 -- name: RetimeReminder :exec
@@ -45,6 +47,18 @@ SELECT * FROM reminders WHERE user_id = @user_id AND kind = @kind ORDER BY id LI
 SELECT * FROM reminders
 WHERE user_id = @user_id AND kind = 'preventive_med' AND medication_id = @medication_id;
 
+-- name: LockMedicationReminder :one
+-- Ответ на напоминание об уколе: блокируем строку до конца транзакции.
+SELECT * FROM reminders
+WHERE user_id = @user_id AND kind = 'preventive_med' AND medication_id = @medication_id
+FOR UPDATE;
+
+-- name: SetReminderDose :exec
+-- Отмечен приём или перенос «раз в N дней»: новые даты и next_fire_at из reminders.NextFor.
+UPDATE reminders
+SET last_dose_on = sqlc.narg('last_dose_on'), due_on = @due_on, next_fire_at = @next_fire_at, updated_at = now()
+WHERE id = @id;
+
 -- name: ListMedicationReminders :many
 SELECT * FROM reminders WHERE user_id = @user_id AND kind = 'preventive_med';
 
@@ -52,7 +66,8 @@ SELECT * FROM reminders WHERE user_id = @user_id AND kind = 'preventive_med';
 -- Новое время, маска или вкл/выкл: next_fire_at пересчитан в Go через reminders.NextFireAt.
 UPDATE reminders
 SET local_time = @local_time, days_mask = @days_mask, tz = @tz, next_fire_at = @next_fire_at,
-    enabled = @enabled, updated_at = now()
+    enabled = @enabled, interval_days = sqlc.narg('interval_days'), last_dose_on = sqlc.narg('last_dose_on'),
+    due_on = sqlc.narg('due_on'), updated_at = now()
 WHERE id = @id
 RETURNING *;
 

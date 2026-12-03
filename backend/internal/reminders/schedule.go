@@ -91,6 +91,12 @@ func NextFireAt(lt LocalTime, loc *time.Location, mask DaysMask, after time.Time
 	return time.Time{}, errors.New("reminders: next fire time not found")
 }
 
+// At — момент, когда в день day (полночь UTC, как date из БД) на часах в зоне loc будет lt.
+// Пропущенное и повторяющееся время обрабатывается как в NextFireAt.
+func At(day time.Time, lt LocalTime, loc *time.Location) time.Time {
+	return resolveWallClock(day.Year(), day.Month(), day.Day(), lt, loc).UTC()
+}
+
 // resolveWallClock переводит дату и время «на часах» в момент времени
 // с детерминированной обработкой пропущенных и повторяющихся часов.
 // time.Date для таких случаев результат не гарантирует, поэтому считаем сами.

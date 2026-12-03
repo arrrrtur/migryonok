@@ -100,3 +100,9 @@ export function longDay(date: string): string {
 
 /** Понедельник недели, в которую попадает дата. */
 export const weekStart = (date: DateTime) => date.startOf('week');
+
+/** «10 декабря» */
+export function dayMonth(date: string): string {
+  const d = DateTime.fromISO(date);
+  return `${d.day} ${t.monthsGen[d.month - 1]}`;
+}

@@ -49,11 +49,62 @@ func parseIDData(data, prefix string) (id int64, value string, ok bool) {
 
 var reliefAnswers = map[string]string{"full": "Да, прошло", "partial": "Частично", "none": "Нет"}
 
+// medTitle — «суматриптан 50 мг» для текста сообщения.
+func medTitle(name, dose string) string { return strings.TrimSpace(strings.ToLower(name) + " " + dose) }
+
 // followupText — «Вы приняли суматриптан 50 мг в 16:30. Помогло?»
 func followupText(name, dose string, at time.Time) string {
-	med := strings.TrimSpace(strings.ToLower(name) + " " + dose)
-	return fmt.Sprintf("Вы приняли %s в %s. Помогло?", med, at.Format("15:04"))
+	return fmt.Sprintf("Вы приняли %s в %s. Помогло?", medTitle(name, dose), at.Format("15:04"))
 }
+
+var monthsGen = [...]string{
+	"января", "февраля", "марта", "апреля", "мая", "июня",
+	"июля", "августа", "сентября", "октября", "ноября", "декабря",
+}
+
+// dayMonth — «1 декабря».
+func dayMonth(t time.Time) string { return fmt.Sprintf("%d %s", t.Day(), monthsGen[t.Month()-1]) }
+
+// doseEveText — накануне: «Завтра укол: эренумаб 140 мг. Прошло 27 дней с прошлого, 1 декабря.»
+// today и last — локальные даты (полночь UTC).
+func doseEveText(med string, last *time.Time, today time.Time) string {
+	s := "Завтра укол: " + med + "."
+	if last == nil || last.After(today) {
+		return s
+	}
+
+	n := int(today.Sub(*last).Hours() / 24)
+
+	verb := "Прошло"
+	if n%10 == 1 && n%100 != 11 {
+		verb = "Прошёл"
+	}
+
+	return fmt.Sprintf("%s %s %d %s с прошлого, %s.", s, verb, n, daysWord(n), dayMonth(*last))
+}
+
+// doseDayText — в день приёма: «Сегодня день укола: эренумаб 140 мг.»
+func doseDayText(med string) string { return "Сегодня день укола: " + med + "." }
+
+// doseTakenReply — после «Сделал(а)»: «Записал. Следующий укол — 26 января.»
+// Если укол был раньше сегодняшнего дня, называем и его дату.
+func doseTakenReply(day, today, next time.Time) string {
+	if day.Equal(today) {
+		return "Записал. Следующий укол — " + dayMonth(next) + "."
+	}
+
+	return "Записал укол " + dayMonth(day) + ". Следующий — " + dayMonth(next) + "."
+}
+
+const (
+	doseTomorrowReply = "Хорошо, напомню завтра."
+	doseEarlierPrompt = "Когда сделали укол?"
+	doseGoneReply     = "Это напоминание уже выключено. Расписание можно поменять в аптечке."
+	doseErrorReply    = "Не получилось записать. Отметьте укол в аптечке."
+)
+
+// doseAgo — подписи кнопок «Сделал(а) раньше»: сколько дней назад.
+var doseAgo = [...]string{1: "Вчера", 2: "2 дня назад", 3: "3 дня назад"}
 
 func reliefReply(relief, name string) string {
 	switch relief {

@@ -2,10 +2,11 @@ import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { keys, useMedications } from '../api/hooks';
-import type { Medication } from '../api/types';
+import type { MedReminder, Medication } from '../api/types';
 import { PillIcon } from '../components/PillIcon';
 import { Card, EmptyState, Label, Query, Toggle } from '../components/ui';
 import { t } from '../i18n/ru';
+import { dayMonth } from '../lib/time';
 import { useBackButton, useMainButton } from '../telegram/buttons';
 
 function doseLine(m: Medication) {
@@ -35,6 +36,15 @@ function MedRow({ m, i }: { m: Medication; i: number }) {
   );
 }
 
+/** «ежедневно, 09:00» или «раз в 28 дней · следующий 10 декабря». */
+function schedule(rem: MedReminder): string | null {
+  if (rem.interval_days) {
+    return [t.kit.every(rem.interval_days), rem.next_dose_on ? t.kit.nextDose(dayMonth(rem.next_dose_on)) : null]
+      .filter(Boolean).join(' · ');
+  }
+  return rem.enabled ? t.kit.daily(rem.local_time) : null;
+}
+
 function PreventiveRow({ m, i }: { m: Medication; i: number }) {
   const nav = useNavigate();
   const qc = useQueryClient();
@@ -45,10 +55,11 @@ function PreventiveRow({ m, i }: { m: Medication; i: number }) {
       <button type="button" className="grow linkbtn" style={{ color: 'inherit', textAlign: 'left' }}
         onClick={() => nav(`/kit/${m.id}`)}>
         {m.name}
-        <div className="hint">{[m.dose, rem.enabled ? t.kit.daily(rem.local_time) : null].filter(Boolean).join(' · ')}</div>
+        <div className="hint">{[m.dose, schedule(rem)].filter(Boolean).join(' · ')}</div>
       </button>
       <Toggle on={rem.enabled} label={t.kit.remind} onChange={async (enabled) => {
-        await api.setMedicationReminder(m.id, { ...rem, enabled });
+        // Только включение: режим и даты «раз в N дней» backend сохраняет.
+        await api.setMedicationReminder(m.id, { enabled, local_time: rem.local_time });
         await qc.invalidateQueries({ queryKey: keys.medications });
       }} />
     </div>

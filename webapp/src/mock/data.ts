@@ -12,6 +12,12 @@ export const mockMedications: Medication[] = [
   { id: 2, name: 'Ибупрофен', dose: '400 мг', kind: 'nsaid', monthly_limit_days: 15, archived: false, days_this_month: 0, last_taken_at: null, reminder: null },
   { id: 3, name: 'Парацетамол', dose: '500 мг', kind: 'analgesic', monthly_limit_days: 15, archived: false, days_this_month: 0, last_taken_at: null, reminder: null },
   { id: 4, name: 'Магний B6', dose: '1 таб.', kind: 'preventive', monthly_limit_days: null, archived: false, days_this_month: 0, last_taken_at: null, reminder: { enabled: true, local_time: '09:00' } },
+  // Укол раз в 28 дней с курсом с 1 октября: карточка «было — стало» в «Динамике».
+  {
+    id: 5, name: 'Эренумаб', dose: '140 мг', kind: 'preventive', monthly_limit_days: null, archived: false,
+    days_this_month: 0, last_taken_at: null, course_started_on: '2026-10-01', course_ended_on: null,
+    reminder: { enabled: true, local_time: '10:00', interval_days: 28, last_dose_on: '2026-11-12', next_dose_on: '2026-12-10' },
+  },
 ];
 
 export const mockTriggers: Trigger[] = [
@@ -55,6 +61,26 @@ export const novemberAttacks: SeedAttack[] = [
   { date: '2026-11-27', start: '16:10', minutes: 320, bucket: '4to72h', intensity: 7, zones: [['temple_l', 2], ['fore_l', 1], ['eye_l', 1]], character: ['pulsating'], triggers: [1, 3], med: { id: 1, at: '16:30', relief: 'full' }, note: 'Сидел до трёх ночи над проектом' },
   { date: '2026-11-28', start: '12:00', minutes: 120, bucket: '1to4h', intensity: 4, zones: forehead, character: ['pressing'], triggers: [7], med: { id: 3, at: '12:20', relief: 'none' } },
 ];
+
+/** Приступы июля–августа (до курса эренумаба): чаще, чем осенью. До 25-го, чтобы не попасть в окно «3 месяца». */
+export function summerAttacks(): SeedAttack[] {
+  const days: Record<string, number[]> = {
+    '2026-07': [1, 2, 4, 6, 7, 9, 11, 13, 14, 16, 18, 20, 22, 24],
+    '2026-08': [1, 2, 3, 5, 7, 8, 10, 12, 13, 15, 17, 19, 21, 23, 25],
+  };
+  return Object.entries(days).flatMap(([month, list]) =>
+    list.map((d, i) => ({
+      date: `${month}-${String(d).padStart(2, '0')}`,
+      start: '14:00',
+      minutes: 180,
+      bucket: '1to4h' as const,
+      intensity: 5 + (i % 3),
+      zones: i % 2 ? temples : forehead,
+      character: ['pulsating' as const],
+      triggers: [1 + (i % 3)],
+    })),
+  );
+}
 
 /** Приступы сентября–октября: детерминированный набор для графиков динамики. */
 export function earlierAttacks(): SeedAttack[] {

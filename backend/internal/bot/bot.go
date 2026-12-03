@@ -17,6 +17,7 @@ const (
 	reliefPrefix     = "relief:"
 	preventivePrefix = "took:"
 	deletePrefix     = "delete:"
+	dosePrefix       = "dose:"
 )
 
 type Bot struct {
@@ -44,6 +45,7 @@ func New(o Options) (*Bot, error) {
 		tgbot.WithCallbackQueryDataHandler(attackEndPrefix, tgbot.MatchTypePrefix, b.onAttackEnd),
 		tgbot.WithCallbackQueryDataHandler(reliefPrefix, tgbot.MatchTypePrefix, b.onRelief),
 		tgbot.WithCallbackQueryDataHandler(preventivePrefix, tgbot.MatchTypePrefix, b.onPreventiveTaken),
+		tgbot.WithCallbackQueryDataHandler(dosePrefix, tgbot.MatchTypePrefix, b.onDose),
 	}
 	if o.WebhookSecret != "" {
 		opts = append(opts, tgbot.WithWebhookSecretToken(o.WebhookSecret))

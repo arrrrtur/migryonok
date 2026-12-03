@@ -114,7 +114,7 @@ func (w *Worker) Tick(ctx context.Context) error {
 			continue
 		}
 
-		next, err := nextAfter(r, now)
+		next, err := NextFor(r, now)
 		if err != nil {
 			w.Log.Error("next fire", "id", r.ID, "err", err)
 
@@ -135,25 +135,6 @@ func (w *Worker) Tick(ctx context.Context) error {
 	}
 
 	return nil
-}
-
-func nextAfter(r db.Reminder, now time.Time) (time.Time, error) {
-	loc, err := time.LoadLocation(r.Tz)
-	if err != nil {
-		return time.Time{}, err
-	}
-
-	lt, err := FromPgTime(r.LocalTime)
-	if err != nil {
-		return time.Time{}, err
-	}
-
-	mask, err := DaysMaskFromDB(r.DaysMask)
-	if err != nil {
-		return time.Time{}, err
-	}
-
-	return NextFireAt(lt, loc, mask, now)
 }
 
 // FromPgTime переводит postgres time в LocalTime.

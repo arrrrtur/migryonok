@@ -25,8 +25,29 @@ export interface Medication {
   days_this_month: number;
   /** Последний приём (для кнопки «Принял …» в тихом режиме). */
   last_taken_at: string | null;
-  /** Ежедневное напоминание для профилактики. */
-  reminder: { enabled: boolean; local_time: string } | null;
+  /** Напоминание для профилактики: каждый день или «раз в N дней». */
+  reminder: MedReminder | null;
+  /** Курс профилактики (YYYY-MM-DD); null — не указан / идёт. */
+  course_started_on?: string | null;
+  course_ended_on?: string | null;
+}
+
+export interface MedReminder {
+  enabled: boolean;
+  local_time: string;
+  /** Режим «раз в N дней»; null — каждый день. */
+  interval_days?: number | null;
+  /** Последний и ближайший приём в режиме «раз в N дней». */
+  last_dose_on?: string | null;
+  next_dose_on?: string | null;
+}
+
+/** Тело PUT /medications/{id}/reminder. Без interval_days режим не меняется. */
+export interface MedReminderInput {
+  enabled: boolean;
+  local_time: string;
+  interval_days?: number | null;
+  last_dose_on?: string;
 }
 
 export interface MedicationInput {
@@ -35,6 +56,8 @@ export interface MedicationInput {
   kind: MedKind;
   monthly_limit_days?: number | null;
   archived?: boolean;
+  course_started_on?: string | null;
+  course_ended_on?: string | null;
 }
 
 export interface OnboardingInput {
@@ -179,6 +202,24 @@ export interface Stats {
   effectiveness: { medication: string; helped: number; total: number }[];
   /** 15+ дней с болью три месяца подряд: мягкая подсказка обсудить с врачом. */
   chronic_hint: boolean;
+  /** «Было — стало» по курсам профилактики; не зависит от периода. */
+  courses?: Course[];
+}
+
+export interface Course {
+  medication_id: number;
+  medication: string;
+  started_on: string;
+  ended_on: string | null;
+  course_days: number;
+  /** Дней с болью в месяц до курса; null — дневник до курса вёлся меньше месяца. */
+  before_per_month: number | null;
+  after_per_month: number;
+  /** Изменение, %: отрицательное — дней с болью меньше. */
+  change_pct: number | null;
+  bars: { start: string; label: string; pain_days: number; avg_intensity: number | null; on_course: boolean; partial: boolean }[];
+  /** Примерно месяцев до 3 месяцев курса; 0 — уже прошло. */
+  months_to_review: number;
 }
 
 export interface DailyReminder {

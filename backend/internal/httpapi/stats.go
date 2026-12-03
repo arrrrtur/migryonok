@@ -108,7 +108,13 @@ func (s *Server) getStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, st)
+	cs, err := courses(ctx, db.New(s.Pool), u.ID, in.Today, in.First)
+	if err != nil {
+		s.fail(w, r, "courses", err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, statsJSON{Stats: st, Courses: cs})
 }
 
 // dateOnly — дата без времени из строки YYYY-MM-DD.

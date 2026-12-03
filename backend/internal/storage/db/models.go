@@ -62,14 +62,16 @@ type MedIntake struct {
 }
 
 type Medication struct {
-	ID               int64     `json:"id"`
-	UserID           int64     `json:"user_id"`
-	Name             string    `json:"name"`
-	Class            string    `json:"class"`
-	DefaultDose      string    `json:"default_dose"`
-	Archived         bool      `json:"archived"`
-	CreatedAt        time.Time `json:"created_at"`
-	MonthlyLimitDays *int16    `json:"monthly_limit_days"`
+	ID               int64      `json:"id"`
+	UserID           int64      `json:"user_id"`
+	Name             string     `json:"name"`
+	Class            string     `json:"class"`
+	DefaultDose      string     `json:"default_dose"`
+	Archived         bool       `json:"archived"`
+	CreatedAt        time.Time  `json:"created_at"`
+	MonthlyLimitDays *int16     `json:"monthly_limit_days"`
+	CourseStartedOn  *time.Time `json:"course_started_on"`
+	CourseEndedOn    *time.Time `json:"course_ended_on"`
 }
 
 type Reminder struct {
@@ -87,6 +89,9 @@ type Reminder struct {
 	CreatedAt    time.Time   `json:"created_at"`
 	UpdatedAt    time.Time   `json:"updated_at"`
 	AttackID     *int64      `json:"attack_id"`
+	IntervalDays *int16      `json:"interval_days"`
+	LastDoseOn   *time.Time  `json:"last_dose_on"`
+	DueOn        *time.Time  `json:"due_on"`
 }
 
 type Trigger struct {
