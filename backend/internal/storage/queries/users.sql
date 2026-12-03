@@ -30,5 +30,11 @@ DELETE FROM users WHERE id = @id;
 UPDATE users SET notify_med_followup = @notify_med_followup, notify_pressure = @notify_pressure, updated_at = now()
 WHERE id = @id;
 
+-- name: SetUserCheckinFactors :exec
+UPDATE users SET notify_checkin_factors = @notify_checkin_factors, updated_at = now() WHERE id = @id;
+
+-- name: SetUserMissedAskedThrough :exec
+UPDATE users SET missed_asked_through = @missed_asked_through::date, updated_at = now() WHERE id = @id;
+
 -- name: SetUserTrackCycle :exec
 UPDATE users SET track_cycle = @track_cycle, updated_at = now() WHERE id = @id;

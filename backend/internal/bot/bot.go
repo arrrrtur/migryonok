@@ -17,6 +17,8 @@ const (
 	reliefPrefix     = "relief:"
 	preventivePrefix = "took:"
 	deletePrefix     = "delete:"
+	missedPrefix     = "missed:"
+	factorPrefix     = "factor:"
 )
 
 type Bot struct {
@@ -44,6 +46,8 @@ func New(o Options) (*Bot, error) {
 		tgbot.WithCallbackQueryDataHandler(attackEndPrefix, tgbot.MatchTypePrefix, b.onAttackEnd),
 		tgbot.WithCallbackQueryDataHandler(reliefPrefix, tgbot.MatchTypePrefix, b.onRelief),
 		tgbot.WithCallbackQueryDataHandler(preventivePrefix, tgbot.MatchTypePrefix, b.onPreventiveTaken),
+		tgbot.WithCallbackQueryDataHandler(missedPrefix, tgbot.MatchTypePrefix, b.onMissed),
+		tgbot.WithCallbackQueryDataHandler(factorPrefix, tgbot.MatchTypePrefix, b.onFactor),
 	}
 	if o.WebhookSecret != "" {
 		opts = append(opts, tgbot.WithWebhookSecretToken(o.WebhookSecret))

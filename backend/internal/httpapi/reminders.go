@@ -27,6 +27,8 @@ type remindersJSON struct {
 	WeeklySummary toggleJSON `json:"weekly_summary"`
 	MedFollowup   toggleJSON `json:"med_followup"`
 	Pressure      toggleJSON `json:"pressure"`
+	// CheckinFactors — вопросы о сне и стрессе после «Не болит» в вечернем чек-ине.
+	CheckinFactors toggleJSON `json:"checkin_factors"`
 	// NextCheckinAt — ближайшая отправка вопроса в UTC; nil, если выключен.
 	NextCheckinAt *time.Time `json:"next_checkin_at"`
 }
@@ -37,9 +39,10 @@ type remindersPatch struct {
 		LocalTime *string `json:"local_time"`
 		DaysMask  *int16  `json:"days_mask"`
 	} `json:"daily_checkin"`
-	WeeklySummary *toggleJSON `json:"weekly_summary"`
-	MedFollowup   *toggleJSON `json:"med_followup"`
-	Pressure      *toggleJSON `json:"pressure"`
+	WeeklySummary  *toggleJSON `json:"weekly_summary"`
+	MedFollowup    *toggleJSON `json:"med_followup"`
+	Pressure       *toggleJSON `json:"pressure"`
+	CheckinFactors *toggleJSON `json:"checkin_factors"`
 }
 
 // recurring — регулярное напоминание вида kind или значения по умолчанию, если строки нет.
@@ -72,11 +75,12 @@ func (s *Server) remindersState(r *http.Request, q *db.Queries) (remindersJSON, 
 
 	lt, _ := reminders.FromPgTime(daily.LocalTime)
 	out := remindersJSON{
-		Tz:            u.Tz,
-		DailyCheckin:  dailyJSON{Enabled: found && daily.Enabled, LocalTime: lt.String(), DaysMask: daily.DaysMask},
-		WeeklySummary: toggleJSON{Enabled: weeklyFound && weekly.Enabled},
-		MedFollowup:   toggleJSON{Enabled: u.NotifyMedFollowup},
-		Pressure:      toggleJSON{Enabled: u.NotifyPressure},
+		Tz:             u.Tz,
+		DailyCheckin:   dailyJSON{Enabled: found && daily.Enabled, LocalTime: lt.String(), DaysMask: daily.DaysMask},
+		WeeklySummary:  toggleJSON{Enabled: weeklyFound && weekly.Enabled},
+		MedFollowup:    toggleJSON{Enabled: u.NotifyMedFollowup},
+		Pressure:       toggleJSON{Enabled: u.NotifyPressure},
+		CheckinFactors: toggleJSON{Enabled: u.NotifyCheckinFactors},
 	}
 
 	if out.DailyCheckin.Enabled {
@@ -155,6 +159,13 @@ func (s *Server) patchReminders(w http.ResponseWriter, r *http.Request) {
 			}
 
 			if err := q.SetUserNotify(ctx, db.SetUserNotifyParams{ID: u.ID, NotifyMedFollowup: med, NotifyPressure: pressure}); err != nil {
+				return err
+			}
+		}
+
+		if in.CheckinFactors != nil {
+			err := q.SetUserCheckinFactors(ctx, db.SetUserCheckinFactorsParams{ID: u.ID, NotifyCheckinFactors: in.CheckinFactors.Enabled})
+			if err != nil {
 				return err
 			}
 		}

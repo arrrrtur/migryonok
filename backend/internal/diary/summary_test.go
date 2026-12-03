@@ -140,9 +140,9 @@ func TestDayLogs(t *testing.T) {
 	d := Days{
 		Pains: []DayPain{{date("2026-11-10"), 5}},
 		Logs: []DayLog{
-			{date("2026-11-10"), false}, // приступ важнее ответа «не болела»
-			{date("2026-11-11"), true},  // «болела» без приступа — день с болью
-			{date("2026-11-12"), false},
+			{Date: date("2026-11-10"), HadHeadache: false}, // приступ важнее ответа «не болела»
+			{Date: date("2026-11-11"), HadHeadache: true},  // «болела» без приступа — день с болью
+			{Date: date("2026-11-12"), HadHeadache: false},
 		},
 	}
 	pain := d.PainByDay()

@@ -17,6 +17,8 @@ export interface DiaryInput {
   today: string;
   /** Дни, когда в чек-ине ответили «не болела». */
   painFreeDays?: Set<string>;
+  /** Сон и стресс из вечернего чек-ина по датам. */
+  dayFactors?: Map<string, { sleep_hours?: number; stress?: number }>;
   /** Дата регистрации: серия не длиннее срока ведения дневника. */
   since?: string;
   /** Отслеживание цикла и даты начала месячных. */
@@ -149,6 +151,7 @@ export function computeCalendar(d: DiaryInput, month: string): CalendarMonth {
       attacks: inMonth
         .filter((a) => a.local_date === date)
         .sort((a, b) => a.started_at.localeCompare(b.started_at)),
+      ...d.dayFactors?.get(date),
     });
   }
   const values = [...pain.values()];

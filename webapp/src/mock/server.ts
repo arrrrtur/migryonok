@@ -9,7 +9,8 @@ import type {
 import { computeCalendar, computeStats, computeToday, medDaysThisMonth, type DiaryInput } from '../lib/diary';
 import { now, setFixedNow } from '../lib/time';
 import {
-  earlierAttacks, MOCK_NOW, MOCK_TZ, mockMedications, mockTriggers, novemberAttacks, type SeedAttack,
+  earlierAttacks, MOCK_NOW, MOCK_TZ, mockDayFactors, mockMedications, mockPainFreeDays, mockTriggers, novemberAttacks,
+  type SeedAttack,
 } from './data';
 
 setFixedNow(MOCK_NOW);
@@ -41,6 +42,7 @@ const reminders: ReminderSettings = {
   weekly_summary: { enabled: true },
   med_followup: { enabled: true },
   pressure: { enabled: false },
+  checkin_factors: { enabled: true },
   next_checkin_at: null,
 };
 
@@ -101,6 +103,8 @@ const diary = (): DiaryInput => ({
   triggers,
   today: now().setZone(me.tz).toISODate()!,
   since: '2026-09-01',
+  painFreeDays: mockPainFreeDays,
+  dayFactors: mockDayFactors,
   trackCycle: me.track_cycle,
   cycleStarts,
 });
@@ -196,6 +200,7 @@ function patchReminders(p: ReminderPatch): ReminderSettings {
   if (p.weekly_summary) reminders.weekly_summary = p.weekly_summary;
   if (p.med_followup) reminders.med_followup = p.med_followup;
   if (p.pressure) reminders.pressure = p.pressure;
+  if (p.checkin_factors) reminders.checkin_factors = p.checkin_factors;
   return reminders;
 }
 

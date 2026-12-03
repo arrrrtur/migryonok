@@ -8,10 +8,12 @@ package db
 import (
 	"context"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const dayLogs = `-- name: DayLogs :many
-SELECT local_date, had_headache FROM day_logs
+SELECT local_date, had_headache, sleep_hours, stress FROM day_logs
 WHERE user_id = $1 AND local_date BETWEEN $2 AND $3
 `
 
@@ -22,8 +24,10 @@ type DayLogsParams struct {
 }
 
 type DayLogsRow struct {
-	LocalDate   time.Time `json:"local_date"`
-	HadHeadache bool      `json:"had_headache"`
+	LocalDate   time.Time      `json:"local_date"`
+	HadHeadache bool           `json:"had_headache"`
+	SleepHours  pgtype.Numeric `json:"sleep_hours"`
+	Stress      *int16         `json:"stress"`
 }
 
 func (q *Queries) DayLogs(ctx context.Context, arg DayLogsParams) ([]DayLogsRow, error) {
@@ -35,7 +39,12 @@ func (q *Queries) DayLogs(ctx context.Context, arg DayLogsParams) ([]DayLogsRow,
 	items := []DayLogsRow{}
 	for rows.Next() {
 		var i DayLogsRow
-		if err := rows.Scan(&i.LocalDate, &i.HadHeadache); err != nil {
+		if err := rows.Scan(
+			&i.LocalDate,
+			&i.HadHeadache,
+			&i.SleepHours,
+			&i.Stress,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -44,6 +53,103 @@ func (q *Queries) DayLogs(ctx context.Context, arg DayLogsParams) ([]DayLogsRow,
 		return nil, err
 	}
 	return items, nil
+}
+
+const fillPainFreeDays = `-- name: FillPainFreeDays :execrows
+INSERT INTO day_logs (user_id, local_date, had_headache)
+SELECT $1::bigint, d::date, false
+FROM generate_series($2::date, $3::date, interval '1 day') AS d
+WHERE NOT EXISTS (SELECT 1 FROM attacks a WHERE a.user_id = $1::bigint AND a.local_date = d::date)
+ON CONFLICT (user_id, local_date) DO NOTHING
+`
+
+type FillPainFreeDaysParams struct {
+	UserID   int64     `json:"user_id"`
+	FromDate time.Time `json:"from_date"`
+	ToDate   time.Time `json:"to_date"`
+}
+
+// «Все дни без боли»: одной командой и только за дни без данных — то, что пользователь
+// успел отметить сам (приступ или ответ), не перезаписывается.
+func (q *Queries) FillPainFreeDays(ctx context.Context, arg FillPainFreeDaysParams) (int64, error) {
+	result, err := q.db.Exec(ctx, fillPainFreeDays, arg.UserID, arg.FromDate, arg.ToDate)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const knownDays = `-- name: KnownDays :many
+SELECT a.local_date FROM attacks a
+WHERE a.user_id = $1::bigint AND a.local_date BETWEEN $2::date AND $3::date
+UNION
+SELECT l.local_date FROM day_logs l
+WHERE l.user_id = $1::bigint AND l.local_date BETWEEN $2::date AND $3::date
+`
+
+type KnownDaysParams struct {
+	UserID   int64     `json:"user_id"`
+	FromDate time.Time `json:"from_date"`
+	ToDate   time.Time `json:"to_date"`
+}
+
+// Дни, о которых что-то известно: приступ или ответ чек-ина. Для вопроса о пропущенных днях.
+func (q *Queries) KnownDays(ctx context.Context, arg KnownDaysParams) ([]time.Time, error) {
+	rows, err := q.db.Query(ctx, knownDays, arg.UserID, arg.FromDate, arg.ToDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []time.Time{}
+	for rows.Next() {
+		var local_date time.Time
+		if err := rows.Scan(&local_date); err != nil {
+			return nil, err
+		}
+		items = append(items, local_date)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setDayLogSleep = `-- name: SetDayLogSleep :execrows
+UPDATE day_logs SET sleep_hours = $1::float8, updated_at = now()
+WHERE user_id = $2 AND local_date = $3
+`
+
+type SetDayLogSleepParams struct {
+	SleepHours float64   `json:"sleep_hours"`
+	UserID     int64     `json:"user_id"`
+	LocalDate  time.Time `json:"local_date"`
+}
+
+func (q *Queries) SetDayLogSleep(ctx context.Context, arg SetDayLogSleepParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setDayLogSleep, arg.SleepHours, arg.UserID, arg.LocalDate)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setDayLogStress = `-- name: SetDayLogStress :execrows
+UPDATE day_logs SET stress = $1::smallint, updated_at = now()
+WHERE user_id = $2 AND local_date = $3
+`
+
+type SetDayLogStressParams struct {
+	Stress    int16     `json:"stress"`
+	UserID    int64     `json:"user_id"`
+	LocalDate time.Time `json:"local_date"`
+}
+
+func (q *Queries) SetDayLogStress(ctx context.Context, arg SetDayLogStressParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setDayLogStress, arg.Stress, arg.UserID, arg.LocalDate)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertDayLog = `-- name: UpsertDayLog :exec

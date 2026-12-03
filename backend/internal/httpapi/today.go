@@ -59,7 +59,9 @@ func loadDays(ctx context.Context, q *db.Queries, userID int64, from, to time.Ti
 	}
 
 	for _, l := range logs {
-		d.Logs = append(d.Logs, diary.DayLog{Date: l.LocalDate, HadHeadache: l.HadHeadache})
+		d.Logs = append(d.Logs, diary.DayLog{
+			Date: l.LocalDate, HadHeadache: l.HadHeadache, SleepHours: numericPtr(l.SleepHours), Stress: l.Stress,
+		})
 	}
 
 	return d, nil

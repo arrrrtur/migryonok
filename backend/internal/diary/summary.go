@@ -34,10 +34,12 @@ type DayIntake struct {
 	Kind string
 }
 
-// DayLog — ответ на ежедневный вопрос.
+// DayLog — ответ на ежедневный вопрос; сон (часы) и стресс (0–3) — если на них ответили.
 type DayLog struct {
 	Date        Date
 	HadHeadache bool
+	SleepHours  *float64
+	Stress      *int16
 }
 
 // Days — входные данные подсчётов за период.
