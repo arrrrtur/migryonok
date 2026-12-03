@@ -2,7 +2,7 @@
 
 ## 1. Backend
 
-- [x] 1.1 Миграция: `impact`, `aura_types`, `aura_duration`, `aura_timing`, CHECK симптомов с `vomiting` и `worse_on_activity`; Down убирает новые значения
+- [x] 1.1 Миграция (имя с временной меткой, goose с out-of-order): `impact`, `aura_types`, `aura_duration`, `aura_timing`, CHECK симптомов с `vomiting` и `worse_on_activity`; Down убирает новые значения
 - [x] 1.2 Запросы CreateAttack/UpdateAttack с новыми полями, `make sqlc`
 - [x] 1.3 `diary`: списки значений, `HasAura`, `WarnPills` с 8 дней без триптанов, табличные тесты
 - [x] 1.4 `httpapi`: поля в `attackJSON`/`attackInput`, проверка, PATCH (явный null очищает), тесты
