@@ -1519,6 +1519,135 @@ button.med {
   color-scheme: dark;
 }
 
+/* ---------- к врачу ---------- */
+.vq {
+  width: 100%;
+  min-height: var(--mg-touch);
+  border: 0;
+  background: none;
+  color: var(--mg-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vq .box {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 2px solid var(--mg-hint);
+  display: grid;
+  place-items: center;
+  color: var(--mg-button-text);
+  font: 700 14px var(--mg-font-text);
+}
+
+.vq.done .box {
+  background: var(--mg-button);
+  border-color: var(--mg-button);
+}
+
+.vq.done .grow {
+  color: var(--mg-hint);
+  text-decoration: line-through;
+}
+
+.vi {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--mg-secondary-bg);
+}
+
+.vlink {
+  padding-top: 10px;
+}
+
+.vlink .url {
+  word-break: break-all;
+  user-select: all;
+}
+
+.vlink .chips {
+  margin-top: 10px;
+}
+
+.midas-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--mg-secondary-bg);
+  margin-bottom: var(--mg-space-gap);
+}
+
+.midas-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--mg-button);
+}
+
+.midas-step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  margin: 18px 0 8px;
+}
+
+.midas-step button {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--mg-secondary-bg);
+  color: var(--mg-link);
+  font: 700 26px var(--mg-font-text);
+  cursor: pointer;
+}
+
+.midas-val {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.midas-val input {
+  width: 96px;
+  border: 0;
+  background: none;
+  color: var(--mg-text);
+  text-align: center;
+  font: var(--mg-type-number-x-l);
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.midas-val input::-webkit-inner-spin-button,
+.midas-val input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.midas-val small {
+  color: var(--mg-hint);
+}
+
+.midas-prev .row {
+  margin-top: 4px;
+}
+
+.midas-done .display {
+  margin: 6px 0;
+}
+
+.inp input[type='datetime-local'] {
+  max-width: 230px;
+}
+
 /* ---------- динамика: «было — стало» курса профилактики ---------- */
 .course .vs {
   display: flex;

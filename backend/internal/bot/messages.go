@@ -70,6 +70,8 @@ func (b *Bot) SendReminder(ctx context.Context, r db.Reminder) error {
 		err = b.weekly(ctx, r, p)
 	case "preventive_med":
 		err = b.preventive(ctx, r, p)
+	case "visit_prep":
+		err = b.visitPrep(ctx, r, p)
 	default:
 		p.Text = "Напоминание от Мигрёнка"
 	}
@@ -349,4 +351,21 @@ func (b *Bot) onPreventiveTaken(ctx context.Context, api *tgbot.Bot, u *models.U
 	}
 
 	b.editOrSend(ctx, cq, "Записал приём ✓", nil)
+}
+
+// visitPrep — за 3 дня до приёма: собрать отчёт и пройти MIDAS.
+func (b *Bot) visitPrep(ctx context.Context, r db.Reminder, p *tgbot.SendMessageParams) error {
+	v, err := db.New(b.pool).GetDoctorVisit(ctx, r.UserID)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && !v.VisitAt.After(r.NextFireAt) {
+		return errSkip // дату удалили или перенесли
+	}
+
+	if err != nil {
+		return err
+	}
+
+	p.Text = visitPrepText(v.VisitAt.In(loadLocation(v.Tz)))
+	p.ReplyMarkup = keyboard(b.webAppButton("К врачу", "visit"))
+
+	return nil
 }

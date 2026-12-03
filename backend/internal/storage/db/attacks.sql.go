@@ -80,6 +80,26 @@ func (q *Queries) ClearAttackTriggers(ctx context.Context, attackID int64) error
 	return err
 }
 
+const countImpactDays = `-- name: CountImpactDays :one
+SELECT count(DISTINCT local_date)::bigint FROM attacks
+WHERE user_id = $1 AND local_date BETWEEN $2 AND $3
+  AND impact IN ('reduced', 'bedridden')
+`
+
+type CountImpactDaysParams struct {
+	UserID   int64     `json:"user_id"`
+	FromDate time.Time `json:"from_date"`
+	ToDate   time.Time `json:"to_date"`
+}
+
+// Дни, когда боль мешала делам («с трудом» или «не мог(ла)»): подсказка в опроснике MIDAS.
+func (q *Queries) CountImpactDays(ctx context.Context, arg CountImpactDaysParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countImpactDays, arg.UserID, arg.FromDate, arg.ToDate)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createAttack = `-- name: CreateAttack :one
 INSERT INTO attacks (
     user_id, started_at, ended_at, tz, local_date, intensity, duration_bucket, zones, side_pattern,

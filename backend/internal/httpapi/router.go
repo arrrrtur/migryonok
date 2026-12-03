@@ -22,7 +22,9 @@ type Server struct {
 	BotWebhook http.Handler
 	// Reports отправляет PDF-отчёт в чат (бот).
 	Reports ReportSender
-	Now     func() time.Time
+	// PublicURL — публичный адрес сервиса (WEBAPP_URL) для ссылок врачу; пусто — только путь.
+	PublicURL string
+	Now       func() time.Time
 
 	reportLimit cooldown
 }
@@ -41,6 +43,13 @@ func (s *Server) Router() http.Handler {
 	if s.BotWebhook != nil {
 		r.Handle("/telegram/webhook", s.BotWebhook)
 	}
+
+	// Страница врача по ссылке: без initData, доступ только по токену (не под /api).
+	r.Route("/d/{token}", func(r chi.Router) {
+		r.Use(publicHeaders)
+		r.Get("/", s.doctorPage)
+		r.Get("/pdf", s.doctorPDF)
+	})
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(Auth(s.BotToken, s.InitDataTTL, s.Now))
@@ -63,6 +72,18 @@ func (s *Server) Router() http.Handler {
 		r.Get("/stats", s.getStats)
 		r.Post("/reports/pdf", s.postReport)
 
+		r.Get("/midas", s.getMidas)
+		r.Post("/midas", s.postMidas)
+		r.Get("/visit", s.getVisit)
+		r.Put("/visit", s.putVisit)
+		r.Delete("/visit", s.deleteVisit)
+		r.Post("/visit/questions", s.postQuestion)
+		r.Delete("/visit/questions", s.deleteDoneQuestions)
+		r.Patch("/visit/questions/{id}", s.patchQuestion)
+		r.Delete("/visit/questions/{id}", s.deleteQuestion)
+		r.Get("/doctor-link", s.getDoctorLink)
+		r.Post("/doctor-link", s.postDoctorLink)
+		r.Delete("/doctor-link", s.deleteDoctorLink)
 		r.Put("/cycle/starts/{date}", s.putCycleStart)
 		r.Delete("/cycle/starts/{date}", s.deleteCycleStart)
 

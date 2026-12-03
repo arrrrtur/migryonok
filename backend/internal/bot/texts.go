@@ -153,6 +153,12 @@ func daysWord(n int) string {
 	}
 }
 
+// visitPrepText — «Через 3 дня приём у врача: 15 декабря, 11:00. …» (at — в зоне приёма).
+func visitPrepText(at time.Time) string {
+	return fmt.Sprintf("Через 3 дня приём у врача: %s, %s. Соберите отчёт и пройдите MIDAS, если давно не проходили.",
+		dayMonth(at), at.Format("15:04"))
+}
+
 // Ответы на вопрос о пропущенных днях.
 const (
 	missedNone    = "none"

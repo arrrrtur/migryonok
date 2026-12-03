@@ -47,6 +47,7 @@ type Data struct {
 	Stats     diary.Stats
 	PillDays  []MonthDays
 	Attacks   []Attack
+	Prep      Prep
 }
 
 const (
@@ -56,6 +57,10 @@ const (
 	contentW = pageW - 2*margin
 	lineH    = 5.0
 )
+
+// Disclaimer — подпись внизу отчёта и страницы врача.
+const Disclaimer = "Отчёт составлен по записям пользователя в приложении «Мигрёнок». Приложение не является " +
+	"медицинским изделием, не ставит диагнозов и не даёт рекомендаций по лечению."
 
 // Build возвращает PDF. Ошибка — только при сбое генерации.
 func Build(d Data) ([]byte, error) {
@@ -80,17 +85,16 @@ func Build(d Data) ([]byte, error) {
 	text(pdf, "Составлен: "+ruDate(d.Generated))
 	pdf.Ln(3)
 
-	summary(pdf, d)
-	pills(pdf, d.PillDays)
-	triggers(pdf, d.Stats.TopTriggers)
-	effects(pdf, d.Stats.Effectiveness)
+	for _, s := range Sections(d) {
+		sectionBlock(pdf, s)
+	}
+
 	attacks(pdf, d.Attacks)
 
 	pdf.Ln(4)
 	pdf.SetFont(font, "", 8)
 	pdf.SetTextColor(110, 110, 110)
-	pdf.MultiCell(contentW, 4, "Отчёт составлен по записям пользователя в приложении «Мигрёнок». Приложение не является "+
-		"медицинским изделием, не ставит диагнозов и не даёт рекомендаций по лечению.", "", "L", false)
+	pdf.MultiCell(contentW, 4, Disclaimer, "", "L", false)
 
 	var buf bytes.Buffer
 	if err := pdf.Output(&buf); err != nil {
@@ -118,58 +122,21 @@ func section(pdf *fpdf.Fpdf, s string) {
 	heading(pdf, s, 12)
 }
 
-func summary(pdf *fpdf.Fpdf, d Data) {
-	section(pdf, "Итоги периода")
+func sectionBlock(pdf *fpdf.Fpdf, s Section) {
+	section(pdf, s.Title)
 
-	s := d.Stats
-	text(pdf, "Дней с болью в месяц (в среднем): "+num(s.PainDaysPerMonth))
-
-	if s.PainDaysPerMonthPre != nil {
-		text(pdf, "  за предыдущий такой же период: "+num(*s.PainDaysPerMonthPre))
+	for _, l := range s.Lines {
+		text(pdf, l)
 	}
 
-	text(pdf, "Средняя сила боли (0–10): "+optNum(s.AvgIntensity))
-
-	if s.AvgIntensityPrev != nil {
-		text(pdf, "  за предыдущий такой же период: "+num(*s.AvgIntensityPrev))
+	for _, b := range s.Bullets {
+		text(pdf, "• "+b)
 	}
 
-	text(pdf, fmt.Sprintf("Приступов в отчёте: %d", len(d.Attacks)))
-}
-
-func pills(pdf *fpdf.Fpdf, months []MonthDays) {
-	if len(months) == 0 {
-		return
-	}
-
-	section(pdf, "Дни с обезболивающими")
-
-	for _, m := range months {
-		text(pdf, fmt.Sprintf("%s: %d", m.Month, m.Days))
-	}
-}
-
-func triggers(pdf *fpdf.Fpdf, list []diary.TriggerCount) {
-	if len(list) == 0 {
-		return
-	}
-
-	section(pdf, "Чаще всего перед болью")
-
-	for _, t := range list {
-		text(pdf, fmt.Sprintf("%s — %d", t.Title, t.Count))
-	}
-}
-
-func effects(pdf *fpdf.Fpdf, list []diary.Effect) {
-	if len(list) == 0 {
-		return
-	}
-
-	section(pdf, "Эффект лекарств (ответ «помогло?» через 2 часа)")
-
-	for _, e := range list {
-		text(pdf, fmt.Sprintf("%s — помог %d из %d", e.Medication, e.Helped, e.Total))
+	if s.Note != "" {
+		pdf.SetFont(font, "", 8)
+		pdf.SetTextColor(110, 110, 110)
+		pdf.MultiCell(contentW, 4, s.Note, "", "L", false)
 	}
 }
 

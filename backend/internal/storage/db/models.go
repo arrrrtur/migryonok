@@ -57,6 +57,25 @@ type DayLog struct {
 	UpdatedAt   time.Time      `json:"updated_at"`
 }
 
+type DoctorLink struct {
+	ID        int64      `json:"id"`
+	UserID    int64      `json:"user_id"`
+	TokenSalt []byte     `json:"token_salt"`
+	TokenHash []byte     `json:"token_hash"`
+	Period    string     `json:"period"`
+	CreatedAt time.Time  `json:"created_at"`
+	ExpiresAt time.Time  `json:"expires_at"`
+	RevokedAt *time.Time `json:"revoked_at"`
+}
+
+type DoctorVisit struct {
+	UserID    int64     `json:"user_id"`
+	VisitAt   time.Time `json:"visit_at"`
+	Tz        string    `json:"tz"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type MedIntake struct {
 	ID           int64     `json:"id"`
 	UserID       int64     `json:"user_id"`
@@ -82,6 +101,17 @@ type Medication struct {
 	MonthlyLimitDays *int16     `json:"monthly_limit_days"`
 	CourseStartedOn  *time.Time `json:"course_started_on"`
 	CourseEndedOn    *time.Time `json:"course_ended_on"`
+}
+
+type MidasResult struct {
+	ID        int64     `json:"id"`
+	UserID    int64     `json:"user_id"`
+	Answers   []int16   `json:"answers"`
+	Score     int16     `json:"score"`
+	TakenAt   time.Time `json:"taken_at"`
+	Tz        string    `json:"tz"`
+	LocalDate time.Time `json:"local_date"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type Reminder struct {
@@ -130,4 +160,12 @@ type User struct {
 	TrackCycle           bool       `json:"track_cycle"`
 	NotifyCheckinFactors bool       `json:"notify_checkin_factors"`
 	MissedAskedThrough   *time.Time `json:"missed_asked_through"`
+}
+
+type VisitQuestion struct {
+	ID        int64     `json:"id"`
+	UserID    int64     `json:"user_id"`
+	Text      string    `json:"text"`
+	Done      bool      `json:"done"`
+	CreatedAt time.Time `json:"created_at"`
 }

@@ -79,3 +79,9 @@ ORDER BY a.started_at;
 
 -- name: FirstAttackDate :one
 SELECT coalesce(min(local_date), current_date)::date FROM attacks WHERE user_id = @user_id;
+
+-- name: CountImpactDays :one
+-- Дни, когда боль мешала делам («с трудом» или «не мог(ла)»): подсказка в опроснике MIDAS.
+SELECT count(DISTINCT local_date)::bigint FROM attacks
+WHERE user_id = @user_id AND local_date BETWEEN @from_date AND @to_date
+  AND impact IN ('reduced', 'bedridden');
