@@ -28,6 +28,7 @@ export function Root() {
       if (s === 'quiet') nav('/quiet');
       else if (s === 'record') nav('/record');
       else if (s === 'notifications') nav('/notifications');
+      else if (s === 'visit') nav('/visit');
     }
   }, [me.data, loc.pathname, nav]);
 

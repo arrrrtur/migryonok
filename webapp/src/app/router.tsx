@@ -12,6 +12,8 @@ import { KitEdit } from '../screens/KitEdit';
 import { Notifications } from '../screens/Notifications';
 import { Record } from '../screens/Record';
 import { Quiet } from '../screens/Quiet';
+import { Visit } from '../screens/Visit';
+import { Midas } from '../screens/Midas';
 
 // Hash-роутер: у Mini App нет серверных путей, а Telegram открывает один URL.
 // Создаётся после initTelegram: к этому моменту из хеша убраны параметры запуска Telegram.
@@ -37,6 +39,8 @@ export const createRouter = () => createHashRouter([
       { path: '/record/:id', element: <Record /> },
       { path: '/quiet', element: <Quiet /> },
       { path: '/quiet/:id', element: <Quiet /> },
+      { path: '/visit', element: <Visit /> },
+      { path: '/midas', element: <Midas /> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },

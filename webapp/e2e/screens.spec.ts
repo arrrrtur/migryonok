@@ -14,6 +14,8 @@ const screens: { name: string; path: string; query?: string }[] = [
   { name: 'settings', path: '/settings' },
   { name: 'kit', path: '/kit' },
   { name: 'notifications', path: '/notifications' },
+  { name: 'visit', path: '/visit' },
+  { name: 'midas', path: '/midas' },
   { name: 'empty-today', path: '/', query: 'empty=1' },
   { name: 'error', path: '/', query: 'fail=1' },
 ];
@@ -94,4 +96,27 @@ test('открытие из Telegram с параметрами в хеше', asy
 test('неизвестный путь ведёт на главную', async ({ page }) => {
   await page.goto('/?mock=1#/nope');
   await expect(page.getByRole('button', { name: 'Болит сейчас' })).toBeVisible();
+});
+
+test('экран «К врачу»: вопрос, ссылка и MIDAS', async ({ page }) => {
+  await page.goto('/?mock=1#/visit');
+  await page.getByRole('button', { name: '+ Вопрос' }).click();
+  await page.getByPlaceholder('Ваш вопрос врачу').fill('Нужна ли МРТ?');
+  await page.getByRole('button', { name: 'Добавить' }).click();
+  await expect(page.getByRole('checkbox', { name: 'Нужна ли МРТ?' })).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Нужна ли МРТ?' }).click();
+  await page.getByRole('button', { name: 'Убрать отмеченные' }).click();
+  await expect(page.getByRole('checkbox', { name: 'Нужна ли МРТ?' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: /Ссылка на 7 дней/ }).click();
+  await expect(page.getByText(/Ссылка действует до/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Пройти опросник' }).click();
+  for (let i = 0; i < 4; i++) {
+    await page.getByRole('button', { name: 'Больше' }).click();
+    await page.getByRole('button', { name: 'Дальше' }).click();
+  }
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(page.locator('.midas-done .display')).toHaveText('4 балла');
+  await expect(page.locator('.midas-prev')).toContainText('21 балл');
 });

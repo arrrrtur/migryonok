@@ -51,7 +51,7 @@ const css = `
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif}
 main{max-width:960px;margin:0 auto;padding:20px 16px 40px}
 h1{font-size:24px;margin:0 0 8px}h2{font-size:18px;margin:24px 0 6px}
-p{margin:2px 0}.hint{color:var(--hint);font-size:14px}.ind{padding-left:16px;color:var(--hint)}
+p{margin:2px 0}section p{white-space:pre-wrap}.hint{color:var(--hint);font-size:14px}.ind{padding-left:16px;color:var(--hint)}
 ul{margin:4px 0;padding-left:22px}
 .pdf{display:inline-block;margin:12px 0 4px;padding:10px 16px;border:1px solid var(--line);border-radius:10px;color:inherit;text-decoration:none}
 .tbl{overflow-x:auto;margin-top:6px}

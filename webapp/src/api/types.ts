@@ -204,3 +204,41 @@ export type ReminderPatch = Partial<{
   med_followup: { enabled: boolean };
   pressure: { enabled: boolean };
 }>;
+
+export interface MidasResult {
+  id: number;
+  /** Ответы на 5 вопросов: дни за последние 3 месяца. */
+  answers: number[];
+  /** Сумма ответов, без трактовок. */
+  score: number;
+  taken_at: string;
+  local_date: string;
+}
+
+export interface MidasState {
+  /** История, новые первыми. */
+  results: MidasResult[];
+  /** Пора предложить опросник: результатов нет или последнему 90+ дней. */
+  due: boolean;
+  /** Подсказка из дневника за последние 3 месяца. */
+  hint: { pain_days: number; from: string; to: string };
+}
+
+export interface VisitQuestion {
+  id: number;
+  text: string;
+  done: boolean;
+}
+
+export interface VisitState {
+  /** Ближайший приём; null — дата не указана. */
+  visit: { visit_at: string; tz: string } | null;
+  /** Когда бот напомнит собрать отчёт (UTC); null — напоминания нет. */
+  reminder_at: string | null;
+  questions: VisitQuestion[];
+}
+
+export interface DoctorLinkState {
+  /** url — полный адрес или путь /d/<токен>, если сервер не знает свой адрес. */
+  link: { url: string; expires_at: string } | null;
+}

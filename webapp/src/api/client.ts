@@ -1,8 +1,8 @@
 import { deviceTimezone, isMock, rawInitData } from '../telegram/init';
 import type {
-  Attack, AttackInput, AttackPatch, CalendarMonth, Intake, IntakeInput, Me, Medication,
-  MedicationInput, OnboardingInput, Period, Relief, ReminderPatch, ReminderSettings, Stats,
-  Today, Trigger,
+  Attack, AttackInput, AttackPatch, CalendarMonth, DoctorLinkState, Intake, IntakeInput, Me,
+  Medication, MedicationInput, MidasResult, MidasState, OnboardingInput, Period, Relief,
+  ReminderPatch, ReminderSettings, Stats, Today, Trigger, VisitQuestion, VisitState,
 } from './types';
 
 const BASE = (import.meta.env.VITE_API_URL ?? '') + '/api/v1';
@@ -89,6 +89,21 @@ export const api = {
   calendar: (month: string) => request<CalendarMonth>('GET', '/calendar' + q({ month })),
   stats: (period: Period) => request<Stats>('GET', '/stats' + q({ period })),
   reportPdf: (period: Period) => request<void>('POST', '/reports/pdf', { period }),
+
+  midas: () => request<MidasState>('GET', '/midas'),
+  saveMidas: (answers: number[]) => request<MidasResult>('POST', '/midas', { answers }),
+
+  visit: () => request<VisitState>('GET', '/visit'),
+  setVisit: (visitAt: string) => request<VisitState>('PUT', '/visit', { visit_at: visitAt }),
+  clearVisit: () => request<VisitState>('DELETE', '/visit'),
+  addQuestion: (text: string) => request<VisitQuestion>('POST', '/visit/questions', { text }),
+  setQuestionDone: (id: number, done: boolean) =>
+    request<VisitQuestion>('PATCH', `/visit/questions/${id}`, { done }),
+  clearDoneQuestions: () => request<void>('DELETE', '/visit/questions'),
+
+  doctorLink: () => request<DoctorLinkState>('GET', '/doctor-link'),
+  createDoctorLink: () => request<DoctorLinkState>('POST', '/doctor-link'),
+  revokeDoctorLink: () => request<void>('DELETE', '/doctor-link'),
 
   reminders: () => request<ReminderSettings>('GET', '/reminders'),
   updateReminders: (p: ReminderPatch) => request<ReminderSettings>('PATCH', '/reminders', p),

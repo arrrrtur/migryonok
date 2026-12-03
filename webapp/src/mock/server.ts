@@ -11,6 +11,7 @@ import { now, setFixedNow } from '../lib/time';
 import {
   earlierAttacks, MOCK_NOW, MOCK_TZ, mockMedications, mockTriggers, novemberAttacks, type SeedAttack,
 } from './data';
+import { resetVisit, visitRoutes, type MockHandler } from './visit';
 
 setFixedNow(MOCK_NOW);
 
@@ -208,7 +209,7 @@ function newMedication(p: MedicationInput): Medication {
   };
 }
 
-type Handler = (m: RegExpMatchArray, body: unknown, query: URLSearchParams) => unknown;
+type Handler = MockHandler;
 
 const routes: [string, RegExp, Handler][] = [
   ['GET', /^\/me$/, () => me],
@@ -222,6 +223,7 @@ const routes: [string, RegExp, Handler][] = [
     medications = [];
     triggers = structuredClone(mockTriggers);
     me.onboarded = false;
+    resetVisit();
   }],
   ['POST', /^\/onboarding$/, (_, b) => onboarding(b as OnboardingInput)],
   ['GET', /^\/medications$/, () => withUsage(medications)],
@@ -288,6 +290,7 @@ const routes: [string, RegExp, Handler][] = [
   }],
   ['GET', /^\/reminders$/, () => reminders],
   ['PATCH', /^\/reminders$/, (_, b) => patchReminders(b as ReminderPatch)],
+  ...visitRoutes({ attacks: () => attacks, tz: () => me.tz }),
 ];
 
 export async function mockRequest<T>(method: string, fullPath: string, body?: unknown): Promise<T> {

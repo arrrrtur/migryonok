@@ -2,6 +2,7 @@
 // Документация: https://docs.telegram-mini-apps.com/packages/tma-js-sdk
 import {
   backButton,
+  copyTextToClipboard,
   hapticFeedback,
   init,
   initData,
@@ -13,6 +14,7 @@ import {
   requestWriteAccess,
   retrieveRawInitData,
   retrieveRawLaunchParams,
+  shareURL,
   swipeBehavior,
   themeParams,
   viewport,
@@ -194,4 +196,35 @@ export function setChromeColor(color: `#${string}` | null) {
   if (miniApp.setHeaderColor.isAvailable()) miniApp.setHeaderColor(color ?? 'bg_color');
   if (miniApp.setBgColor.isAvailable()) miniApp.setBgColor(c as `#${string}`);
   if (miniApp.setBottomBarColor.isAvailable()) miniApp.setBottomBarColor(color ?? 'bottom_bar_bg_color');
+}
+
+/**
+ * Делится ссылкой: системное меню «Поделиться» (WhatsApp, почта…), если оно есть, иначе выбор
+ * чата Telegram. false — поделиться нечем, ссылку стоит скопировать.
+ */
+export async function shareLink(url: string, text: string): Promise<boolean> {
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ url, text });
+      return true;
+    } catch (e) {
+      // Пользователь закрыл меню — это не ошибка.
+      return e instanceof DOMException && e.name === 'AbortError';
+    }
+  }
+  if (isRealTelegram && shareURL.isAvailable()) {
+    shareURL(url, text);
+    return true;
+  }
+  return false;
+}
+
+/** Копирует текст в буфер обмена (в Telegram — через SDK). */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await copyTextToClipboard(text);
+    return true;
+  } catch {
+    return false;
+  }
 }

@@ -1,15 +1,14 @@
 import { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router';
 import { Bar, BarChart, Cell, LabelList, ResponsiveContainer, XAxis } from 'recharts';
-import { api, ApiError } from '../api/client';
-import { keys, useStats } from '../api/hooks';
+import { useStats } from '../api/hooks';
 import type { Period, Stats } from '../api/types';
+import { useSendReport } from '../api/useSendReport';
 import { Card, EmptyState, Query, SingleChips } from '../components/ui';
 import { useToast } from '../components/useToast';
 import { t } from '../i18n/ru';
 import { painHex } from '../lib/pain';
 import { useMainButton } from '../telegram/buttons';
-import { askWriteAccess, haptic } from '../telegram/init';
 
 const PERIODS: Period[] = ['1m', '3m', '1y'];
 const fmt = (v: number) => v.toLocaleString('ru-RU', { maximumFractionDigits: 1 });
@@ -118,36 +117,11 @@ function Content({ s }: { s: Stats }) {
 export default function Dynamics() {
   const [period, setPeriod] = useState<Period>('3m');
   const stats = useStats(period);
-  const qc = useQueryClient();
+  const nav = useNavigate();
   const [toast, showToast] = useToast();
-  const [sending, setSending] = useState(false);
+  const report = useSendReport(showToast);
 
-  const report = async () => {
-    setSending(true);
-    try {
-      try {
-        await api.reportPdf(period);
-      } catch (e) {
-        if (!(e instanceof ApiError) || e.status !== 409) throw e;
-        // Бот не может писать: просим разрешение и пробуем ещё раз.
-        if (!(await askWriteAccess())) {
-          showToast(t.dynamics.reportNeedsWrite);
-          return;
-        }
-        await api.patchMe({ write_access: true });
-        await qc.invalidateQueries({ queryKey: keys.me });
-        await api.reportPdf(period);
-      }
-      haptic.success();
-      showToast(t.dynamics.reportSent);
-    } catch (e) {
-      showToast(e instanceof ApiError && e.status === 429 ? t.dynamics.reportWait : t.common.saveError);
-    } finally {
-      setSending(false);
-    }
-  };
-
-  useMainButton({ text: t.dynamics.report, onClick: () => void report(), loading: sending });
+  useMainButton({ text: t.dynamics.report, onClick: () => void report.send(period), loading: report.sending });
 
   return (
     <main className="screen with-tabs with-main-tabs">
@@ -157,6 +131,15 @@ export default function Dynamics() {
           options={PERIODS.map((p) => ({ value: p, label: t.dynamics.periods[p] }))} />
       </div>
       <Query q={stats}>{(s) => <Content s={s} />}</Query>
+      <Card>
+        <button type="button" className="cell" onClick={() => nav('/visit')}>
+          <div className="grow">
+            {t.dynamics.visit}
+            <div className="hint">{t.dynamics.visitHint}</div>
+          </div>
+          <span className="chev" aria-hidden="true">›</span>
+        </button>
+      </Card>
       {toast}
     </main>
   );
