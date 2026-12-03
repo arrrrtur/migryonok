@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"time"
 )
 
 const deleteUser = `-- name: DeleteUser :exec
@@ -20,7 +21,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id int64) error {
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure FROM users WHERE id = $1
+SELECT id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure, notify_checkin_factors, missed_asked_through FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
@@ -38,8 +39,38 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 		&i.UpdatedAt,
 		&i.NotifyMedFollowup,
 		&i.NotifyPressure,
+		&i.NotifyCheckinFactors,
+		&i.MissedAskedThrough,
 	)
 	return i, err
+}
+
+const setUserCheckinFactors = `-- name: SetUserCheckinFactors :exec
+UPDATE users SET notify_checkin_factors = $1, updated_at = now() WHERE id = $2
+`
+
+type SetUserCheckinFactorsParams struct {
+	NotifyCheckinFactors bool  `json:"notify_checkin_factors"`
+	ID                   int64 `json:"id"`
+}
+
+func (q *Queries) SetUserCheckinFactors(ctx context.Context, arg SetUserCheckinFactorsParams) error {
+	_, err := q.db.Exec(ctx, setUserCheckinFactors, arg.NotifyCheckinFactors, arg.ID)
+	return err
+}
+
+const setUserMissedAskedThrough = `-- name: SetUserMissedAskedThrough :exec
+UPDATE users SET missed_asked_through = $1::date, updated_at = now() WHERE id = $2
+`
+
+type SetUserMissedAskedThroughParams struct {
+	MissedAskedThrough time.Time `json:"missed_asked_through"`
+	ID                 int64     `json:"id"`
+}
+
+func (q *Queries) SetUserMissedAskedThrough(ctx context.Context, arg SetUserMissedAskedThroughParams) error {
+	_, err := q.db.Exec(ctx, setUserMissedAskedThrough, arg.MissedAskedThrough, arg.ID)
+	return err
 }
 
 const setUserNotify = `-- name: SetUserNotify :exec
@@ -103,7 +134,7 @@ SET first_name = EXCLUDED.first_name,
     username   = EXCLUDED.username,
     locale     = EXCLUDED.locale,
     updated_at = now()
-RETURNING id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure
+RETURNING id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure, notify_checkin_factors, missed_asked_through
 `
 
 type UpsertUserParams struct {
@@ -137,6 +168,8 @@ func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (User, e
 		&i.UpdatedAt,
 		&i.NotifyMedFollowup,
 		&i.NotifyPressure,
+		&i.NotifyCheckinFactors,
+		&i.MissedAskedThrough,
 	)
 	return i, err
 }

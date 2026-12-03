@@ -101,15 +101,17 @@ type Trigger struct {
 }
 
 type User struct {
-	ID                int64     `json:"id"`
-	FirstName         string    `json:"first_name"`
-	Username          *string   `json:"username"`
-	Locale            string    `json:"locale"`
-	Tz                string    `json:"tz"`
-	Onboarded         bool      `json:"onboarded"`
-	WriteAccess       bool      `json:"write_access"`
-	CreatedAt         time.Time `json:"created_at"`
-	UpdatedAt         time.Time `json:"updated_at"`
-	NotifyMedFollowup bool      `json:"notify_med_followup"`
-	NotifyPressure    bool      `json:"notify_pressure"`
+	ID                   int64      `json:"id"`
+	FirstName            string     `json:"first_name"`
+	Username             *string    `json:"username"`
+	Locale               string     `json:"locale"`
+	Tz                   string     `json:"tz"`
+	Onboarded            bool       `json:"onboarded"`
+	WriteAccess          bool       `json:"write_access"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+	NotifyMedFollowup    bool       `json:"notify_med_followup"`
+	NotifyPressure       bool       `json:"notify_pressure"`
+	NotifyCheckinFactors bool       `json:"notify_checkin_factors"`
+	MissedAskedThrough   *time.Time `json:"missed_asked_through"`
 }

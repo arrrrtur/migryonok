@@ -1,5 +1,5 @@
 -- name: DayLogs :many
-SELECT local_date, had_headache FROM day_logs
+SELECT local_date, had_headache, sleep_hours, stress FROM day_logs
 WHERE user_id = @user_id AND local_date BETWEEN @from_date AND @to_date;
 
 -- name: UpsertDayLog :exec
@@ -7,3 +7,28 @@ INSERT INTO day_logs (user_id, local_date, had_headache)
 VALUES (@user_id, @local_date, @had_headache)
 ON CONFLICT (user_id, local_date) DO UPDATE
 SET had_headache = EXCLUDED.had_headache, updated_at = now();
+
+-- name: KnownDays :many
+-- Дни, о которых что-то известно: приступ или ответ чек-ина. Для вопроса о пропущенных днях.
+SELECT a.local_date FROM attacks a
+WHERE a.user_id = @user_id::bigint AND a.local_date BETWEEN @from_date::date AND @to_date::date
+UNION
+SELECT l.local_date FROM day_logs l
+WHERE l.user_id = @user_id::bigint AND l.local_date BETWEEN @from_date::date AND @to_date::date;
+
+-- name: FillPainFreeDays :execrows
+-- «Все дни без боли»: одной командой и только за дни без данных — то, что пользователь
+-- успел отметить сам (приступ или ответ), не перезаписывается.
+INSERT INTO day_logs (user_id, local_date, had_headache)
+SELECT @user_id::bigint, d::date, false
+FROM generate_series(@from_date::date, @to_date::date, interval '1 day') AS d
+WHERE NOT EXISTS (SELECT 1 FROM attacks a WHERE a.user_id = @user_id::bigint AND a.local_date = d::date)
+ON CONFLICT (user_id, local_date) DO NOTHING;
+
+-- name: SetDayLogSleep :execrows
+UPDATE day_logs SET sleep_hours = @sleep_hours::float8, updated_at = now()
+WHERE user_id = @user_id AND local_date = @local_date;
+
+-- name: SetDayLogStress :execrows
+UPDATE day_logs SET stress = @stress::smallint, updated_at = now()
+WHERE user_id = @user_id AND local_date = @local_date;

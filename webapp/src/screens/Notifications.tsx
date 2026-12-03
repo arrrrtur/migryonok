@@ -108,6 +108,7 @@ function Content({ r, me }: { r: ReminderSettings; me: Me }) {
           ['med_followup', t.notifications.medEffect, t.notifications.medEffectHint],
           ['pressure', t.notifications.pressure, t.notifications.pressureHint],
           ['weekly_summary', t.notifications.weekly, t.notifications.weeklyHint],
+          ['checkin_factors', t.notifications.factors, t.notifications.factorsHint],
         ] as const).map(([key, title, hint]) => (
           <div key={key} className="row other">
             <div className="grow">{title}<div className="hint">{hint}</div></div>

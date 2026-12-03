@@ -6,6 +6,7 @@ import type { CalendarDay, CalendarMonth, Trigger } from '../api/types';
 import { Card, Query } from '../components/ui';
 import { t } from '../i18n/ru';
 import { attackDetails, attackTitle } from '../lib/attackText';
+import { dayFactorsText } from '../lib/checkin';
 import { painVar } from '../lib/pain';
 import { longDay, nowIn } from '../lib/time';
 import { haptic } from '../telegram/init';
@@ -14,6 +15,7 @@ const LEGEND = [0, 3, 6, 8, 10];
 
 function DayCard({ day, triggers }: { day: CalendarDay; triggers: Trigger[] }) {
   const nav = useNavigate();
+  const factors = dayFactorsText(day);
   if (!day.attacks.length) {
     return (
       <Card>
@@ -22,6 +24,7 @@ function DayCard({ day, triggers }: { day: CalendarDay; triggers: Trigger[] }) {
           <div className="grow">
             <b>{longDay(day.date)}</b>
             <div className="hint">{day.pain_free ? t.calendar.painFree : t.calendar.noData}</div>
+            {factors && <div className="hint">{factors}</div>}
           </div>
         </div>
         <button type="button" className="btn ghost" style={{ marginTop: 10 }} onClick={() => nav(`/record?date=${day.date}`)}>
@@ -42,6 +45,7 @@ function DayCard({ day, triggers }: { day: CalendarDay; triggers: Trigger[] }) {
           </div>
         </button>
       ))}
+      {factors && <div className="hint" style={{ marginTop: 8 }}>{factors}</div>}
     </Card>
   );
 }

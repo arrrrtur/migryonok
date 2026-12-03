@@ -148,6 +148,10 @@ export interface CalendarDay {
   /** Был ответ «не болела» в чек-ине. */
   pain_free: boolean;
   attacks: Attack[];
+  /** Сон прошлой ночью из вечернего чек-ина, часы (середина интервала: 5, 7 или 9). */
+  sleep_hours?: number | null;
+  /** Стресс из вечернего чек-ина: 1 — низкий, 2 — средний, 3 — высокий. */
+  stress?: number | null;
 }
 
 export interface CalendarMonth {
@@ -194,6 +198,8 @@ export interface ReminderSettings {
   weekly_summary: { enabled: boolean };
   med_followup: { enabled: boolean };
   pressure: { enabled: boolean };
+  /** Вопросы о сне и стрессе после «Не болит» в вечернем чек-ине. */
+  checkin_factors: { enabled: boolean };
   /** Следующая отправка чек-ина в UTC (для подсказки), null если выключен. */
   next_checkin_at: string | null;
 }
@@ -203,4 +209,5 @@ export type ReminderPatch = Partial<{
   weekly_summary: { enabled: boolean };
   med_followup: { enabled: boolean };
   pressure: { enabled: boolean };
+  checkin_factors: { enabled: boolean };
 }>;
