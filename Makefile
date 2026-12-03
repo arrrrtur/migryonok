@@ -39,7 +39,7 @@ e2e: ## Скриншоты экранов Mini App (Playwright, нужен npx p
 	cd webapp && npm run e2e
 
 test-integration: ## Тесты backend с реальной БД (нужен make db-up)
-	cd backend && TEST_DATABASE_URL="$(DATABASE_URL)" go test ./...
+	cd backend && TEST_DATABASE_URL="$(DATABASE_URL)" go test -p 1 ./... # пакеты с БД по очереди, как в CI
 
 sqlc: ## Перегенерировать код запросов из backend/internal/storage/queries
 	cd backend && go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate

@@ -31,7 +31,9 @@ jobs:
       - run: go vet ./...
       - name: golangci-lint (gofmt, goimports, staticcheck, gocritic, wsl и др.)
         run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run
-      - run: go test ./...
+      # Пакеты с БД делят одну базу: воркер напоминаний одного пакета забирает строки
+      # другого и ловит deadlock. -p 1 гоняет пакеты по очереди.
+      - run: go test -p 1 ./...
         env:
           TEST_DATABASE_URL: postgres://migryonok:migryonok@localhost:5432/migryonok?sslmode=disable
       - name: sqlc code is up to date
