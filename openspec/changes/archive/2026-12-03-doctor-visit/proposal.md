@@ -42,7 +42,7 @@
 
 ## Impact
 
-- БД: миграция `00006_doctor_visit` — таблицы `midas_results`, `doctor_visits`,
+- БД: миграция `20261203190400_doctor_visit` — таблицы `midas_results`, `doctor_visits`,
   `visit_questions`, `doctor_links`; вид напоминания `visit_prep`. Номер миграции уточняется при
   мердже (параллельно идут группы A, B, C, E).
 - Backend: `internal/diary` (балл MIDAS, срок повтора), `internal/reminders` (время напоминания

@@ -19,7 +19,7 @@ C, E; все меняют БД, поэтому только аддитивные
 
 ## Decisions
 
-### Схема БД (миграция `00006_doctor_visit`)
+### Схема БД (миграция `20261203190400_doctor_visit`)
 
 ```sql
 midas_results  (id, user_id → users CASCADE, answers smallint[5] CHECK 0..92, score smallint,

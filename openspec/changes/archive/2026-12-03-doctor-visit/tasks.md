@@ -2,7 +2,7 @@
 
 ## 1. БД
 
-- [x] 1.1 Миграция `00006_doctor_visit`: `midas_results`, `doctor_visits`, `visit_questions`, `doctor_links`, вид `visit_prep` (Up и Down)
+- [x] 1.1 Миграция `20261203190400_doctor_visit`: `midas_results`, `doctor_visits`, `visit_questions`, `doctor_links`, вид `visit_prep` (Up и Down)
 - [x] 1.2 Запросы sqlc в `queries/midas.sql`, `queries/visit.sql`, `queries/doctor_links.sql`, `make sqlc`
 
 ## 2. Логика
