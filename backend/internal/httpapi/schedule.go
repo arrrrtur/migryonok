@@ -28,46 +28,64 @@ var (
 
 const sundayOnly = reminders.DaysMask(1 << 6)
 
+// doseSchedule — режим «раз в N дней»: интервал, дата прошлого и ближайшего приёма.
+type doseSchedule struct {
+	Interval int16
+	LastDose *time.Time
+	Due      time.Time
+}
+
 // upsertRecurring создаёт или обновляет регулярное напоминание пользователя вида kind
-// (для профилактики — по medicationID). next_fire_at считается только через NextFireAt.
+// по маске дней.
 func upsertRecurring(
-	ctx context.Context, q *db.Queries, userID int64, kind string, medicationID *int64,
+	ctx context.Context, q *db.Queries, userID int64, kind string,
 	lt reminders.LocalTime, mask reminders.DaysMask, tz string, enabled bool, now time.Time,
 ) error {
-	next, err := reminders.NextFireAt(lt, loadLocation(tz), mask, now)
+	return upsertReminder(ctx, q, db.Reminder{
+		UserID: userID, Kind: kind, LocalTime: reminders.ToPgTime(lt),
+		DaysMask: int16(mask), Tz: tz, Enabled: enabled,
+	}, nil, now)
+}
+
+// upsertReminder создаёт или обновляет регулярное напоминание по образцу want; dose != nil —
+// режим «раз в N дней». next_fire_at считается только через reminders.NextFor.
+func upsertReminder(ctx context.Context, q *db.Queries, want db.Reminder, dose *doseSchedule, now time.Time) error {
+	if dose != nil {
+		want.IntervalDays, want.LastDoseOn, want.DueOn = &dose.Interval, dose.LastDose, &dose.Due
+	}
+
+	next, err := reminders.NextFor(want, now)
 	if err != nil {
 		return err
 	}
 
 	var existing db.Reminder
-	if medicationID != nil {
-		existing, err = q.GetMedicationReminder(ctx, db.GetMedicationReminderParams{UserID: userID, MedicationID: medicationID})
+	if want.MedicationID != nil {
+		existing, err = q.GetMedicationReminder(ctx, db.GetMedicationReminderParams{UserID: want.UserID, MedicationID: want.MedicationID})
 	} else {
-		existing, err = q.GetUserReminder(ctx, db.GetUserReminderParams{UserID: userID, Kind: kind})
+		existing, err = q.GetUserReminder(ctx, db.GetUserReminderParams{UserID: want.UserID, Kind: want.Kind})
 	}
 
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		rem, err := q.CreateReminder(ctx, db.CreateReminderParams{
-			UserID: userID, Kind: kind, LocalTime: reminders.ToPgTime(lt), DaysMask: int16(mask),
-			Tz: tz, MedicationID: medicationID, NextFireAt: next,
+			UserID: want.UserID, Kind: want.Kind, LocalTime: want.LocalTime, DaysMask: want.DaysMask,
+			Tz: want.Tz, MedicationID: want.MedicationID, NextFireAt: next,
+			IntervalDays: want.IntervalDays, LastDoseOn: want.LastDoseOn, DueOn: want.DueOn,
 		})
-		if err != nil || enabled {
+		if err != nil || want.Enabled {
 			return err
 		}
 
-		_, err = q.UpdateReminderSchedule(ctx, db.UpdateReminderScheduleParams{
-			ID: rem.ID, LocalTime: rem.LocalTime, DaysMask: rem.DaysMask, Tz: tz, NextFireAt: next, Enabled: false,
-		})
-
-		return err
+		existing = rem
 	case err != nil:
 		return err
 	}
 
 	_, err = q.UpdateReminderSchedule(ctx, db.UpdateReminderScheduleParams{
-		ID: existing.ID, LocalTime: reminders.ToPgTime(lt), DaysMask: int16(mask), Tz: tz,
-		NextFireAt: next, Enabled: enabled,
+		ID: existing.ID, LocalTime: want.LocalTime, DaysMask: want.DaysMask, Tz: want.Tz,
+		NextFireAt: next, Enabled: want.Enabled,
+		IntervalDays: want.IntervalDays, LastDoseOn: want.LastDoseOn, DueOn: want.DueOn,
 	})
 
 	return err
@@ -85,20 +103,10 @@ func setTimezone(ctx context.Context, q *db.Queries, userID int64, tz string, no
 		return err
 	}
 
-	loc := loadLocation(tz)
-
 	for _, rem := range list {
-		lt, err := reminders.FromPgTime(rem.LocalTime)
-		if err != nil {
-			continue
-		}
+		rem.Tz = tz
 
-		mask, err := reminders.DaysMaskFromDB(rem.DaysMask)
-		if err != nil {
-			continue
-		}
-
-		next, err := reminders.NextFireAt(lt, loc, mask, now)
+		next, err := reminders.NextFor(rem, now)
 		if err != nil {
 			continue
 		}

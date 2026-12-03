@@ -1,6 +1,6 @@
 import { deviceTimezone, isMock, rawInitData } from '../telegram/init';
 import type {
-  Attack, AttackInput, AttackPatch, CalendarMonth, Intake, IntakeInput, Me, Medication,
+  Attack, AttackInput, AttackPatch, CalendarMonth, Intake, IntakeInput, Me, Medication, MedReminderInput,
   MedicationInput, OnboardingInput, Period, Relief, ReminderPatch, ReminderSettings, Stats,
   Today, Trigger,
 } from './types';
@@ -66,7 +66,7 @@ export const api = {
   createMedication: (p: MedicationInput) => request<Medication>('POST', '/medications', p),
   updateMedication: (id: number, p: Partial<MedicationInput>) =>
     request<Medication>('PATCH', `/medications/${id}`, p),
-  setMedicationReminder: (id: number, p: { enabled: boolean; local_time: string }) =>
+  setMedicationReminder: (id: number, p: MedReminderInput) =>
     request<Medication>('PUT', `/medications/${id}/reminder`, p),
 
   triggers: () => request<Trigger[]>('GET', '/triggers'),

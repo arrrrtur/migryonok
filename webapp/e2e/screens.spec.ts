@@ -15,6 +15,7 @@ const screens: { name: string; path: string; query?: string }[] = [
   { name: 'dynamics-cycle', path: '/dynamics', query: 'cycle=1' },
   { name: 'settings', path: '/settings' },
   { name: 'kit', path: '/kit' },
+  { name: 'kit-preventive', path: '/kit/5' },
   { name: 'notifications', path: '/notifications' },
   { name: 'empty-today', path: '/', query: 'empty=1' },
   { name: 'error', path: '/', query: 'fail=1' },

@@ -74,11 +74,11 @@ func (s *Server) postOnboarding(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Без разрешения писать напоминания создаются выключенными: включить можно в настройках.
-		if err := upsertRecurring(ctx, q, uid, kindDailyCheckin, nil, lt, reminders.EveryDay, tz, in.WriteAccess, now); err != nil {
+		if err := upsertRecurring(ctx, q, uid, kindDailyCheckin, lt, reminders.EveryDay, tz, in.WriteAccess, now); err != nil {
 			return err
 		}
 
-		if err := upsertRecurring(ctx, q, uid, kindWeeklySummary, nil, weeklyTime, sundayOnly, tz, in.WriteAccess, now); err != nil {
+		if err := upsertRecurring(ctx, q, uid, kindWeeklySummary, weeklyTime, sundayOnly, tz, in.WriteAccess, now); err != nil {
 			return err
 		}
 

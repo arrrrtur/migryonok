@@ -3,14 +3,15 @@
 import { DateTime } from 'luxon';
 import { ApiError } from '../api/client';
 import type {
-  Attack, AttackInput, AttackPatch, Intake, IntakeInput, Me, Medication, MedicationInput,
+  Attack, AttackInput, AttackPatch, Course, Intake, IntakeInput, Me, Medication, MedicationInput, MedReminderInput,
   OnboardingInput, Period, ReminderPatch, ReminderSettings, Trigger,
 } from '../api/types';
-import { computeCalendar, computeStats, computeToday, medDaysThisMonth, type DiaryInput } from '../lib/diary';
+import { computeCourse, nextDose } from '../lib/course';
+import { computeCalendar, computeStats, computeToday, medDaysThisMonth, painByDay, type DiaryInput } from '../lib/diary';
 import { now, setFixedNow } from '../lib/time';
 import {
   earlierAttacks, MOCK_NOW, MOCK_TZ, mockDayFactors, mockMedications, mockPainFreeDays, mockTriggers, novemberAttacks,
-  type SeedAttack,
+  summerAttacks, type SeedAttack,
 } from './data';
 
 setFixedNow(MOCK_NOW);
@@ -87,7 +88,7 @@ function seed(s: SeedAttack): Attack {
 }
 
 if (params.get('empty') !== '1') {
-  attacks = [...earlierAttacks(), ...novemberAttacks].map(seed);
+  attacks = [...summerAttacks(), ...earlierAttacks(), ...novemberAttacks].map(seed);
 }
 if (params.get('active') === '1') {
   // Идущий приступ: начался в 16:10, как на макете тихого режима.
@@ -228,6 +229,30 @@ function newMedication(p: MedicationInput): Medication {
   };
 }
 
+/** Напоминание профилактики: поле interval_days не пришло — режим прежний (как на backend). */
+function putReminder(cur: Medication['reminder'], p: MedReminderInput): Medication['reminder'] {
+  const interval = p.interval_days !== undefined ? p.interval_days : (cur?.interval_days ?? null);
+  if (interval == null) return { enabled: p.enabled, local_time: p.local_time, interval_days: null, last_dose_on: null, next_dose_on: null };
+  const last = p.last_dose_on ?? cur?.last_dose_on ?? now().setZone(me.tz).toISODate()!;
+  return { enabled: p.enabled, local_time: p.local_time, interval_days: interval, last_dose_on: last, next_dose_on: nextDose(last, interval) };
+}
+
+/** «Было — стало» по неархивным курсам профилактики. */
+function courses(): Course[] {
+  const d = diary();
+  const pain = painByDay(d.attacks);
+  const first = d.attacks.reduce((m, a) => (a.local_date < m ? a.local_date : m), d.today);
+  return medications
+    .filter((m) => m.kind === 'preventive' && !m.archived && m.course_started_on)
+    .flatMap((m) => {
+      const c = computeCourse(pain, { started: m.course_started_on!, ended: m.course_ended_on ?? null }, d.today, first);
+      return c ? [{
+        medication_id: m.id, medication: `${m.name} ${m.dose}`.trim(), started_on: m.course_started_on!,
+        ended_on: m.course_ended_on ?? null, ...c,
+      }] : [];
+    });
+}
+
 type Handler = (m: RegExpMatchArray, body: unknown, query: URLSearchParams) => unknown;
 
 const routes: [string, RegExp, Handler][] = [
@@ -261,7 +286,7 @@ const routes: [string, RegExp, Handler][] = [
   ['PUT', /^\/medications\/(\d+)\/reminder$/, (m, b) => {
     const med = medications.find((x) => x.id === +m[1]);
     if (!med) throw new ApiError(404, 'not found');
-    med.reminder = b as Medication['reminder'];
+    med.reminder = putReminder(med.reminder, b as MedReminderInput);
     return withUsage([med])[0];
   }],
   ['GET', /^\/triggers$/, () => {
@@ -279,7 +304,7 @@ const routes: [string, RegExp, Handler][] = [
   }],
   ['GET', /^\/today$/, () => computeToday(diary())],
   ['GET', /^\/calendar$/, (_, __, q) => computeCalendar(diary(), q.get('month')!)],
-  ['GET', /^\/stats$/, (_, __, q) => computeStats(diary(), q.get('period') as Period)],
+  ['GET', /^\/stats$/, (_, __, q) => ({ ...computeStats(diary(), q.get('period') as Period), courses: courses() })],
   ['POST', /^\/reports\/pdf$/, () => undefined],
   ['PUT', /^\/cycle\/starts\/(\d{4}-\d{2}-\d{2})$/, (m) => {
     if (m[1] > diary().today) throw new ApiError(422, 'date in the future');

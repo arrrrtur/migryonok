@@ -29,6 +29,7 @@ export function Root() {
       else if (s === 'record') nav('/record');
       else if (s === 'notifications') nav('/notifications');
       else if (s === 'calendar') nav('/calendar');
+      else if (s && /^kit-\d+$/.test(s)) nav(`/kit/${s.slice(4)}`); // «Другая дата» укола из бота
     }
   }, [me.data, loc.pathname, nav]);
 

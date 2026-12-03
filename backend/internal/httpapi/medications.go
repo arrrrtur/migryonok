@@ -2,10 +2,14 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/arrrrtur/migryonok/backend/internal/reminders"
 	"github.com/arrrrtur/migryonok/backend/internal/storage/db"
@@ -46,6 +50,20 @@ func defaultLimit(kind string) *int16 {
 type medReminderJSON struct {
 	Enabled   bool   `json:"enabled"`
 	LocalTime string `json:"local_time"`
+	// IntervalDays — режим «раз в N дней»; nil — каждый день.
+	IntervalDays *int16 `json:"interval_days"`
+	// LastDoseOn и NextDoseOn — даты прошлого и ближайшего приёма в режиме «раз в N дней».
+	LastDoseOn *string `json:"last_dose_on"`
+	NextDoseOn *string `json:"next_dose_on"`
+}
+
+// medReminderInput — тело PUT /medications/{id}/reminder. Поля режима необязательны:
+// старые клиенты присылают только enabled и local_time, и режим не меняется.
+type medReminderInput struct {
+	Enabled      bool    `json:"enabled"`
+	LocalTime    string  `json:"local_time"`
+	IntervalDays *int16  `json:"interval_days"`
+	LastDoseOn   *string `json:"last_dose_on"`
 }
 
 type medicationJSON struct {
@@ -58,6 +76,8 @@ type medicationJSON struct {
 	DaysThisMonth    int              `json:"days_this_month"`
 	LastTakenAt      *time.Time       `json:"last_taken_at"`
 	Reminder         *medReminderJSON `json:"reminder"`
+	CourseStartedOn  *string          `json:"course_started_on"`
+	CourseEndedOn    *string          `json:"course_ended_on"`
 }
 
 type medicationInput struct {
@@ -66,9 +86,14 @@ type medicationInput struct {
 	Kind             *string `json:"kind"`
 	MonthlyLimitDays *int16  `json:"monthly_limit_days"`
 	Archived         *bool   `json:"archived"`
+	CourseStartedOn  *string `json:"course_started_on"`
+	CourseEndedOn    *string `json:"course_ended_on"`
 }
 
-const maxMedName = 80
+const (
+	maxMedName   = 80
+	msgBadCourse = "course_ended_on must not be before course_started_on"
+)
 
 func (in medicationInput) validate(create bool) string {
 	if create && (in.Name == nil || in.Kind == nil) {
@@ -94,7 +119,52 @@ func (in medicationInput) validate(create bool) string {
 		return "bad monthly_limit_days"
 	}
 
+	started, ok := parseDate(in.CourseStartedOn)
+	if !ok {
+		return "bad course_started_on"
+	}
+
+	ended, ok := parseDate(in.CourseEndedOn)
+	if !ok {
+		return "bad course_ended_on"
+	}
+
+	// При создании даты курса приходят вместе; при правке проверяем уже сведённые значения.
+	if create && !validCourse(started, ended) {
+		return msgBadCourse
+	}
+
 	return ""
+}
+
+// parseDate разбирает необязательную дату YYYY-MM-DD; nil — поле не пришло или null.
+func parseDate(s *string) (*time.Time, bool) {
+	if s == nil {
+		return nil, true
+	}
+
+	t, err := time.Parse(time.DateOnly, *s)
+	if err != nil {
+		return nil, false
+	}
+
+	return &t, true
+}
+
+// formatDate — дата YYYY-MM-DD для JSON или nil.
+func formatDate(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+
+	s := t.Format(time.DateOnly)
+
+	return &s
+}
+
+// validCourse: окончание курса не раньше начала и только вместе с началом (как CHECK в БД).
+func validCourse(started, ended *time.Time) bool {
+	return ended == nil || started != nil && !ended.Before(*started)
 }
 
 func createMedication(ctx context.Context, q *db.Queries, userID int64, in medicationInput) (db.Medication, error) {
@@ -108,9 +178,12 @@ func createMedication(ctx context.Context, q *db.Queries, userID int64, in medic
 		dose = strings.TrimSpace(*in.Dose)
 	}
 
+	started, _ := parseDate(in.CourseStartedOn)
+	ended, _ := parseDate(in.CourseEndedOn)
+
 	return q.CreateMedication(ctx, db.CreateMedicationParams{
 		UserID: userID, Name: strings.TrimSpace(*in.Name), Class: *in.Kind,
-		DefaultDose: dose, MonthlyLimitDays: limit,
+		DefaultDose: dose, MonthlyLimitDays: limit, CourseStartedOn: started, CourseEndedOn: ended,
 	})
 }
 
@@ -163,6 +236,7 @@ func (s *Server) medicationsJSON(ctx context.Context, q *db.Queries, u db.User, 
 		j := medicationJSON{
 			ID: m.ID, Name: m.Name, Dose: m.DefaultDose, Kind: m.Class,
 			MonthlyLimitDays: m.MonthlyLimitDays, Archived: m.Archived, DaysThisMonth: byMed[m.ID],
+			CourseStartedOn: formatDate(m.CourseStartedOn), CourseEndedOn: formatDate(m.CourseEndedOn),
 		}
 		if at, ok := lastBy[m.ID]; ok {
 			j.LastTakenAt = &at
@@ -172,8 +246,7 @@ func (s *Server) medicationsJSON(ctx context.Context, q *db.Queries, u db.User, 
 			j.Reminder = &medReminderJSON{Enabled: false, LocalTime: "09:00"}
 
 			if r, ok := remByMed[m.ID]; ok {
-				lt, _ := reminders.FromPgTime(r.LocalTime)
-				j.Reminder = &medReminderJSON{Enabled: r.Enabled, LocalTime: lt.String()}
+				j.Reminder = medReminderOf(r)
 			}
 		}
 
@@ -301,6 +374,20 @@ func (s *Server) patchMedication(w http.ResponseWriter, r *http.Request) {
 		p.Archived = *in.Archived
 	}
 
+	p.CourseStartedOn, p.CourseEndedOn = m.CourseStartedOn, m.CourseEndedOn
+	if _, present := raw["course_started_on"]; present {
+		p.CourseStartedOn, _ = parseDate(in.CourseStartedOn)
+	}
+
+	if _, present := raw["course_ended_on"]; present {
+		p.CourseEndedOn, _ = parseDate(in.CourseEndedOn)
+	}
+
+	if !validCourse(p.CourseStartedOn, p.CourseEndedOn) {
+		writeError(w, http.StatusUnprocessableEntity, msgBadCourse)
+		return
+	}
+
 	m, err = q.UpdateMedication(ctx, p)
 	if err != nil {
 		s.fail(w, r, "update medication", err)
@@ -310,15 +397,66 @@ func (s *Server) patchMedication(w http.ResponseWriter, r *http.Request) {
 	s.oneMedication(w, r, m)
 }
 
-// putMedicationReminder включает, выключает или переносит ежедневное напоминание профилактики.
+// medReminderOf — напоминание профилактики в формате аптечки.
+func medReminderOf(r db.Reminder) *medReminderJSON {
+	lt, _ := reminders.FromPgTime(r.LocalTime)
+	out := &medReminderJSON{Enabled: r.Enabled, LocalTime: lt.String()}
+
+	if r.IntervalDays != nil && r.DueOn != nil {
+		// Если приём не отметили, расписание ушло на следующий цикл: дата берётся из next_fire_at.
+		day, _ := reminders.DoseDay(r.NextFireAt, loadLocation(r.Tz), *r.DueOn, int(*r.IntervalDays))
+		out.IntervalDays, out.LastDoseOn, out.NextDoseOn = r.IntervalDays, formatDate(r.LastDoseOn), formatDate(&day)
+	}
+
+	return out
+}
+
+// doseFor сводит режим «раз в N дней» из запроса с текущим напоминанием. nil — каждый день.
+// Поле interval_days не пришло — режим прежний; дата следующего приёма пересчитывается от
+// last_dose_on, только если пришла новая дата или сменился интервал (иначе сохраняется «Завтра»).
+func doseFor(in medReminderInput, raw map[string]json.RawMessage, cur *db.Reminder, lastDose *time.Time, today time.Time) *doseSchedule {
+	var interval *int16
+	if cur != nil {
+		interval = cur.IntervalDays
+	}
+
+	if _, present := raw["interval_days"]; present {
+		interval = in.IntervalDays
+	}
+
+	if interval == nil {
+		return nil
+	}
+
+	sameMode := cur != nil && cur.IntervalDays != nil && *cur.IntervalDays == *interval && cur.DueOn != nil
+	if sameMode && lastDose == nil {
+		return &doseSchedule{Interval: *interval, LastDose: cur.LastDoseOn, Due: *cur.DueOn}
+	}
+
+	last := lastDose
+	if last == nil && cur != nil && cur.IntervalDays != nil {
+		last = cur.LastDoseOn
+	}
+
+	if last == nil {
+		last = &today
+	}
+
+	return &doseSchedule{Interval: *interval, LastDose: last, Due: reminders.DueAfter(*last, int(*interval))}
+}
+
+// putMedicationReminder включает, выключает или переносит напоминание профилактики:
+// каждый день или «раз в N дней».
 func (s *Server) putMedicationReminder(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(w, r)
 	if !ok {
 		return
 	}
 
-	var body medReminderJSON
-	if !decode(w, r, &body) {
+	var body medReminderInput
+
+	raw, ok := decodeWithKeys(w, r, &body)
+	if !ok {
 		return
 	}
 
@@ -328,11 +466,25 @@ func (s *Server) putMedicationReminder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if n := body.IntervalDays; n != nil && (*n < reminders.MinIntervalDays || *n > reminders.MaxIntervalDays) {
+		writeError(w, http.StatusUnprocessableEntity, "bad interval_days")
+		return
+	}
+
 	ctx := r.Context()
 
 	u, err := s.user(ctx)
 	if err != nil {
 		s.fail(w, r, "get user", err)
+		return
+	}
+
+	now := s.Now()
+	today := localDay(now, loadLocation(u.Tz))
+
+	lastDose, ok := parseDate(body.LastDoseOn)
+	if !ok || lastDose != nil && lastDose.After(today) {
+		writeError(w, http.StatusUnprocessableEntity, "bad last_dose_on")
 		return
 	}
 
@@ -349,8 +501,20 @@ func (s *Server) putMedicationReminder(w http.ResponseWriter, r *http.Request) {
 			return errBadRequest
 		}
 
-		return upsertRecurring(ctx, q, u.ID, kindPreventive, &med.ID, lt, reminders.EveryDay, u.Tz,
-			body.Enabled && u.WriteAccess, s.Now())
+		var cur *db.Reminder
+
+		rem, err := q.GetMedicationReminder(ctx, db.GetMedicationReminderParams{UserID: u.ID, MedicationID: &med.ID})
+		switch {
+		case err == nil:
+			cur = &rem
+		case !errors.Is(err, pgx.ErrNoRows):
+			return err
+		}
+
+		return upsertReminder(ctx, q, db.Reminder{
+			UserID: u.ID, Kind: kindPreventive, MedicationID: &med.ID, LocalTime: reminders.ToPgTime(lt),
+			DaysMask: int16(reminders.EveryDay), Tz: u.Tz, Enabled: body.Enabled && u.WriteAccess,
+		}, doseFor(body, raw, cur, lastDose, today), now)
 	})
 	if err != nil {
 		s.fail(w, r, "medication reminder", err)

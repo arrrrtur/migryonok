@@ -137,13 +137,13 @@ func (s *Server) patchReminders(w http.ResponseWriter, r *http.Request) {
 			}
 
 			enabled := or(p.Enabled, found && cur.Enabled)
-			if err := upsertRecurring(ctx, q, u.ID, kindDailyCheckin, nil, lt, mask, u.Tz, enabled, now); err != nil {
+			if err := upsertRecurring(ctx, q, u.ID, kindDailyCheckin, lt, mask, u.Tz, enabled, now); err != nil {
 				return err
 			}
 		}
 
 		if in.WeeklySummary != nil {
-			if err := upsertRecurring(ctx, q, u.ID, kindWeeklySummary, nil, weeklyTime, sundayOnly, u.Tz, in.WeeklySummary.Enabled, now); err != nil {
+			if err := upsertRecurring(ctx, q, u.ID, kindWeeklySummary, weeklyTime, sundayOnly, u.Tz, in.WeeklySummary.Enabled, now); err != nil {
 				return err
 			}
 		}

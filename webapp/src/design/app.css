@@ -1519,6 +1519,73 @@ button.med {
   color-scheme: dark;
 }
 
+/* ---------- динамика: «было — стало» курса профилактики ---------- */
+.course .vs {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  text-align: center;
+  margin: 12px 0 6px;
+  gap: 8px;
+}
+
+.course .vs > span {
+  color: var(--mg-hint);
+  font-size: 22px;
+}
+
+.course .vs b {
+  font: 800 34px/1.1 var(--mg-font-display);
+  display: block;
+}
+
+.course .vs small {
+  display: block;
+  color: var(--mg-hint);
+  font-size: 12px;
+}
+
+.course .dn {
+  text-align: center;
+  margin: 4px 0 10px;
+  font-size: 15px;
+}
+
+.cbars {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 120px;
+  margin-bottom: 10px;
+}
+
+.cb {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 3px;
+}
+
+.cb.split {
+  border-left: 2px solid var(--mg-separator);
+  padding-left: 6px;
+}
+
+.cb i {
+  width: 100%;
+  border-radius: 6px 6px 2px 2px;
+}
+
+.cb em,
+.cb span {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--mg-hint);
+}
+
 /* Отметка «начало месячных»: точка в левом верхнем углу дня (правый занят отметкой «без боли») и в легенде. */
 .cal button.cy::before,
 .cy-dot {

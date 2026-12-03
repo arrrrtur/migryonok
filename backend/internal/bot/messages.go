@@ -308,6 +308,11 @@ func (b *Bot) preventive(ctx context.Context, r db.Reminder, p *tgbot.SendMessag
 		return err
 	}
 
+	if r.IntervalDays != nil && r.DueOn != nil {
+		b.dose(r, m, p)
+		return nil
+	}
+
 	p.Text = "Время принять " + m.Name + " 💊"
 	p.ReplyMarkup = keyboard([]models.InlineKeyboardButton{{Text: "Принял", CallbackData: preventivePrefix + itoa(m.ID)}})
 

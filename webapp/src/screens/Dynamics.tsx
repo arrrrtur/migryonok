@@ -3,15 +3,19 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Bar, BarChart, Cell, LabelList, ResponsiveContainer, XAxis } from 'recharts';
 import { api, ApiError } from '../api/client';
 import { keys, useStats } from '../api/hooks';
-import type { CycleShare, Period, Stats } from '../api/types';
+import type { Course, CycleShare, Period, Stats } from '../api/types';
+import { PillIcon } from '../components/PillIcon';
 import { Card, EmptyState, Query, SingleChips } from '../components/ui';
 import { useToast } from '../components/useToast';
 import { t } from '../i18n/ru';
-import { painHex } from '../lib/pain';
+import { painHex, painVar } from '../lib/pain';
+import { dayMonth } from '../lib/time';
 import { useMainButton } from '../telegram/buttons';
 import { askWriteAccess, haptic } from '../telegram/init';
 
 const PERIODS: Period[] = ['1m', '3m', '1y'];
+/** Высота самого высокого столбца в карточке курса. */
+const BAR_PX = 80;
 const fmt = (v: number) => v.toLocaleString('ru-RU', { maximumFractionDigits: 1 });
 
 /** «▼ 2,3 к прошлым 3 мес.»: уменьшение — улучшение, без оценок при росте. */
@@ -49,6 +53,70 @@ function Chart({ s }: { s: Stats }) {
   );
 }
 
+/** «▼ 57% меньше дней с болью»: снижение — улучшение, рост — нейтрально, без вердикта. */
+function CourseDelta({ pct }: { pct: number | null }) {
+  if (pct == null) return null;
+  if (pct === 0) return <p className="dn same">{t.dynamics.samePct}</p>;
+  return pct < 0
+    ? <p className="dn better">▼ {t.dynamics.fewerPct(-pct)}</p>
+    : <p className="dn worse">{t.dynamics.morePct(pct)}</p>;
+}
+
+/** Карточка «было — стало» курса профилактики. */
+function CourseCard({ c, i }: { c: Course; i: number }) {
+  const months = Math.floor(c.course_days / 30);
+  const max = Math.max(1, ...c.bars.map((b) => b.pain_days));
+  return (
+    <Card className="course">
+      <div className="row">
+        <PillIcon index={i + 3} round />
+        <div className="grow">
+          <b>{c.medication}</b>
+          <div className="hint">
+            {c.ended_on
+              ? t.dynamics.courseEnded(dayMonth(c.started_on), dayMonth(c.ended_on))
+              : t.dynamics.courseSince(dayMonth(c.started_on), months)}
+          </div>
+        </div>
+      </div>
+      <div className="vs">
+        {c.before_per_month != null && (
+          <>
+            <div>
+              <small>{t.dynamics.before}</small>
+              <b className="num">{fmt(c.before_per_month)}</b>
+              <small>{t.dynamics.perMonth}</small>
+            </div>
+            <span aria-hidden="true">→</span>
+          </>
+        )}
+        <div>
+          <small>{t.dynamics.onCourse}</small>
+          <b className="num">{fmt(c.after_per_month)}</b>
+          <small>{t.dynamics.perMonth}</small>
+        </div>
+      </div>
+      <CourseDelta pct={c.change_pct} />
+      <div className="cbars" role="img" aria-label={c.bars.map((b) => `${b.label}: ${b.pain_days}`).join(', ')}>
+        {c.bars.map((b, k) => (
+          <div key={b.start} className={`cb${b.on_course && !c.bars[k - 1]?.on_course && k > 0 ? ' split' : ''}`}>
+            <em>{b.pain_days}</em>
+            <i style={{
+              height: Math.max(4, (b.pain_days / max) * BAR_PX),
+              background: b.avg_intensity != null ? painVar(b.avg_intensity) : 'var(--mg-separator)',
+            }} />
+            <span>{b.label}</span>
+          </div>
+        ))}
+      </div>
+      <p className="hint" style={{ margin: 0 }}>
+        {c.before_per_month == null && `${t.dynamics.noBaseline} `}
+        {c.months_to_review > 0 ? t.dynamics.reviewLeft(c.months_to_review) : t.dynamics.review}
+      </p>
+    </Card>
+  );
+}
+
 /** Приступы около начала месячных: частота, без диагноза. */
 function CycleCard({ c }: { c: CycleShare }) {
   return (
@@ -69,6 +137,7 @@ function Content({ s }: { s: Stats }) {
   const maxTrig = Math.max(1, ...s.top_triggers.map((x) => x.count));
   return (
     <>
+      {s.courses?.map((c, i) => <CourseCard key={c.medication_id} c={c} i={i} />)}
       <div className="kpi">
         <Card>
           <small>{t.dynamics.painDays}</small>
