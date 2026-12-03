@@ -11,6 +11,7 @@ function toAttack(s: (typeof novemberAttacks)[number], i: number): Attack {
     id: i, started_at: start.toUTC().toISO()!, ended_at: start.plus({ minutes: s.minutes }).toUTC().toISO()!,
     local_date: s.date, tz: MOCK_TZ, duration_bucket: s.bucket, intensity: s.intensity, intensity_log: [],
     zones: [], side_pattern: null, radiates: [], character: s.character, symptoms: [], trigger_ids: s.triggers,
+    impact: null, aura_types: [], aura_duration: null, aura_timing: null,
     note: '', quiet_mode_used: false,
     intakes: med ? [{
       id: i, attack_id: i, medication_id: med.id, medication_name: med.name, dose: med.dose, qty: 1,
@@ -42,7 +43,7 @@ describe('сводки по данным макета (ноябрь 2026)', () =
     expect(t.streak).toBe(1);
     expect(t.best_streak_month).toBe(4);
     expect(t.week.map((d) => d.max_intensity)).toEqual([null, 6, null, null, 7, 4, null]);
-    expect(t.pill_days).toEqual({ count: 7, limit: 10 });
+    expect(t.pill_days).toEqual({ count: 7, limit: 10, warning: { kind: 'triptan', days: 7, limit: 10 } });
     expect(t.last_attack?.local_date).toBe('2026-11-28');
   });
 
@@ -61,7 +62,8 @@ describe('предупреждение о частоте обезболиваю�
   it.each([
     [6, true, null],
     [7, true, { kind: 'triptan', days: 7, limit: 10 }],
-    [9, false, null],
+    [7, false, null],
+    [8, false, { kind: 'analgesic', days: 8, limit: 15 }],
     [10, false, { kind: 'analgesic', days: 10, limit: 15 }],
   ] as const)('%i дней, триптан=%s', (days, triptan, want) => {
     expect(pillWarning(days, triptan)).toEqual(want);

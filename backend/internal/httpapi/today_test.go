@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/arrrrtur/migryonok/backend/internal/diary"
 )
 
 func TestTodayAndCalendar(t *testing.T) {
@@ -47,6 +49,11 @@ func TestTodayAndCalendar(t *testing.T) {
 		t.Fatalf("today: streak %d best %d pills %+v", today.Streak, today.BestStreakMonth, today.PillDays)
 	}
 
+	// 5 дней с обезболивающими, среди них триптан: до предупреждения (с 7) ещё далеко.
+	if today.PillDays.Warning != nil {
+		t.Fatalf("warning: %+v", today.PillDays.Warning)
+	}
+
 	if today.LastAttack == nil || today.LastAttack.LocalDate != "2026-11-28" || today.ActiveAttack != nil {
 		t.Fatalf("last/active: %+v %+v", today.LastAttack, today.ActiveAttack)
 	}
@@ -81,4 +88,40 @@ func TestTodayAndCalendar(t *testing.T) {
 	}
 
 	c.do(http.MethodGet, "/calendar?month=nope", nil, http.StatusUnprocessableEntity, nil)
+}
+
+// TestTodayPillWarning — без триптанов предупреждение с 8 дней, на главной и в календаре одинаковое.
+func TestTodayPillWarning(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	c := newAPI(t, 910011, now)
+	c.onboard(map[string]any{"name": "Ибупрофен", "dose": "400 мг", "kind": "nsaid"})
+
+	var kit []medicationJSON
+
+	c.do(http.MethodGet, "/medications", nil, http.StatusOK, &kit)
+
+	var today todayResponse
+
+	for day := 1; day <= 8; day++ {
+		start := time.Date(2026, 12, day, 9, 0, 0, 0, time.UTC)
+		c.do(http.MethodPost, "/attacks", map[string]any{
+			"intensity": 4, "started_at": start, "duration_bucket": "1to4h",
+			"intakes": []map[string]any{{"medication_id": kit[0].ID, "taken_at": start}},
+		}, http.StatusCreated, nil)
+
+		c.do(http.MethodGet, "/today", nil, http.StatusOK, &today)
+
+		if got := today.PillDays.Warning != nil; got != (day >= 8) {
+			t.Fatalf("day %d: warning %+v", day, today.PillDays.Warning)
+		}
+	}
+
+	var cal calendarResponse
+
+	c.do(http.MethodGet, "/calendar?month=2026-12", nil, http.StatusOK, &cal)
+
+	want := diary.PillWarning{Kind: "analgesic", Days: 8, Limit: 15}
+	if *today.PillDays.Warning != want || cal.Summary.Warning == nil || *cal.Summary.Warning != want {
+		t.Fatalf("today %+v, calendar %+v", today.PillDays.Warning, cal.Summary.Warning)
+	}
 }

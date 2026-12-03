@@ -124,7 +124,8 @@ func TestWarnPills(t *testing.T) {
 	}{
 		{6, true, nil},
 		{7, true, &PillWarning{"triptan", 7, 10}},
-		{9, false, nil},
+		{7, false, nil},
+		{8, false, &PillWarning{"analgesic", 8, 15}},
 		{10, false, &PillWarning{"analgesic", 10, 15}},
 	}
 	for _, tt := range tests {

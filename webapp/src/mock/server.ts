@@ -62,6 +62,10 @@ function seed(s: SeedAttack): Attack {
     radiates: [],
     character: s.character,
     symptoms: [],
+    impact: null,
+    aura_types: [],
+    aura_duration: null,
+    aura_timing: null,
     trigger_ids: s.triggers,
     note: s.note ?? '',
     quiet_mode_used: false,
@@ -158,6 +162,10 @@ function createAttack(p: AttackInput): Attack {
     radiates: p.radiates ?? [],
     character: p.character ?? [],
     symptoms: p.symptoms ?? [],
+    impact: p.impact ?? null,
+    aura_types: p.symptoms?.includes('aura') ? p.aura_types ?? [] : [],
+    aura_duration: p.symptoms?.includes('aura') ? p.aura_duration ?? null : null,
+    aura_timing: p.symptoms?.includes('aura') ? p.aura_timing ?? null : null,
     trigger_ids: p.trigger_ids ?? [],
     note: p.note ?? '',
     quiet_mode_used: p.quiet_mode_used ?? false,
@@ -179,6 +187,7 @@ function patchAttack(a: Attack, p: AttackPatch): Attack {
     a.ended_at = endFor(a.started_at, p.duration_bucket);
   }
   if (end) a.ended_at = now().toISO()!;
+  if (!a.symptoms.includes('aura')) Object.assign(a, { aura_types: [], aura_duration: null, aura_timing: null });
   return a;
 }
 

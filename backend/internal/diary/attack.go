@@ -35,9 +35,26 @@ var (
 	SidePatterns    = []string{"always_same", "alternates", "switched"}
 	Radiates        = []string{"eye", "neck", "teeth"}
 	Characters      = []string{"pulsating", "pressing", "squeezing", "stabbing", "dull"}
-	// Symptoms: последние четыре — тревожные признаки («красные флаги»).
-	Symptoms = []string{"nausea", "photophobia", "phonophobia", "aura", "thunderclap", "fever", "weakness", "speech"}
+	// Symptoms: последние четыре — тревожные признаки («красные флаги»). Новые обычные симптомы
+	// добавляются перед ними.
+	Symptoms = []string{
+		"nausea", "photophobia", "phonophobia", "aura", "vomiting", "worse_on_activity",
+		"thunderclap", "fever", "weakness", "speech",
+	}
+	// Impacts — как боль мешала делам: делал(а) всё, с трудом, не мог(ла).
+	Impacts       = []string{"normal", "reduced", "bedridden"}
+	AuraTypes     = []string{"visual", "sensory", "speech"}
+	AuraDurations = []string{"lt5m", "5to60m", "gt60m"}
+	AuraTimings   = []string{"before", "during", "without"}
 )
+
+// SymptomAura — симптом, к которому относятся подробности ауры.
+const SymptomAura = "aura"
+
+// HasAura — отмечена ли аура; без неё подробности ауры не хранятся.
+func HasAura(symptoms []string) bool {
+	return slices.Contains(symptoms, SymptomAura)
+}
 
 // ErrInvalid — значение поля приступа не прошло проверку.
 var ErrInvalid = errors.New("invalid")

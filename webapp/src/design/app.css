@@ -891,6 +891,26 @@ button.med {
   margin-top: 8px;
 }
 
+/* Подсказка под чипами в записи приступа. */
+.sub-hint {
+  margin: 6px 4px 0;
+}
+
+/* Подробности ауры: раскрываются под «Сопутствующим». */
+.card.aura {
+  margin-top: var(--mg-space-chip-gap);
+}
+
+.aura-h {
+  font: var(--mg-type-label);
+  color: var(--mg-hint);
+  margin: 12px 0 6px;
+}
+
+.aura-h:first-child {
+  margin-top: 0;
+}
+
 .rec-title {
   font: var(--mg-type-title);
   margin: 2px 4px 10px;
