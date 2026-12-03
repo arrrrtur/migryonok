@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Bar, BarChart, Cell, LabelList, ResponsiveContainer, XAxis } from 'recharts';
 import { api, ApiError } from '../api/client';
 import { keys, useStats } from '../api/hooks';
-import type { Period, Stats } from '../api/types';
+import type { CycleShare, Period, Stats } from '../api/types';
 import { Card, EmptyState, Query, SingleChips } from '../components/ui';
 import { useToast } from '../components/useToast';
 import { t } from '../i18n/ru';
@@ -49,6 +49,21 @@ function Chart({ s }: { s: Stats }) {
   );
 }
 
+/** Приступы около начала месячных: частота, без диагноза. */
+function CycleCard({ c }: { c: CycleShare }) {
+  return (
+    <Card>
+      <p className="h">{t.cycle.title}</p>
+      {c.starts ? (
+        <p style={{ margin: '6px 0 0' }}><b>{t.cycle.share(c.in_window, c.attacks)}</b>{t.cycle.shareTail}</p>
+      ) : (
+        <p className="hint">{t.cycle.noStarts}</p>
+      )}
+      <p className="hint" style={{ margin: '8px 0 0' }}>{t.cycle.note}</p>
+    </Card>
+  );
+}
+
 function Content({ s }: { s: Stats }) {
   const empty = s.pain_days_per_month === 0 && s.avg_intensity == null;
   const maxTrig = Math.max(1, ...s.top_triggers.map((x) => x.count));
@@ -91,6 +106,7 @@ function Content({ s }: { s: Stats }) {
               <p className="hint">{t.dynamics.triggersEmpty}</p>
             )}
           </Card>
+          {s.cycle && <CycleCard c={s.cycle} />}
           <Card>
             <p className="h">{t.dynamics.effect}</p>
             {s.effectiveness.length ? (

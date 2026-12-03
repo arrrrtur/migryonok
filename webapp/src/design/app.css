@@ -891,6 +891,26 @@ button.med {
   margin-top: 8px;
 }
 
+/* Подсказка под чипами в записи приступа. */
+.sub-hint {
+  margin: 6px 4px 0;
+}
+
+/* Подробности ауры: раскрываются под «Сопутствующим». */
+.card.aura {
+  margin-top: var(--mg-space-chip-gap);
+}
+
+.aura-h {
+  font: var(--mg-type-label);
+  color: var(--mg-hint);
+  margin: 12px 0 6px;
+}
+
+.aura-h:first-child {
+  margin-top: 0;
+}
+
 .rec-title {
   font: var(--mg-type-title);
   margin: 2px 4px 10px;
@@ -1497,4 +1517,25 @@ button.med {
 /* Нативные контролы (часы, стрелки select) в цветах тёмной темы Telegram. */
 :root[data-tg-theme='dark'] {
   color-scheme: dark;
+}
+
+/* Отметка «начало месячных»: точка в левом верхнем углу дня (правый занят отметкой «без боли») и в легенде. */
+.cal button.cy::before,
+.cy-dot {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mg-cycle);
+}
+
+.cal button.cy::before {
+  position: absolute;
+  top: 4px;
+  left: 5px;
+}
+
+.cy-dot {
+  display: inline-block;
+  margin-right: -2px;
 }

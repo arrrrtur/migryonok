@@ -1,7 +1,7 @@
 // Подсчёты дневника по локальным датам. Источник правды — backend (internal/diary);
 // эта копия логики нужна моковому режиму и покрыта тестами на тех же примерах.
 import { DateTime } from 'luxon';
-import type { Attack, CalendarMonth, Medication, Period, Stats, Today, Trigger } from '../api/types';
+import type { Attack, CalendarMonth, CycleShare, Medication, Period, PillWarning, Stats, Today, Trigger } from '../api/types';
 import { t } from '../i18n/ru';
 
 export const TRIPTAN_LIMIT = 10;
@@ -21,6 +21,30 @@ export interface DiaryInput {
   dayFactors?: Map<string, { sleep_hours?: number; stress?: number }>;
   /** Дата регистрации: серия не длиннее срока ведения дневника. */
   since?: string;
+  /** Отслеживание цикла и даты начала месячных. */
+  trackCycle?: boolean;
+  cycleStarts?: Set<string>;
+}
+
+/** Окно «около начала месячных»: от −2 до +3 дней. */
+export const CYCLE_DAYS_BEFORE = 2;
+export const CYCLE_DAYS_AFTER = 3;
+
+const shiftDate = (date: string, days: number) => DateTime.fromISO(date).plus({ days }).toISODate()!;
+
+/** Сколько приступов [from, to] пришлось на окно −2…+3 от какой-либо отметки (как diary.CycleAttacks). */
+export function cycleShare(attackDates: string[], starts: Iterable<string>, from: string, to: string): CycleShare {
+  const list = [...starts];
+  const spanFrom = shiftDate(from, -CYCLE_DAYS_AFTER);
+  const spanTo = shiftDate(to, CYCLE_DAYS_BEFORE);
+  const inWindow = (d: string) =>
+    list.some((s) => d >= shiftDate(s, -CYCLE_DAYS_BEFORE) && d <= shiftDate(s, CYCLE_DAYS_AFTER));
+  const inPeriod = attackDates.filter((d) => d >= from && d <= to);
+  return {
+    in_window: inPeriod.filter(inWindow).length,
+    attacks: inPeriod.length,
+    starts: list.filter((s) => s >= spanFrom && s <= spanTo).length,
+  };
 }
 
 /** Максимальная сила боли по локальным датам. */
@@ -48,11 +72,15 @@ export function pillDays(d: DiaryInput, from: string, to: string) {
   return { all, triptan };
 }
 
-/** Предупреждение о частоте обезболивающих: триптаны от 7 из 10, остальные от 10 из 15. */
-export function pillWarning(days: number, triptanUsed: boolean) {
+/** С какого дня предупреждать: без триптанов — с 8 (не чаще 2 дней в неделю). */
+const TRIPTAN_WARN_FROM = TRIPTAN_LIMIT - 3;
+const ANALGESIC_WARN_FROM = 8;
+
+/** Предупреждение о частоте обезболивающих: триптаны от 7 из 10, остальные от 8 (порог 15). */
+export function pillWarning(days: number, triptanUsed: boolean): PillWarning | null {
   const limit = triptanUsed ? TRIPTAN_LIMIT : ANALGESIC_LIMIT;
   const kind = triptanUsed ? ('triptan' as const) : ('analgesic' as const);
-  return days >= limit - (triptanUsed ? 3 : 5) ? { kind, days, limit } : null;
+  return days >= (triptanUsed ? TRIPTAN_WARN_FROM : ANALGESIC_WARN_FROM) ? { kind, days, limit } : null;
 }
 
 export function computeToday(d: DiaryInput): Today {
@@ -91,7 +119,11 @@ export function computeToday(d: DiaryInput): Today {
     streak,
     best_streak_month: best,
     week,
-    pill_days: { count: pills.all.size, limit: limits.length ? Math.min(...limits) : TRIPTAN_LIMIT },
+    pill_days: {
+      count: pills.all.size,
+      limit: limits.length ? Math.min(...limits) : TRIPTAN_LIMIT,
+      warning: pillWarning(pills.all.size, pills.triptan.size > 0),
+    },
     last_attack: sorted[0] ?? null,
     active_attack: sorted.find((a) => a.ended_at == null) ?? null,
     pressure: null,
@@ -115,6 +147,7 @@ export function computeCalendar(d: DiaryInput, month: string): CalendarMonth {
       max_intensity: pain.get(date) ?? null,
       had_med: pills.all.has(date),
       pain_free: !pain.has(date) && !!d.painFreeDays?.has(date),
+      cycle_start: !!d.trackCycle && !!d.cycleStarts?.has(date),
       attacks: inMonth
         .filter((a) => a.local_date === date)
         .sort((a, b) => a.started_at.localeCompare(b.started_at)),
@@ -218,6 +251,9 @@ export function computeStats(d: DiaryInput, period: Period): Stats {
     effectiveness: [...eff.entries()]
       .sort((a, b) => b[1].total - a[1].total)
       .map(([medication, e]) => ({ medication, ...e })),
+    ...(d.trackCycle
+      ? { cycle: cycleShare(curA.map((a) => a.local_date), d.cycleStarts ?? [], cur.from, cur.to) }
+      : {}),
   };
 }
 

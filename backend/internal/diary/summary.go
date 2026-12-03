@@ -5,12 +5,13 @@ import (
 	"time"
 )
 
-// Пороги дней с обезболивающими в месяц (AAFP 2020) и с какого дня предупреждать.
+// Пороги дней с обезболивающими в месяц (AAFP 2020) и с какого дня предупреждать. Без триптанов
+// предупреждаем с 8 дней: ориентир клинических рекомендаций — не чаще 2 дней в неделю.
 const (
 	TriptanLimit       = 10
 	AnalgesicLimit     = 15
 	triptanWarnFrom    = TriptanLimit - 3
-	analgesicWarnFrom  = AnalgesicLimit - 5
+	analgesicWarnFrom  = 8
 	defaultPillLimit   = TriptanLimit
 	MedKindTriptan     = "triptan"
 	MedKindPreventive  = "preventive"
@@ -107,7 +108,7 @@ type PillWarning struct {
 	Limit int    `json:"limit"`
 }
 
-// WarnPills возвращает предупреждение: если были триптаны — с 7 дней из 10, иначе с 10 из 15.
+// WarnPills возвращает предупреждение: если были триптаны — с 7 дней из 10, иначе с 8 (порог 15).
 func WarnPills(days int, triptan bool) *PillWarning {
 	if triptan {
 		if days >= triptanWarnFrom {

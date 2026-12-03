@@ -9,6 +9,8 @@ export interface Me {
   device_tz?: string;
   tz_mismatch: boolean;
   write_access: boolean;
+  /** Включено отслеживание цикла; по умолчанию выключено. */
+  track_cycle: boolean;
 }
 
 export type MedKind = 'triptan' | 'nsaid' | 'analgesic' | 'other' | 'preventive';
@@ -68,7 +70,13 @@ export type DurationBucket = 'lt1h' | '1to4h' | '4to72h' | 'all_day' | 'ongoing'
 export type SidePattern = 'always_same' | 'alternates' | 'switched';
 export type Radiate = 'eye' | 'neck' | 'teeth';
 export type Character = 'pulsating' | 'pressing' | 'squeezing' | 'stabbing' | 'dull';
-export type Symptom = 'nausea' | 'photophobia' | 'phonophobia' | 'aura';
+export type Symptom = 'nausea' | 'vomiting' | 'photophobia' | 'phonophobia' | 'worse_on_activity' | 'aura';
+/** Как боль мешала делам: делал(а) всё, с трудом, не мог(ла). */
+export type Impact = 'normal' | 'reduced' | 'bedridden';
+export type AuraType = 'visual' | 'sensory' | 'speech';
+export type AuraDuration = 'lt5m' | '5to60m' | 'gt60m';
+/** Когда была аура относительно боли. */
+export type AuraTiming = 'before' | 'during' | 'without';
 export type Relief = 'full' | 'partial' | 'none';
 
 export interface Intake {
@@ -102,6 +110,11 @@ export interface Attack {
   radiates: Radiate[];
   character: Character[];
   symptoms: Symptom[];
+  impact: Impact | null;
+  /** Подробности ауры; пусты, если аура не отмечена. */
+  aura_types: AuraType[];
+  aura_duration: AuraDuration | null;
+  aura_timing: AuraTiming | null;
   trigger_ids: number[];
   note: string;
   quiet_mode_used: boolean;
@@ -118,6 +131,10 @@ export interface AttackInput {
   radiates?: Radiate[];
   character?: Character[];
   symptoms?: Symptom[];
+  impact?: Impact | null;
+  aura_types?: AuraType[];
+  aura_duration?: AuraDuration | null;
+  aura_timing?: AuraTiming | null;
   trigger_ids?: number[];
   note?: string;
   quiet_mode_used?: boolean;
@@ -129,12 +146,20 @@ export type AttackPatch = Partial<Omit<AttackInput, 'intakes'>> & {
   end?: boolean;
 };
 
+/** Мягкое предупреждение о частоте обезболивающих. */
+export interface PillWarning {
+  kind: 'triptan' | 'analgesic';
+  days: number;
+  limit: number;
+}
+
 export interface Today {
   streak: number;
   best_streak_month: number;
   /** Пн–вс текущей недели. */
   week: { date: string; max_intensity: number | null }[];
-  pill_days: { count: number; limit: number };
+  /** warning — то же предупреждение, что в календаре за текущий месяц. */
+  pill_days: { count: number; limit: number; warning?: PillWarning | null };
   last_attack: Attack | null;
   active_attack: Attack | null;
   /** Прогноз давления; null — данных нет. */
@@ -147,6 +172,8 @@ export interface CalendarDay {
   had_med: boolean;
   /** Был ответ «не болела» в чек-ине. */
   pain_free: boolean;
+  /** В этот день начались месячные (только при включённом отслеживании цикла). */
+  cycle_start: boolean;
   attacks: Attack[];
   /** Сон прошлой ночью из вечернего чек-ина, часы (середина интервала: 5, 7 или 9). */
   sleep_hours?: number | null;
@@ -162,7 +189,7 @@ export interface CalendarMonth {
     avg_intensity: number | null;
     med_days: number;
     /** Самый строгий превышенный или близкий лимит; null — предупреждать не о чем. */
-    warning: { kind: 'triptan' | 'analgesic'; days: number; limit: number } | null;
+    warning: PillWarning | null;
   };
 }
 
@@ -183,6 +210,16 @@ export interface Stats {
   effectiveness: { medication: string; helped: number; total: number }[];
   /** 15+ дней с болью три месяца подряд: мягкая подсказка обсудить с врачом. */
   chronic_hint: boolean;
+  /** Приступы около начала месячных; нет поля — отслеживание цикла выключено. */
+  cycle?: CycleShare;
+}
+
+/** Сколько приступов периода пришлось на окно −2…+3 дня от начала месячных. */
+export interface CycleShare {
+  in_window: number;
+  attacks: number;
+  /** Отметки, чьё окно задевает период; 0 — просим отметить начало месячных. */
+  starts: number;
 }
 
 export interface DailyReminder {

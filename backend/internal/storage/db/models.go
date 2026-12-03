@@ -29,11 +29,21 @@ type Attack struct {
 	Character      []string   `json:"character"`
 	IntensityLog   []byte     `json:"intensity_log"`
 	QuietModeUsed  bool       `json:"quiet_mode_used"`
+	Impact         *string    `json:"impact"`
+	AuraTypes      []string   `json:"aura_types"`
+	AuraDuration   *string    `json:"aura_duration"`
+	AuraTiming     *string    `json:"aura_timing"`
 }
 
 type AttackTrigger struct {
 	AttackID  int64 `json:"attack_id"`
 	TriggerID int64 `json:"trigger_id"`
+}
+
+type CycleStart struct {
+	UserID    int64     `json:"user_id"`
+	LocalDate time.Time `json:"local_date"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type DayLog struct {
@@ -112,6 +122,7 @@ type User struct {
 	UpdatedAt            time.Time  `json:"updated_at"`
 	NotifyMedFollowup    bool       `json:"notify_med_followup"`
 	NotifyPressure       bool       `json:"notify_pressure"`
+	TrackCycle           bool       `json:"track_cycle"`
 	NotifyCheckinFactors bool       `json:"notify_checkin_factors"`
 	MissedAskedThrough   *time.Time `json:"missed_asked_through"`
 }

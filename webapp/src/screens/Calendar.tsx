@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { DateTime } from 'luxon';
-import { useCalendar, useMe, useTriggers } from '../api/hooks';
+import { api } from '../api/client';
+import { useCalendar, useDiaryMutation, useMe, useTriggers } from '../api/hooks';
 import type { CalendarDay, CalendarMonth, Trigger } from '../api/types';
 import { Card, Query } from '../components/ui';
 import { t } from '../i18n/ru';
@@ -9,6 +10,7 @@ import { attackDetails, attackTitle } from '../lib/attackText';
 import { dayFactorsText } from '../lib/checkin';
 import { painVar } from '../lib/pain';
 import { longDay, nowIn } from '../lib/time';
+import { useToast } from '../components/useToast';
 import { haptic } from '../telegram/init';
 
 const LEGEND = [0, 3, 6, 8, 10];
@@ -50,8 +52,34 @@ function DayCard({ day, triggers }: { day: CalendarDay; triggers: Trigger[] }) {
   );
 }
 
-function Month({ cal, today, sel, onSelect, triggers }: {
+/** «Месячные начались <день>»: ставит или снимает отметку на выбранный день (не позже сегодня). */
+function CycleCard({ day, today }: { day: CalendarDay; today: string }) {
+  const [toast, showToast] = useToast();
+  const mark = useDiaryMutation((on: boolean) => api.setCycleStart(day.date, on));
+  const d = DateTime.fromISO(day.date);
+  const label = `${d.day} ${t.monthsGen[d.month - 1]}`;
+  const on = day.cycle_start;
+  return (
+    <Card>
+      <div className="row">
+        <div className="grow">{t.cycle.started(day.date === today ? t.cycle.today(label) : label)}</div>
+        <button type="button" className={`chip${on ? ' on' : ''}`} aria-pressed={on} disabled={mark.isPending}
+          onClick={() => {
+            haptic.selection();
+            mark.mutate(!on, { onError: () => showToast(t.common.saveError) });
+          }}>
+          {on ? t.cycle.marked : t.cycle.mark}
+        </button>
+      </div>
+      <p className="hint" style={{ margin: '8px 0 0' }}>{t.cycle.markHint}</p>
+      {toast}
+    </Card>
+  );
+}
+
+function Month({ cal, today, sel, onSelect, triggers, trackCycle }: {
   cal: CalendarMonth; today: string; sel: string | null; onSelect: (d: string) => void; triggers: Trigger[];
+  trackCycle: boolean;
 }) {
   const first = DateTime.fromISO(cal.month + '-01');
   const offset = first.weekday - 1;
@@ -68,9 +96,9 @@ function Month({ cal, today, sel, onSelect, triggers }: {
           const n = Number(d.date.slice(8));
           return (
             <button key={d.date} type="button"
-              className={[v != null && 'p', d.had_med && 'm', d.date === sel && 'sel', d.date === today && 'today', d.pain_free && 'free'].filter(Boolean).join(' ')}
+              className={[v != null && 'p', d.had_med && 'm', d.date === sel && 'sel', d.date === today && 'today', d.pain_free && 'free', d.cycle_start && 'cy'].filter(Boolean).join(' ')}
               style={v != null ? { background: painVar(v) } : undefined}
-              aria-label={t.calendar.dayAria(`${n} ${t.monthsGen[first.month - 1]}`, v)}
+              aria-label={t.calendar.dayAria(`${n} ${t.monthsGen[first.month - 1]}`, v, d.cycle_start)}
               aria-pressed={d.date === sel}
               onClick={() => {
                 haptic.selection();
@@ -85,9 +113,11 @@ function Month({ cal, today, sel, onSelect, triggers }: {
         {t.calendar.legendWeak}
         {LEGEND.map((v) => <i key={v} style={{ background: painVar(v) }} />)}
         {t.calendar.legendStrong}
+        {trackCycle && <> · <span className="cy-dot" />{t.calendar.legendCycle}</>}
       </div>
       <div className="cal-after">
         {selected && <DayCard day={selected} triggers={triggers} />}
+        {trackCycle && selected && selected.date <= today && <CycleCard key={selected.date} day={selected} today={today} />}
         <Card className="stats">
           <div><b>{s.pain_days}</b><span>{t.calendar.painDays}</span></div>
           <div><b>{s.avg_intensity != null ? s.avg_intensity.toLocaleString('ru-RU') : '—'}</b><span>{t.calendar.avg}</span></div>
@@ -126,7 +156,8 @@ export function Calendar() {
           <button type="button" aria-label={t.calendar.next} disabled={isCurrent} onClick={() => shift(1)}>›</button>
         </div>
         <Query q={cal}>
-          {(c) => <Month cal={c} today={today} sel={sel} onSelect={setSel} triggers={triggers.data ?? []} />}
+          {(c) => <Month cal={c} today={today} sel={sel} onSelect={setSel} triggers={triggers.data ?? []}
+            trackCycle={!!me.data?.track_cycle} />}
         </Query>
       </Card>
     </main>
