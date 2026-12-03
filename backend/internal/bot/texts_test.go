@@ -57,3 +57,13 @@ func TestTexts(t *testing.T) {
 		t.Errorf("checkin: %q", got)
 	}
 }
+
+func TestVisitPrepText(t *testing.T) {
+	loc, _ := time.LoadLocation("Europe/Moscow")
+	got := visitPrepText(time.Date(2026, 12, 15, 11, 0, 0, 0, loc))
+
+	want := "Через 3 дня приём у врача: 15 декабря, 11:00. Соберите отчёт и пройдите MIDAS, если давно не проходили."
+	if got != want {
+		t.Fatalf("got %q", got)
+	}
+}

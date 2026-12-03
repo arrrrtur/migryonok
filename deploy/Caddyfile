@@ -5,7 +5,8 @@
 	encode zstd gzip
 
 	# API и webhook бота — в backend. Остальное — статика Mini App.
-	@backend path /api/* /telegram/* /healthz
+	# /d/* — страница отчёта по ссылке для врача (без Telegram).
+	@backend path /api/* /telegram/* /healthz /d/*
 	handle @backend {
 		reverse_proxy backend:8080
 	}

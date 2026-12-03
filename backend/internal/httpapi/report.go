@@ -103,34 +103,44 @@ func (s *Server) postReport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) buildReport(ctx context.Context, u db.User, period string) ([]byte, error) {
+	data, err := s.reportData(ctx, u, period)
+	if err != nil {
+		return nil, err
+	}
+
+	return report.Build(data)
+}
+
+// reportData собирает содержимое отчёта за период: одно и то же для PDF и страницы врача.
+func (s *Server) reportData(ctx context.Context, u db.User, period string) (report.Data, error) {
 	q := db.New(s.Pool)
 	loc := loadLocation(u.Tz)
 
 	in, err := s.statsInput(ctx, q, u, period)
 	if err != nil {
-		return nil, err
+		return report.Data{}, err
 	}
 
 	st, err := diary.ComputeStats(in, period)
 	if err != nil {
-		return nil, err
+		return report.Data{}, err
 	}
 
 	from, to := dateOnly(st.From), dateOnly(st.To)
 
 	list, err := q.ListAttacksByDates(ctx, db.ListAttacksByDatesParams{UserID: u.ID, FromDate: from, ToDate: to})
 	if err != nil {
-		return nil, err
+		return report.Data{}, err
 	}
 
 	attacks, err := attacksJSON(ctx, q, list)
 	if err != nil {
-		return nil, err
+		return report.Data{}, err
 	}
 
 	stat, err := q.StatAttacks(ctx, db.StatAttacksParams{UserID: u.ID, FromDate: from, ToDate: to})
 	if err != nil {
-		return nil, err
+		return report.Data{}, err
 	}
 
 	trigByAttack := map[int64][]string{}
@@ -149,7 +159,7 @@ func (s *Server) buildReport(ctx context.Context, u db.User, period string) ([]b
 	// Дни с обезболивающими по месяцам периода.
 	intakes, err := q.IntakeDays(ctx, db.IntakeDaysParams{UserID: u.ID, FromDate: from, ToDate: to})
 	if err != nil {
-		return nil, err
+		return report.Data{}, err
 	}
 
 	var d diary.Days
@@ -162,7 +172,11 @@ func (s *Server) buildReport(ctx context.Context, u db.User, period string) ([]b
 		data.PillDays = append(data.PillDays, report.MonthDays{Month: report.MonthName(int(m.Month()), m.Year()), Days: len(days)})
 	}
 
-	return report.Build(data)
+	if data.Prep, err = s.reportPrep(ctx, q, u.ID); err != nil {
+		return report.Data{}, err
+	}
+
+	return data, nil
 }
 
 func reportRow(a attackJSON, triggers []string, loc *time.Location) report.Attack {

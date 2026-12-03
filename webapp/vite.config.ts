@@ -12,6 +12,8 @@ export default defineConfig({
     allowedHosts: ['.trycloudflare.com', '.ngrok-free.app'],
     proxy: {
       '/api': 'http://localhost:8080',
+      // Страница отчёта по ссылке для врача отдаётся backend.
+      '^/d/.*': 'http://localhost:8080',
     },
   },
   test: {

@@ -107,3 +107,11 @@ func daysWord(n int) string {
 		return "дней"
 	}
 }
+
+var monthsGen = [...]string{"января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"}
+
+// visitPrepText — «Через 3 дня приём у врача: 15 декабря, 11:00. …» (at — в зоне приёма).
+func visitPrepText(at time.Time) string {
+	return fmt.Sprintf("Через 3 дня приём у врача: %d %s, %s. Соберите отчёт и пройдите MIDAS, если давно не проходили.",
+		at.Day(), monthsGen[at.Month()-1], at.Format("15:04"))
+}

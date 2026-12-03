@@ -66,6 +66,7 @@ func run(log *slog.Logger) error {
 		InitDataTTL: cfg.InitDataTTL,
 		CORSOrigins: cfg.CORSOrigins,
 		Reports:     b,
+		PublicURL:   cfg.WebAppURL,
 	}
 	if cfg.BotWebhookURL != "" {
 		api.BotWebhook = b.API().WebhookHandler()

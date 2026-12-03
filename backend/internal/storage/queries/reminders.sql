@@ -65,3 +65,14 @@ RETURNING *;
 -- name: DisableIntakeFollowup :exec
 UPDATE reminders SET enabled = false, updated_at = now()
 WHERE med_intake_id = @med_intake_id AND kind = 'med_followup';
+
+-- name: DisableUserRemindersOfKind :exec
+-- Например, выключить напоминание перед приёмом при смене или удалении даты.
+UPDATE reminders SET enabled = false, updated_at = now()
+WHERE user_id = @user_id AND kind = @kind AND enabled;
+
+-- name: GetEnabledUserReminder :one
+SELECT * FROM reminders
+WHERE user_id = @user_id AND kind = @kind AND enabled
+ORDER BY id DESC
+LIMIT 1;

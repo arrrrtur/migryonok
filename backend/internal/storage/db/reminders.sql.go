@@ -154,6 +154,56 @@ func (q *Queries) DisableUserReminders(ctx context.Context, userID int64) error 
 	return err
 }
 
+const disableUserRemindersOfKind = `-- name: DisableUserRemindersOfKind :exec
+UPDATE reminders SET enabled = false, updated_at = now()
+WHERE user_id = $1 AND kind = $2 AND enabled
+`
+
+type DisableUserRemindersOfKindParams struct {
+	UserID int64  `json:"user_id"`
+	Kind   string `json:"kind"`
+}
+
+// Например, выключить напоминание перед приёмом при смене или удалении даты.
+func (q *Queries) DisableUserRemindersOfKind(ctx context.Context, arg DisableUserRemindersOfKindParams) error {
+	_, err := q.db.Exec(ctx, disableUserRemindersOfKind, arg.UserID, arg.Kind)
+	return err
+}
+
+const getEnabledUserReminder = `-- name: GetEnabledUserReminder :one
+SELECT id, user_id, kind, local_time, days_mask, tz, medication_id, med_intake_id, next_fire_at, last_sent_at, enabled, created_at, updated_at, attack_id FROM reminders
+WHERE user_id = $1 AND kind = $2 AND enabled
+ORDER BY id DESC
+LIMIT 1
+`
+
+type GetEnabledUserReminderParams struct {
+	UserID int64  `json:"user_id"`
+	Kind   string `json:"kind"`
+}
+
+func (q *Queries) GetEnabledUserReminder(ctx context.Context, arg GetEnabledUserReminderParams) (Reminder, error) {
+	row := q.db.QueryRow(ctx, getEnabledUserReminder, arg.UserID, arg.Kind)
+	var i Reminder
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Kind,
+		&i.LocalTime,
+		&i.DaysMask,
+		&i.Tz,
+		&i.MedicationID,
+		&i.MedIntakeID,
+		&i.NextFireAt,
+		&i.LastSentAt,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AttackID,
+	)
+	return i, err
+}
+
 const getMedicationReminder = `-- name: GetMedicationReminder :one
 SELECT id, user_id, kind, local_time, days_mask, tz, medication_id, med_intake_id, next_fire_at, last_sent_at, enabled, created_at, updated_at, attack_id FROM reminders
 WHERE user_id = $1 AND kind = 'preventive_med' AND medication_id = $2
