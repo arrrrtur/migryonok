@@ -29,6 +29,10 @@ type Attack struct {
 	Character      []string   `json:"character"`
 	IntensityLog   []byte     `json:"intensity_log"`
 	QuietModeUsed  bool       `json:"quiet_mode_used"`
+	Impact         *string    `json:"impact"`
+	AuraTypes      []string   `json:"aura_types"`
+	AuraDuration   *string    `json:"aura_duration"`
+	AuraTiming     *string    `json:"aura_timing"`
 }
 
 type AttackTrigger struct {

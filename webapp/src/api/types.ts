@@ -68,7 +68,13 @@ export type DurationBucket = 'lt1h' | '1to4h' | '4to72h' | 'all_day' | 'ongoing'
 export type SidePattern = 'always_same' | 'alternates' | 'switched';
 export type Radiate = 'eye' | 'neck' | 'teeth';
 export type Character = 'pulsating' | 'pressing' | 'squeezing' | 'stabbing' | 'dull';
-export type Symptom = 'nausea' | 'photophobia' | 'phonophobia' | 'aura';
+export type Symptom = 'nausea' | 'vomiting' | 'photophobia' | 'phonophobia' | 'worse_on_activity' | 'aura';
+/** Как боль мешала делам: делал(а) всё, с трудом, не мог(ла). */
+export type Impact = 'normal' | 'reduced' | 'bedridden';
+export type AuraType = 'visual' | 'sensory' | 'speech';
+export type AuraDuration = 'lt5m' | '5to60m' | 'gt60m';
+/** Когда была аура относительно боли. */
+export type AuraTiming = 'before' | 'during' | 'without';
 export type Relief = 'full' | 'partial' | 'none';
 
 export interface Intake {
@@ -102,6 +108,11 @@ export interface Attack {
   radiates: Radiate[];
   character: Character[];
   symptoms: Symptom[];
+  impact: Impact | null;
+  /** Подробности ауры; пусты, если аура не отмечена. */
+  aura_types: AuraType[];
+  aura_duration: AuraDuration | null;
+  aura_timing: AuraTiming | null;
   trigger_ids: number[];
   note: string;
   quiet_mode_used: boolean;
@@ -118,6 +129,10 @@ export interface AttackInput {
   radiates?: Radiate[];
   character?: Character[];
   symptoms?: Symptom[];
+  impact?: Impact | null;
+  aura_types?: AuraType[];
+  aura_duration?: AuraDuration | null;
+  aura_timing?: AuraTiming | null;
   trigger_ids?: number[];
   note?: string;
   quiet_mode_used?: boolean;
@@ -129,12 +144,20 @@ export type AttackPatch = Partial<Omit<AttackInput, 'intakes'>> & {
   end?: boolean;
 };
 
+/** Мягкое предупреждение о частоте обезболивающих. */
+export interface PillWarning {
+  kind: 'triptan' | 'analgesic';
+  days: number;
+  limit: number;
+}
+
 export interface Today {
   streak: number;
   best_streak_month: number;
   /** Пн–вс текущей недели. */
   week: { date: string; max_intensity: number | null }[];
-  pill_days: { count: number; limit: number };
+  /** warning — то же предупреждение, что в календаре за текущий месяц. */
+  pill_days: { count: number; limit: number; warning?: PillWarning | null };
   last_attack: Attack | null;
   active_attack: Attack | null;
   /** Прогноз давления; null — данных нет. */
@@ -158,7 +181,7 @@ export interface CalendarMonth {
     avg_intensity: number | null;
     med_days: number;
     /** Самый строгий превышенный или близкий лимит; null — предупреждать не о чем. */
-    warning: { kind: 'triptan' | 'analgesic'; days: number; limit: number } | null;
+    warning: PillWarning | null;
   };
 }
 
