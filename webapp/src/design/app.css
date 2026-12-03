@@ -1499,7 +1499,7 @@ button.med {
   color-scheme: dark;
 }
 
-/* Отметка «начало месячных»: точка в правом верхнем углу дня и в легенде. */
+/* Отметка «начало месячных»: точка в левом верхнем углу дня (правый занят отметкой «без боли») и в легенде. */
 .cal button.cy::before,
 .cy-dot {
   content: '';
@@ -1512,7 +1512,7 @@ button.med {
 .cal button.cy::before {
   position: absolute;
   top: 4px;
-  right: 5px;
+  left: 5px;
 }
 
 .cy-dot {
