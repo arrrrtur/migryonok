@@ -32,3 +32,19 @@ WHERE user_id = @user_id AND local_date = @local_date;
 -- name: SetDayLogStress :execrows
 UPDATE day_logs SET stress = @stress::smallint, updated_at = now()
 WHERE user_id = @user_id AND local_date = @local_date;
+
+-- name: MarkPainFree :execrows
+-- «Не болело» из календаря: день без приступа становится днём без боли, в том числе поверх
+-- ответа «болела». Сон и стресс дня сохраняются. 0 строк — в этот день есть приступ.
+INSERT INTO day_logs (user_id, local_date, had_headache)
+SELECT @user_id::bigint, @local_date::date, false
+WHERE NOT EXISTS (
+    SELECT 1 FROM attacks a WHERE a.user_id = @user_id::bigint AND a.local_date = @local_date::date
+)
+ON CONFLICT (user_id, local_date) DO UPDATE
+SET had_headache = false, updated_at = now();
+
+-- name: UnmarkPainFree :exec
+-- «Снять отметку»: день снова без данных. Ответ «болела» не трогаем.
+DELETE FROM day_logs
+WHERE user_id = @user_id AND local_date = @local_date AND NOT had_headache;

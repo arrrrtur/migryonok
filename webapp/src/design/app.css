@@ -926,6 +926,100 @@ button.med {
   min-height: 28px;
 }
 
+/* ---------- свёрнутое «Где болит»: миниатюра головы ---------- */
+.headrow {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.h3c.mini,
+.head2d-wrap.mini {
+  width: 96px;
+  height: 96px;
+  flex: none;
+  pointer-events: none;
+  cursor: default;
+}
+
+.head2d-wrap.mini {
+  display: block;
+}
+
+.head2d-wrap.mini .head2d svg {
+  max-width: 96px;
+  height: 96px;
+}
+
+.head2d-wrap.mini figcaption {
+  display: none;
+}
+
+.zchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.zc {
+  font: 500 13px var(--mg-font-text);
+  border-radius: 14px;
+  padding: 5px 10px;
+  background: var(--mg-zone-chip);
+  color: var(--mg-zone-chip-ink);
+}
+
+.zc.ep {
+  background: var(--mg-zone-epicenter);
+  color: var(--mg-on-brand);
+}
+
+.zc-none {
+  margin: 0;
+}
+
+.headrow .linkbtn,
+.h3 > .linkbtn {
+  font-weight: 500;
+}
+
+/* ---------- «Подробнее о боли» ---------- */
+.fold {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  font: inherit;
+  color: var(--mg-text);
+  cursor: pointer;
+  margin-top: 14px;
+}
+
+.fold .grow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fold .chev {
+  font-size: 22px;
+  color: var(--mg-hint);
+  transition: transform 0.2s;
+}
+
+.fold[aria-expanded='true'] .chev {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fold .chev {
+    transition: none;
+  }
+}
+
 /* ---------- 3D-голова ---------- */
 .h3 {
   padding: 10px;
@@ -1291,8 +1385,25 @@ button.med {
   font-weight: 700;
 }
 
+/* День без боли — мятная заливка с галочкой в правом верхнем углу (левый занят точкой цикла). */
 .cal button.free {
-  box-shadow: inset 0 0 0 2px var(--mg-pain-0);
+  background: color-mix(in srgb, var(--mg-pain-0) 30%, transparent);
+}
+
+.cal button.free::after {
+  content: '✓';
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--mg-pain-text-0);
+}
+
+/* Прошедший день без отметок — пунктир: пропуск видно сразу. */
+.cal button.none {
+  outline: 1.5px dashed color-mix(in srgb, var(--mg-hint) 60%, transparent);
+  outline-offset: -4px;
 }
 
 .cal button.m::after {
@@ -1333,6 +1444,49 @@ button.med {
   height: 10px;
   border-radius: 3px;
   display: inline-block;
+}
+
+.legend i.free-l {
+  background: color-mix(in srgb, var(--mg-pain-0) 30%, transparent);
+}
+
+.legend i.none-l {
+  outline: 1.5px dashed color-mix(in srgb, var(--mg-hint) 60%, transparent);
+  outline-offset: -1.5px;
+}
+
+.legend.second {
+  margin-top: 6px;
+}
+
+/* Карточка дня с тигрёнком: «Не болело» / «Был приступ». */
+.dayc {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.dayc .mascot {
+  width: 58px;
+  flex: none;
+}
+
+.dayc .grow {
+  min-width: 0;
+}
+
+.dayrow {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.dayrow .btn {
+  flex: 1;
+  min-height: 40px;
+  padding: 8px 6px;
+  font-size: 15px;
+  white-space: nowrap;
 }
 
 /* Карточки под календарём выходят за пределы карточки месяца, как в макете. */
@@ -1734,4 +1888,70 @@ button.med {
 .cy-dot {
   display: inline-block;
   margin-right: -2px;
+}
+
+/* ---------- запись не теряется: черновик, «Нет сети», «Отменить» ---------- */
+.drafted {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.drafted .h {
+  margin: 0;
+}
+
+.drafted-text {
+  margin: 2px 0 0;
+}
+
+.drafted-actions {
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.drafted-actions .btn {
+  padding: 10px 12px;
+  min-height: var(--mg-touch);
+}
+
+.mini-t {
+  width: 54px;
+  flex: none;
+}
+
+.sync {
+  width: 28px;
+  height: 28px;
+  margin-top: 4px;
+  flex: none;
+  border-radius: 50%;
+  border: 3px solid var(--mg-separator);
+  border-top-color: var(--mg-button);
+  animation: mg-spin 1s linear infinite;
+}
+
+@keyframes mg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.toast.undo {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.undo-btn {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  padding: 10px 4px;
+  margin: -10px 0;
+  cursor: pointer;
 }

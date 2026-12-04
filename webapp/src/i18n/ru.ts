@@ -112,6 +112,30 @@ export const t = {
     pressureTitle: (from: number, to: number) => `Давление падает: ${from} → ${to} мм`,
   },
 
+  draft: {
+    title: 'Запись не сохранена',
+    closedEarly: 'Приложение закрылось раньше.',
+    resume: 'Дописать',
+    remove: 'Удалить',
+    today: 'Сегодня',
+    yesterday: 'Вчера',
+    intensity: (n: number) => `сила ${n}`,
+  },
+
+  offline: {
+    title: 'Нет сети',
+    one: (when: string) => `Приступ ${when} сохранён на телефоне. Отправлю сам, когда появится связь.`,
+    many: (n: number) =>
+      `${n} ${plural(n, 'запись сохранена', 'записи сохранены', 'записей сохранено')} на телефоне. ` +
+      'Отправлю сам, когда появится связь.',
+  },
+
+  undo: {
+    action: 'Отменить',
+    attackDeleted: 'Приступ удалён',
+    draftDeleted: 'Черновик удалён',
+  },
+
   record: {
     title: 'Новая запись',
     editTitle: 'Запись приступа',
@@ -199,8 +223,12 @@ export const t = {
     note: 'Заметка',
     notePlaceholder: 'Например: сидел до трёх ночи над проектом',
     delete: 'Удалить запись',
-    deleteConfirm: 'Удалить этот приступ? Приёмы лекарств из него тоже удалятся.',
     asLastTime: 'Как в прошлый раз',
+    headEdit: 'Изменить на голове',
+    headMark: 'Отметить на голове',
+    headDone: 'Готово',
+    details: 'Подробнее о боли',
+    noteShort: 'заметка',
     titleAt: (when: string) => `Новая запись · ${when}`,
     today: 'сегодня',
     redFlagsToggle: 'Тревожные симптомы',
@@ -300,11 +328,20 @@ export const t = {
     legendWeak: 'слабая',
     legendStrong: 'сильная · точка — лекарство',
     legendCycle: 'цикл',
-    dayAria: (d: string, v: number | null, cycle = false) =>
-      (v == null ? d : `${d}, боль ${v}`) + (cycle ? ', начало месячных' : ''),
-    painFree: 'Без боли. Можно добавить запись задним числом',
-    noData: 'Нет записей. Можно добавить запись задним числом',
-    addPast: 'Добавить запись',
+    dayAria: (d: string, v: number | null, cycle = false, state: 'free' | 'none' | null = null) =>
+      (v == null ? d : `${d}, боль ${v}`) + (state === 'free' ? ', без боли' : state === 'none' ? ', нет данных' : '')
+      + (cycle ? ', начало месячных' : ''),
+    legendFree: 'без боли',
+    legendNone: 'нет данных',
+    freeTitle: (d: string) => `${d} · без боли`,
+    freeHint: 'Отмечено без боли',
+    noDataHint: 'Нет записей. Как было в этот день?',
+    hadPainHint: 'Болела, сила не записана',
+    markFree: 'Не болело',
+    unmarkFree: 'Снять отметку',
+    markedFree: (d: string) => `${d} отмечено без боли`,
+    hadAttack: 'Был приступ',
+    addAttack: 'Записать приступ',
     triggers: 'Триггеры',
     noMeds: 'без лекарств',
     painDays: 'дней с болью',

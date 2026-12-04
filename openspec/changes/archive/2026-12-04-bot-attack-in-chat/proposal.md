@@ -37,7 +37,7 @@ callback-кнопки работают как раньше.
 
 ## Impact
 
-- Миграция `20261204014500_attack_check.sql`: вид напоминания `attack_check` (с `attack_id`).
+- Миграция `20261204014600_attack_check.sql`: вид напоминания `attack_check` (с `attack_id`).
 - `backend/internal/storage/queries` (`attacks.sql`) и sqlc.
 - `backend/internal/bot`: новый файл `pain.go`, стикеры (`stickers/*.webp`, встроены в бинарник),
   тексты и разбор callback с тестами, правки `messages.go` и `bot.go`.

@@ -57,7 +57,7 @@ Callback-данные ≤ 64 байт: `pain:10:1733300000`, `pmed:<id>:<id>`, `
 
 ## Миграция
 
-`20261204014500_attack_check.sql`: в `reminders_kind_check` добавлен `attack_check`, в
+`20261204014600_attack_check.sql`: в `reminders_kind_check` добавлен `attack_check`, в
 `reminders_local_time_check` — тоже (разовое), новый `CHECK (kind <> 'attack_check' OR attack_id IS
 NOT NULL)`. Down удаляет такие напоминания и возвращает прежние ограничения. Если до мержа в master
 появится другая миграция, меняющая `reminders_kind_check`, список видов нужно свести вручную.

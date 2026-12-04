@@ -161,6 +161,8 @@ export interface AttackInput {
   trigger_ids?: number[];
   note?: string;
   quiet_mode_used?: boolean;
+  /** UUID записи на клиенте: повтор с тем же client_id не создаёт второй приступ. */
+  client_id?: string;
   intakes?: IntakeInput[];
 }
 
@@ -195,6 +197,8 @@ export interface CalendarDay {
   had_med: boolean;
   /** Был ответ «не болела» в чек-ине. */
   pain_free: boolean;
+  /** В день была боль: приступ или ответ «болела» в чек-ине без приступа. */
+  had_pain?: boolean;
   /** В этот день начались месячные (только при включённом отслеживании цикла). */
   cycle_start: boolean;
   attacks: Attack[];

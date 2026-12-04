@@ -3,10 +3,32 @@
 // Результат: e2e/__screenshots__/<экран>-<тема>.png — прикладывать к PR рядом с макетом.
 import { expect, test } from '@playwright/test';
 
-const screens: { name: string; path: string; query?: string }[] = [
+/** Черновик записи «Сегодня 14:20, сила 6, суматриптан» в localStorage (как после закрытия). */
+const draftSeed = {
+  'mg.draft': {
+    saved_at: '2026-11-29T11:25:00Z', client_id: '8a3f2c1e-5b7d-4e9a-a1c2-3d4e5f6a7b8c',
+    form: {
+      intensity: 6, zones: [], side: null, radiates: [], character: [], triggers: [], symptoms: [], impact: null,
+      auraTypes: [], auraDuration: null, auraTiming: null, bucket: 'ongoing', start: '2026-11-29T14:20',
+      stillHurts: true, meds: { 1: { qty: 1, time: '14:25' } }, note: '',
+    },
+  },
+};
+
+/** Запись в очереди без сети: приступ в 14:20. */
+const outboxSeed = {
+  'mg.outbox': [{
+    client_id: '0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e', queued_at: '2026-11-29T11:21:00Z',
+    body: { intensity: 6, client_id: '0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e', started_at: '2026-11-29T11:20:00Z' },
+  }],
+};
+
+const screens: { name: string; path: string; query?: string; storage?: Record<string, unknown> }[] = [
   { name: 'onboarding', path: '/onboarding', query: 'onboarding=1' },
   { name: 'today', path: '/' },
   { name: 'today-active', path: '/', query: 'active=1' },
+  { name: 'today-draft', path: '/', storage: draftSeed },
+  { name: 'today-offline', path: '/', query: 'offline=1', storage: outboxSeed },
   { name: 'record', path: '/record' },
   { name: 'quiet', path: '/quiet', query: 'active=1' },
   { name: 'calendar', path: '/calendar' },
@@ -27,6 +49,11 @@ for (const theme of ['light', 'dark'] as const) {
   for (const s of screens) {
     test(`${s.name} ${theme}`, async ({ page }) => {
       const q = ['mock=1', `theme=${theme}`, s.query].filter(Boolean).join('&');
+      if (s.storage) {
+        await page.addInitScript((seed) => {
+          for (const [k, v] of Object.entries(seed)) localStorage.setItem(k, JSON.stringify(v));
+        }, s.storage);
+      }
       await page.goto(`/?${q}#${s.path}`);
       await page.waitForLoadState('networkidle');
       await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
@@ -45,6 +72,7 @@ for (const theme of ['light', 'dark'] as const) {
 for (const theme of ['light', 'dark'] as const) {
   test(`record-head ${theme}`, async ({ page }) => {
     await page.goto(`/?mock=1&theme=${theme}#/record`);
+    await page.getByRole('button', { name: 'Отметить на голове' }).click();
     const head = page.locator('.h3c');
     await head.waitFor();
     await head.scrollIntoViewIfNeeded();
@@ -55,6 +83,27 @@ for (const theme of ['light', 'dark'] as const) {
     await page.mouse.click(box.x + box.width * 0.62, box.y + box.height * 0.42);
     await page.waitForTimeout(300);
     await page.locator('.card.h3').screenshot({ path: `e2e/__screenshots__/record-head-${theme}.png` });
+  });
+}
+
+// Свёрнутые блоки после «Как в прошлый раз»: миниатюра головы с зонами и сводка «Подробнее о боли»,
+// затем раскрытые подробности.
+for (const theme of ['light', 'dark'] as const) {
+  test(`record-compact ${theme}`, async ({ page }) => {
+    await page.goto(`/?mock=1&theme=${theme}#/record`);
+    await page.getByRole('button', { name: 'Как в прошлый раз' }).click();
+    await expect(page.getByRole('button', { name: 'Изменить на голове' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+    await page.waitForTimeout(400);
+    await page.screenshot({
+      path: `e2e/__screenshots__/record-compact-${theme}.png`, fullPage: true, animations: 'disabled',
+    });
+    await page.getByRole('button', { name: /Подробнее о боли/ }).click();
+    await expect(page.getByRole('radiogroup', { name: 'Длительность' })).toBeVisible();
+    await page.screenshot({
+      path: `e2e/__screenshots__/record-details-${theme}.png`, fullPage: true, animations: 'disabled',
+    });
   });
 }
 
@@ -156,7 +205,45 @@ test('отметка начала месячных ставится и сним�
   await page.getByRole('button', { name: /^8 ноября/ }).click();
   const mark = page.getByRole('button', { name: 'Отметить' });
   await mark.click();
-  await expect(page.getByRole('button', { name: '8 ноября, начало месячных' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^8 ноября.*начало месячных$/ })).toBeVisible();
   await page.getByRole('button', { name: 'Отмечено' }).click();
   await expect(page.getByRole('button', { name: 'Отметить' })).toBeVisible();
+});
+
+// Запись не теряется: закрыли запись без сохранения → главная предлагает дописать.
+test('черновик: назад без сохранения, «Дописать»', async ({ page }) => {
+  await page.goto('/?mock=1#/record');
+  await page.getByRole('slider').first().fill('8');
+  await page.waitForTimeout(600); // черновик пишется с задержкой
+  await page.goto('/?mock=1#/');
+  await expect(page.getByText('Запись не сохранена')).toBeVisible();
+  await expect(page.getByText(/сила 8/)).toBeVisible();
+  await page.getByRole('button', { name: 'Дописать' }).click();
+  await expect(page.getByRole('slider').first()).toHaveValue('8');
+});
+
+test('удаление приступа с «Отменить»', async ({ page }) => {
+  await page.goto('/?mock=1#/');
+  const last = page.locator('.cell').first();
+  const title = (await last.textContent())!;
+  await last.click();
+  await page.getByRole('button', { name: 'Удалить запись' }).click();
+  await expect(page.getByText('Приступ удалён')).toBeVisible();
+  await page.screenshot({ path: 'e2e/__screenshots__/undo-light.png', animations: 'disabled' });
+  await page.getByRole('button', { name: 'Отменить' }).click();
+  await expect(page.getByText('Приступ удалён')).toHaveCount(0);
+  await expect(page.locator('.cell').first()).toHaveText(title);
+});
+
+test('пустой день отмечается «Не болело» и отметка снимается', async ({ page }) => {
+  await page.goto('/?mock=1#/calendar');
+  await page.getByRole('button', { name: '7 ноября, нет данных' }).click();
+  await expect(page.getByText('Нет записей. Как было в этот день?')).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: 'e2e/__screenshots__/calendar-empty-day-light.png', fullPage: true, animations: 'disabled' });
+  await page.getByRole('button', { name: 'Не болело' }).click();
+  await expect(page.getByText('7 ноября отмечено без боли')).toBeVisible();
+  await expect(page.getByRole('button', { name: '7 ноября, без боли' })).toBeVisible();
+  await page.getByRole('button', { name: 'Снять отметку' }).click();
+  await expect(page.getByRole('button', { name: '7 ноября, нет данных' })).toBeVisible();
 });

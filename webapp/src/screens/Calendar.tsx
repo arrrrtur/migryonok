@@ -4,6 +4,7 @@ import { DateTime } from 'luxon';
 import { api } from '../api/client';
 import { useCalendar, useDiaryMutation, useMe, useTriggers } from '../api/hooks';
 import type { CalendarDay, CalendarMonth, Trigger } from '../api/types';
+import { Mascot } from '../components/Mascot';
 import { Card, Query } from '../components/ui';
 import { t } from '../i18n/ru';
 import { attackDetails, attackTitle } from '../lib/attackText';
@@ -11,30 +12,73 @@ import { dayFactorsText } from '../lib/checkin';
 import { painVar } from '../lib/pain';
 import { longDay, nowIn } from '../lib/time';
 import { useToast } from '../components/useToast';
+import { useHiddenAttacks } from '../lib/undo';
 import { haptic } from '../telegram/init';
 
 const LEGEND = [0, 3, 6, 8, 10];
 
-function DayCard({ day, triggers }: { day: CalendarDay; triggers: Trigger[] }) {
+/** Состояние дня без приступов: без боли, «болела» без приступа или без отметок (до сегодня). */
+type DayState = 'free' | 'pain' | 'none' | 'future';
+
+function dayState(day: CalendarDay, today: string): DayState {
+  if (day.pain_free) return 'free';
+  if (day.had_pain) return 'pain';
+  return day.date <= today ? 'none' : 'future';
+}
+
+/** «3 ноября» */
+function dayLabel(date: string) {
+  const d = DateTime.fromISO(date);
+  return `${d.day} ${t.monthsGen[d.month - 1]}`;
+}
+
+/** Карточка дня без приступов: тигрёнок спрашивает, как было, «Не болело» — одним касанием. */
+function EmptyDayCard({ day, today }: { day: CalendarDay; today: string }) {
   const nav = useNavigate();
+  const [toast, showToast] = useToast();
+  const mark = useDiaryMutation((on: boolean) => api.setPainFree(day.date, on));
   const factors = dayFactorsText(day);
-  if (!day.attacks.length) {
-    return (
-      <Card>
-        <div className="row">
-          <span className="dot muted">0</span>
-          <div className="grow">
-            <b>{longDay(day.date)}</b>
-            <div className="hint">{day.pain_free ? t.calendar.painFree : t.calendar.noData}</div>
-            {factors && <div className="hint">{factors}</div>}
-          </div>
+  const state = dayState(day, today);
+  const add = () => nav(`/record?date=${day.date}`);
+  const set = (on: boolean) => {
+    haptic.selection();
+    mark.mutate(on, {
+      onSuccess: () => on && showToast(t.calendar.markedFree(dayLabel(day.date))),
+      onError: () => showToast(t.common.saveError),
+    });
+  };
+  const hint = { free: t.calendar.freeHint, pain: t.calendar.hadPainHint, none: t.calendar.noDataHint, future: null }[state];
+  return (
+    <Card className="dayc">
+      {state !== 'future' && <Mascot pain={state === 'free' ? 0 : 3} still />}
+      <div className="grow">
+        <b>{state === 'free' ? t.calendar.freeTitle(longDay(day.date)) : longDay(day.date)}</b>
+        {hint && <div className="hint">{hint}</div>}
+        {factors && <div className="hint">{factors}</div>}
+        <div className="dayrow">
+          {state === 'none' && (
+            <button type="button" className="btn" disabled={mark.isPending} onClick={() => set(true)}>{t.calendar.markFree}</button>
+          )}
+          {state === 'free' && (
+            <button type="button" className="btn ghost" disabled={mark.isPending} onClick={() => set(false)}>{t.calendar.unmarkFree}</button>
+          )}
+          <button type="button" className="btn ghost" onClick={add}>
+            {state === 'pain' ? t.calendar.addAttack : t.calendar.hadAttack}
+          </button>
         </div>
-        <button type="button" className="btn ghost" style={{ marginTop: 10 }} onClick={() => nav(`/record?date=${day.date}`)}>
-          {t.calendar.addPast}
-        </button>
-      </Card>
-    );
-  }
+      </div>
+      {toast}
+    </Card>
+  );
+}
+
+function DayCard({ day: full, today, triggers }: { day: CalendarDay; today: string; triggers: Trigger[] }) {
+  const nav = useNavigate();
+  // Приступ, удалённый с «Отменить», скрыт сразу, не дожидаясь сервера.
+  const hidden = useHiddenAttacks();
+  const day = { ...full, attacks: full.attacks.filter((a) => !hidden.has(a.id)) };
+  const factors = dayFactorsText(day);
+  if (!day.attacks.length) return <EmptyDayCard key={day.date} day={day} today={today} />;
   return (
     <Card>
       {day.attacks.map((a) => (
@@ -56,8 +100,7 @@ function DayCard({ day, triggers }: { day: CalendarDay; triggers: Trigger[] }) {
 function CycleCard({ day, today }: { day: CalendarDay; today: string }) {
   const [toast, showToast] = useToast();
   const mark = useDiaryMutation((on: boolean) => api.setCycleStart(day.date, on));
-  const d = DateTime.fromISO(day.date);
-  const label = `${d.day} ${t.monthsGen[d.month - 1]}`;
+  const label = dayLabel(day.date);
   const on = day.cycle_start;
   return (
     <Card>
@@ -94,11 +137,13 @@ function Month({ cal, today, sel, onSelect, triggers, trackCycle }: {
         {cal.days.map((d) => {
           const v = d.max_intensity;
           const n = Number(d.date.slice(8));
+          const st = d.attacks.length ? null : dayState(d, today);
+          const mark = st === 'free' || st === 'none' ? st : null;
           return (
             <button key={d.date} type="button"
-              className={[v != null && 'p', d.had_med && 'm', d.date === sel && 'sel', d.date === today && 'today', d.pain_free && 'free', d.cycle_start && 'cy'].filter(Boolean).join(' ')}
+              className={[v != null && 'p', d.had_med && 'm', d.date === sel && 'sel', d.date === today && 'today', mark, d.cycle_start && 'cy'].filter(Boolean).join(' ')}
               style={v != null ? { background: painVar(v) } : undefined}
-              aria-label={t.calendar.dayAria(`${n} ${t.monthsGen[first.month - 1]}`, v, d.cycle_start)}
+              aria-label={t.calendar.dayAria(`${n} ${t.monthsGen[first.month - 1]}`, v, d.cycle_start, mark)}
               aria-pressed={d.date === sel}
               onClick={() => {
                 haptic.selection();
@@ -115,8 +160,12 @@ function Month({ cal, today, sel, onSelect, triggers, trackCycle }: {
         {t.calendar.legendStrong}
         {trackCycle && <> · <span className="cy-dot" />{t.calendar.legendCycle}</>}
       </div>
+      <div className="legend second" aria-hidden="true">
+        <i className="free-l" />{t.calendar.legendFree}
+        <i className="none-l" style={{ marginLeft: 10 }} />{t.calendar.legendNone}
+      </div>
       <div className="cal-after">
-        {selected && <DayCard day={selected} triggers={triggers} />}
+        {selected && <DayCard day={selected} today={today} triggers={triggers} />}
         {trackCycle && selected && selected.date <= today && <CycleCard key={selected.date} day={selected} today={today} />}
         <Card className="stats">
           <div><b>{s.pain_days}</b><span>{t.calendar.painDays}</span></div>

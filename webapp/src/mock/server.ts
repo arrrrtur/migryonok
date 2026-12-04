@@ -151,7 +151,14 @@ function endFor(startedAt: string, bucket: Attack['duration_bucket'], ended?: st
   return DateTime.fromISO(startedAt).plus({ minutes: BUCKET_MINUTES[bucket] }).toUTC().toISO()!;
 }
 
+/** client_id → id приступа: повтор POST возвращает уже созданный, как backend. */
+const byClientId = new Map<string, number>();
+
 function createAttack(p: AttackInput): Attack {
+  // ?offline=1 — нет сети: запись уходит в очередь на телефоне (скриншот «Нет сети»).
+  if (params.get('offline') === '1') throw new TypeError('Failed to fetch');
+  const known = p.client_id ? byClientId.get(p.client_id) : undefined;
+  if (known != null) return findAttack(known);
   const started = p.started_at ?? now().toISO()!;
   const attackId = id();
   const a: Attack = {
@@ -179,6 +186,7 @@ function createAttack(p: AttackInput): Attack {
   };
   a.intakes = (p.intakes ?? []).map((i) => makeIntake(attackId, i));
   attacks.push(a);
+  if (p.client_id) byClientId.set(p.client_id, attackId);
   return a;
 }
 
@@ -314,6 +322,14 @@ const routes: [string, RegExp, Handler][] = [
   }],
   ['DELETE', /^\/cycle\/starts\/(\d{4}-\d{2}-\d{2})$/, (m) => {
     cycleStarts.delete(m[1]);
+  }],
+  ['PUT', /^\/days\/(\d{4}-\d{2}-\d{2})\/pain-free$/, (m) => {
+    if (m[1] > diary().today) throw new ApiError(422, 'date in the future');
+    if (attacks.some((a) => a.local_date === m[1])) throw new ApiError(409, 'day has an attack');
+    mockPainFreeDays.add(m[1]);
+  }],
+  ['DELETE', /^\/days\/(\d{4}-\d{2}-\d{2})\/pain-free$/, (m) => {
+    mockPainFreeDays.delete(m[1]);
   }],
   ['GET', /^\/attacks$/, (_, __, q) =>
     attacks.filter((a) => a.local_date >= q.get('from')! && a.local_date <= q.get('to')!)],

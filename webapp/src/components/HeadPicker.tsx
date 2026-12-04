@@ -1,9 +1,11 @@
 import { Component, lazy, Suspense, useMemo, type ReactNode } from 'react';
 import type { Zone, ZoneId } from '../api/types';
-import { HeadZones2D } from './HeadZones2D';
+import { miniView } from '../lib/zones';
+import { HeadZones2D, HeadZones2DMini } from './HeadZones2D';
 
 // three.js и r3f — отдельный чанк, грузится только здесь.
 const Head3D = lazy(() => import('./Head3D'));
+const Head3DMini = lazy(() => import('./Head3D').then((m) => ({ default: m.Head3DMini })));
 
 function hasWebGL(): boolean {
   try {
@@ -34,6 +36,21 @@ export function HeadPicker({ zones, onTap, flat }: { zones: Zone[]; onTap: (id: 
     <Fallback fallback={flatView}>
       <Suspense fallback={<div className="h3c skeleton" aria-busy="true" />}>
         <Head3D zones={zones} onTap={onTap} />
+      </Suspense>
+    </Fallback>
+  );
+}
+
+/** Миниатюра головы с отмеченными зонами для свёрнутого «Где болит»: без вращения и касаний. */
+export function HeadMini({ zones, flat }: { zones: Zone[]; flat?: boolean }) {
+  const webgl = useMemo(() => !flat && hasWebGL(), [flat]);
+  const side = miniView(zones);
+  const flatView = <HeadZones2DMini zones={zones} side={side} />;
+  if (!webgl) return flatView;
+  return (
+    <Fallback fallback={flatView}>
+      <Suspense fallback={<div className="h3c mini skeleton" aria-busy="true" />}>
+        <Head3DMini key={side} zones={zones} side={side} />
       </Suspense>
     </Fallback>
   );

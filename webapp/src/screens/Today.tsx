@@ -10,7 +10,10 @@ import { Sheet } from '../components/Sheet';
 import { Card, Query } from '../components/ui';
 import { t } from '../i18n/ru';
 import { attackDetails, attackTitle } from '../lib/attackText';
+import { clearDraft, draftSummary, useDraft, type Draft } from '../lib/draft';
+import { useOutbox, type OutboxItem } from '../lib/outbox';
 import { painVar } from '../lib/pain';
+import { scheduleUndo, useHiddenAttacks, usePendingUndo } from '../lib/undo';
 import { formatDuration, hhmm, inTz, now, nowIn, shortDay } from '../lib/time';
 import { haptic } from '../telegram/init';
 import { useToast } from '../components/useToast';
@@ -231,6 +234,49 @@ function Last({ a, triggers }: { a: Attack | null; triggers: Trigger[] }) {
   );
 }
 
+/** «Запись не сохранена»: незаконченная запись из черновика — дописать или удалить. */
+function DraftCard({ d, tz, meds }: { d: Draft; tz: string; meds: Medication[] }) {
+  const nav = useNavigate();
+  return (
+    <Card className="drafted">
+      <Mascot pain={d.form.intensity} still className="mini-t" />
+      <div className="grow">
+        <p className="h">{t.draft.title}</p>
+        <p className="hint drafted-text">{draftSummary(d, tz, meds)}. {t.draft.closedEarly}</p>
+        <div className="row drafted-actions">
+          <button type="button" className="btn grow" onClick={() => nav('/record?draft=1')}>{t.draft.resume}</button>
+          <button type="button" className="btn ghost grow" onClick={() => {
+            haptic.selection();
+            scheduleUndo({ key: 'draft', text: t.undo.draftDeleted, commit: clearDraft });
+          }}>
+            {t.draft.remove}
+          </button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+/** «Нет сети»: записи ждут отправки в очереди на телефоне. */
+function OfflineCard({ items, tz }: { items: OutboxItem[]; tz: string }) {
+  let text = t.offline.many(items.length);
+  if (items.length === 1) {
+    const at = inTz(items[0].body.started_at ?? items[0].queued_at, tz);
+    const today = nowIn(tz);
+    const when = at.hasSame(today, 'day') ? `в ${hhmm(at)}` : `${at.day} ${t.monthsShort[at.month - 1]}. в ${hhmm(at)}`;
+    text = t.offline.one(when);
+  }
+  return (
+    <Card className="drafted">
+      <span className="sync" aria-hidden="true" />
+      <div className="grow">
+        <p className="h">{t.offline.title}</p>
+        <p className="hint drafted-text">{text}</p>
+      </div>
+    </Card>
+  );
+}
+
 function TzPrompt({ me }: { me: Me }) {
   const qc = useQueryClient();
   if (!me.tz_mismatch || !me.device_tz) return null;
@@ -255,6 +301,10 @@ export function Today() {
   const triggers = useTriggers();
   const meds = useMedications();
   const [toast, showToast] = useToast();
+  const draft = useDraft();
+  const outbox = useOutbox();
+  const pending = usePendingUndo();
+  const hidden = useHiddenAttacks();
   const [pill, setPill] = useState(false);
   const pillTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
@@ -272,9 +322,13 @@ export function Today() {
       <Query q={today}>
         {(d) => (
           <>
+            {me.data && draft && pending?.key !== 'draft' && (
+              <DraftCard d={draft} tz={me.data.tz} meds={meds.data ?? []} />
+            )}
+            {me.data && outbox.length > 0 && <OfflineCard items={outbox} tz={me.data.tz} />}
             {me.data && <TzPrompt me={me.data} />}
             {me.data && <Hero d={d} me={me.data} pill={pill} />}
-            {d.active_attack && me.data && (
+            {d.active_attack && !hidden.has(d.active_attack.id) && me.data && (
               <Active a={d.active_attack} tz={me.data.tz} meds={meds.data ?? []} onTook={onTook} />
             )}
             <button type="button" className="big" onClick={() => nav('/record')}>
@@ -285,7 +339,9 @@ export function Today() {
             </button>
             {me.data && <Week d={d} tz={me.data.tz} />}
             {me.data && <Pills d={d} tz={me.data.tz} />}
-            <Last a={d.last_attack} triggers={triggers.data ?? []} />
+            {!(d.last_attack && hidden.has(d.last_attack.id)) && (
+              <Last a={d.last_attack} triggers={triggers.data ?? []} />
+            )}
             {toast}
           </>
         )}
