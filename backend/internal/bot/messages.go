@@ -61,7 +61,7 @@ func (b *Bot) SendReminder(ctx context.Context, r db.Reminder) error {
 
 	switch r.Kind {
 	case "daily_checkin":
-		afterSend = b.checkin(ctx, r, p)
+		afterSend, err = b.checkin(ctx, r, p)
 	case "med_followup":
 		err = b.followup(ctx, r, p)
 	case "rest_check":
@@ -72,6 +72,8 @@ func (b *Bot) SendReminder(ctx context.Context, r db.Reminder) error {
 		err = b.preventive(ctx, r, p)
 	case "visit_prep":
 		err = b.visitPrep(ctx, r, p)
+	case kindAttackCheck:
+		err = b.attackCheck(ctx, r, p)
 	default:
 		p.Text = "Напоминание от Мигрёнка"
 	}
@@ -98,18 +100,38 @@ func (b *Bot) SendReminder(ctx context.Context, r db.Reminder) error {
 
 // checkin — «Как голова сегодня?» за дату срабатывания в зоне напоминания. Если перед ней
 // 2+ пустых дня, вместо него — вопрос о пропущенных днях (то же одно сообщение в день).
-func (b *Bot) checkin(ctx context.Context, r db.Reminder, p *tgbot.SendMessageParams) func(context.Context) {
+// Если за день уже записан приступ, спрашивать не о чем: сообщение не отправляется.
+func (b *Bot) checkin(ctx context.Context, r db.Reminder, p *tgbot.SendMessageParams) (func(context.Context), error) {
 	loc := loadLocation(r.Tz)
 	day := diary.LocalDate(r.NextFireAt, loc)
 
+	_, found, err := b.dayAttack(ctx, r.UserID, day)
+	if err != nil {
+		b.log.Warn("checkin: day attack", "err", err) // не знаем — спрашиваем как обычно
+	}
+
+	if found {
+		return nil, errSkip
+	}
+
 	if from, to, ok := b.missedRange(ctx, r.UserID, day, loc); ok {
-		return b.missedQuestion(r.UserID, from, to, p)
+		return b.missedQuestion(r.UserID, from, to, p), nil
 	}
 
 	p.Text = "Как голова сегодня?"
 	p.ReplyMarkup = keyboard(b.todayRows(day)...)
 
-	return nil
+	return nil, nil
+}
+
+// dayAttack — первый приступ за локальную дату day.
+func (b *Bot) dayAttack(ctx context.Context, userID int64, day time.Time) (db.Attack, bool, error) {
+	as, err := db.New(b.pool).ListAttacksByDates(ctx, db.ListAttacksByDatesParams{UserID: userID, FromDate: day, ToDate: day})
+	if err != nil || len(as) == 0 {
+		return db.Attack{}, false, err
+	}
+
+	return as[0], true, nil
 }
 
 // todayRows — кнопки ответа «Не болит / Немного / Сильно» за day и «Записать подробно».
@@ -135,6 +157,10 @@ func (b *Bot) onCheckin(ctx context.Context, api *tgbot.Bot, u *models.Update) {
 
 	q := db.New(b.pool)
 
+	if answer == answerNone && b.replyPainDay(ctx, cq, q, day) {
+		return
+	}
+
 	err := q.UpsertDayLog(ctx, db.UpsertDayLogParams{UserID: cq.From.ID, LocalDate: day, HadHeadache: answer != answerNone})
 	if err != nil {
 		b.log.Error("checkin", "err", err)
@@ -154,6 +180,28 @@ func (b *Bot) onCheckin(ctx context.Context, api *tgbot.Bot, u *models.Update) {
 	}
 
 	b.editOrSend(ctx, cq, checkinReply(answer, 0), keyboard(b.webAppButton("Записать подробно", "record"), quiet))
+}
+
+// replyPainDay — «Не болит» за день, где уже записан приступ: день не перезаписываем, честно
+// говорим, что приступ есть. false — приступа нет (или его не удалось проверить), ответ обычный.
+func (b *Bot) replyPainDay(ctx context.Context, cq *models.CallbackQuery, q *db.Queries, day time.Time) bool {
+	a, found, err := b.dayAttack(ctx, cq.From.ID, day)
+	if err != nil {
+		b.log.Warn("checkin: day attack", "err", err)
+	}
+
+	if !found {
+		return false
+	}
+
+	tz := a.Tz
+	if u, err := q.GetUser(ctx, cq.From.ID); err == nil {
+		tz = u.Tz
+	}
+
+	b.editOrSend(ctx, cq, checkinPainDay(a.StartedAt.In(loadLocation(tz)), int(a.Intensity)), keyboard(b.webAppButton("Открыть календарь", "calendar")))
+
+	return true
 }
 
 // onCheckinNone — «Не болит»: серия без боли и, если не выключено, вопрос о сне.

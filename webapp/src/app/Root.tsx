@@ -51,7 +51,9 @@ export function Root() {
       else if (s === 'notifications') nav('/notifications');
       else if (s === 'visit') nav('/visit');
       else if (s === 'calendar') nav('/calendar');
+      else if (s === 'kit') nav('/kit'); // «Добавить в аптечку» после «Болит» в чате
       else if (s && /^kit-\d+$/.test(s)) nav(`/kit/${s.slice(4)}`); // «Другая дата» укола из бота
+      else if (s && /^record-\d+$/.test(s)) nav(`/record/${s.slice(7)}`); // «Подробнее в дневнике» из бота
     }
   }, [me.data, loc.pathname, nav]);
 

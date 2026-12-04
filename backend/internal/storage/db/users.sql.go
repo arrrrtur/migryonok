@@ -46,6 +46,16 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 	return i, err
 }
 
+const lockUser = `-- name: LockUser :exec
+SELECT id FROM users WHERE id = $1 FOR UPDATE
+`
+
+// Последовательные ответы одного пользователя из чата: двойное нажатие не создаёт дублей.
+func (q *Queries) LockUser(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, lockUser, id)
+	return err
+}
+
 const setUserCheckinFactors = `-- name: SetUserCheckinFactors :exec
 UPDATE users SET notify_checkin_factors = $1, updated_at = now() WHERE id = $2
 `
