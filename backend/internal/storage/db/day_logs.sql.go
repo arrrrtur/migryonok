@@ -114,6 +114,31 @@ func (q *Queries) KnownDays(ctx context.Context, arg KnownDaysParams) ([]time.Ti
 	return items, nil
 }
 
+const markPainFree = `-- name: MarkPainFree :execrows
+INSERT INTO day_logs (user_id, local_date, had_headache)
+SELECT $1::bigint, $2::date, false
+WHERE NOT EXISTS (
+    SELECT 1 FROM attacks a WHERE a.user_id = $1::bigint AND a.local_date = $2::date
+)
+ON CONFLICT (user_id, local_date) DO UPDATE
+SET had_headache = false, updated_at = now()
+`
+
+type MarkPainFreeParams struct {
+	UserID    int64     `json:"user_id"`
+	LocalDate time.Time `json:"local_date"`
+}
+
+// «Не болело» из календаря: день без приступа становится днём без боли, в том числе поверх
+// ответа «болела». Сон и стресс дня сохраняются. 0 строк — в этот день есть приступ.
+func (q *Queries) MarkPainFree(ctx context.Context, arg MarkPainFreeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markPainFree, arg.UserID, arg.LocalDate)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setDayLogSleep = `-- name: SetDayLogSleep :execrows
 UPDATE day_logs SET sleep_hours = $1::float8, updated_at = now()
 WHERE user_id = $2 AND local_date = $3
@@ -150,6 +175,22 @@ func (q *Queries) SetDayLogStress(ctx context.Context, arg SetDayLogStressParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const unmarkPainFree = `-- name: UnmarkPainFree :exec
+DELETE FROM day_logs
+WHERE user_id = $1 AND local_date = $2 AND NOT had_headache
+`
+
+type UnmarkPainFreeParams struct {
+	UserID    int64     `json:"user_id"`
+	LocalDate time.Time `json:"local_date"`
+}
+
+// «Снять отметку»: день снова без данных. Ответ «болела» не трогаем.
+func (q *Queries) UnmarkPainFree(ctx context.Context, arg UnmarkPainFreeParams) error {
+	_, err := q.db.Exec(ctx, unmarkPainFree, arg.UserID, arg.LocalDate)
+	return err
 }
 
 const upsertDayLog = `-- name: UpsertDayLog :exec
