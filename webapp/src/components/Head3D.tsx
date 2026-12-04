@@ -280,6 +280,26 @@ function Invalidator({ tick }: { tick: number }) {
   return null;
 }
 
+const noop = () => {};
+
+/** Поворот миниатюры: в три четверти спереди или сзади. */
+const miniTarget = (side: 'front' | 'back') => ({ rx: VIEWS.front[0], ry: side === 'back' ? Math.PI + 0.55 : -0.55 });
+
+/** Миниатюра для свёрнутого «Где болит»: те же зоны, без вращения и касаний. */
+export function Head3DMini({ zones, side }: { zones: Zone[]; side: 'front' | 'back' }) {
+  // Сторону задаёт key у родителя: при смене миниатюра монтируется заново.
+  const target = useRef(miniTarget(side));
+  const dark = document.documentElement.dataset.tgTheme === 'dark';
+  return (
+    <div className="h3c mini" aria-hidden="true">
+      <Canvas frameloop="demand" dpr={[1, 2]} camera={{ fov: 30, position: [0, 0, 4.6], near: 0.1, far: 50 }}
+        gl={{ antialias: true, alpha: true }}>
+        <Scene zones={zones} hover={null} dark={dark} target={target} instant onPick={noop} onHover={noop} />
+      </Canvas>
+    </div>
+  );
+}
+
 export default function Head3D({ zones, onTap }: { zones: Zone[]; onTap: (id: ZoneId) => void }) {
   const target = useRef({ rx: VIEWS.front[0], ry: -0.55 });
   const [view, setView] = useState<View | null>(null);

@@ -926,6 +926,100 @@ button.med {
   min-height: 28px;
 }
 
+/* ---------- свёрнутое «Где болит»: миниатюра головы ---------- */
+.headrow {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.h3c.mini,
+.head2d-wrap.mini {
+  width: 96px;
+  height: 96px;
+  flex: none;
+  pointer-events: none;
+  cursor: default;
+}
+
+.head2d-wrap.mini {
+  display: block;
+}
+
+.head2d-wrap.mini .head2d svg {
+  max-width: 96px;
+  height: 96px;
+}
+
+.head2d-wrap.mini figcaption {
+  display: none;
+}
+
+.zchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.zc {
+  font: 500 13px var(--mg-font-text);
+  border-radius: 14px;
+  padding: 5px 10px;
+  background: var(--mg-zone-chip);
+  color: var(--mg-zone-chip-ink);
+}
+
+.zc.ep {
+  background: var(--mg-zone-epicenter);
+  color: var(--mg-on-brand);
+}
+
+.zc-none {
+  margin: 0;
+}
+
+.headrow .linkbtn,
+.h3 > .linkbtn {
+  font-weight: 500;
+}
+
+/* ---------- «Подробнее о боли» ---------- */
+.fold {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  font: inherit;
+  color: var(--mg-text);
+  cursor: pointer;
+  margin-top: 14px;
+}
+
+.fold .grow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fold .chev {
+  font-size: 22px;
+  color: var(--mg-hint);
+  transition: transform 0.2s;
+}
+
+.fold[aria-expanded='true'] .chev {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fold .chev {
+    transition: none;
+  }
+}
+
 /* ---------- 3D-голова ---------- */
 .h3 {
   padding: 10px;
