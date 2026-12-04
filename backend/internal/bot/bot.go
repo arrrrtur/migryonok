@@ -27,6 +27,7 @@ type Bot struct {
 	pool      *pgxpool.Pool
 	webAppURL string
 	log       *slog.Logger
+	stickers  stickerCache
 }
 
 type Options struct {
@@ -50,6 +51,9 @@ func New(o Options) (*Bot, error) {
 		tgbot.WithCallbackQueryDataHandler(dosePrefix, tgbot.MatchTypePrefix, b.onDose),
 		tgbot.WithCallbackQueryDataHandler(missedPrefix, tgbot.MatchTypePrefix, b.onMissed),
 		tgbot.WithCallbackQueryDataHandler(factorPrefix, tgbot.MatchTypePrefix, b.onFactor),
+		tgbot.WithCallbackQueryDataHandler(painPrefix, tgbot.MatchTypePrefix, b.onPain),
+		tgbot.WithCallbackQueryDataHandler(painMedPrefix, tgbot.MatchTypePrefix, b.onPainMed),
+		tgbot.WithCallbackQueryDataHandler(checkPrefix, tgbot.MatchTypePrefix, b.onCheck),
 	}
 	if o.WebhookSecret != "" {
 		opts = append(opts, tgbot.WithWebhookSecretToken(o.WebhookSecret))
@@ -84,9 +88,10 @@ func (b *Bot) onStart(ctx context.Context, api *tgbot.Bot, u *models.Update) {
 	_, err := api.SendMessage(ctx, &tgbot.SendMessageParams{
 		ChatID: u.Message.Chat.ID,
 		Text: "Привет! Я Мигрёнок, дневник головной боли.\n\n" +
-			"Записать приступ можно за три тапа, а вечером я спрошу, как прошёл день. " +
-			"Я не ставлю диагнозов и не заменяю врача.",
-		ReplyMarkup: b.openAppMarkup("Открыть дневник"),
+			"Если болит прямо сейчас, нажмите «🤕 Болит» внизу: силу и лекарство можно отметить здесь же, " +
+			"не открывая экран. Дневник открывается кнопкой «Дневник» слева от поля ввода, а вечером я спрошу, " +
+			"как прошёл день. Я не ставлю диагнозов и не заменяю врача.",
+		ReplyMarkup: painKeyboard(),
 	})
 	if err != nil {
 		b.log.Warn("start reply", "err", err)
@@ -94,14 +99,19 @@ func (b *Bot) onStart(ctx context.Context, api *tgbot.Bot, u *models.Update) {
 }
 
 func (b *Bot) onDefault(ctx context.Context, api *tgbot.Bot, u *models.Update) {
-	if u.Message == nil {
+	if u.Message == nil || u.Message.From == nil {
+		return
+	}
+
+	if isPainText(u.Message.Text) {
+		b.onPainText(ctx, u.Message)
 		return
 	}
 
 	_, _ = api.SendMessage(ctx, &tgbot.SendMessageParams{
 		ChatID:      u.Message.Chat.ID,
-		Text:        "Дневник открывается кнопкой ниже.",
-		ReplyMarkup: b.openAppMarkup("Открыть дневник"),
+		Text:        "Если болит, нажмите «🤕 Болит» внизу. Дневник открывается кнопкой «Дневник» слева от поля ввода.",
+		ReplyMarkup: painKeyboard(),
 	})
 }
 
