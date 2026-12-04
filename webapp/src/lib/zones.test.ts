@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cycleZone, isWhole, sideOf, toggleWhole, ZONE_IDS, zoneOf, zonesShort } from './zones';
+import { cycleZone, isBackZone, isWhole, miniView, sideOf, toggleWhole, ZONE_IDS, zoneOf, zonesShort } from './zones';
 
 const n = (x: number, y: number, z: number) => {
   const l = Math.hypot(x, y, z);
@@ -80,5 +80,21 @@ describe('toggleWhole: «Вся голова»', () => {
 
   it('второе нажатие снимает все отметки', () => {
     expect(toggleWhole(toggleWhole([]))).toEqual([]);
+  });
+});
+
+describe('miniView: сторона миниатюры', () => {
+  it.each([
+    [[], 'front'],
+    [[{ id: 'temple_l', level: 1 }], 'front'],
+    [[{ id: 'occ_l', level: 1 }], 'back'],
+    [[{ id: 'temple_l', level: 1 }, { id: 'nape_r', level: 2 }], 'back'],
+    [[{ id: 'behind_ear_r', level: 1 }, { id: 'fore_c', level: 2 }], 'front'],
+  ] as const)('%j → %s', (zones, want) => {
+    expect(miniView([...zones])).toBe(want);
+  });
+
+  it('isBackZone', () => {
+    expect(ZONE_IDS.filter(isBackZone)).toHaveLength(10);
   });
 });

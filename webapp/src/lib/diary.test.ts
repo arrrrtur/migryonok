@@ -38,6 +38,14 @@ describe('сводки по данным макета (ноябрь 2026)', () =
     expect(c.days.find((d) => d.date === '2026-11-01')).toMatchObject({ max_intensity: null, had_med: false });
   });
 
+  it('календарь: had_pain у дней с приступом, «без боли» — только без приступа', () => {
+    const d = { ...input(), painFreeDays: new Set(['2026-11-02', '2026-11-16']) };
+    const c = computeCalendar(d, '2026-11');
+    expect(c.days.find((x) => x.date === '2026-11-16')).toMatchObject({ had_pain: true, pain_free: false });
+    expect(c.days.find((x) => x.date === '2026-11-02')).toMatchObject({ had_pain: false, pain_free: true });
+    expect(c.days.find((x) => x.date === '2026-11-01')).toMatchObject({ had_pain: false, pain_free: false });
+  });
+
   it('главная: серия, лучшая серия месяца, неделя, дни с таблетками', () => {
     const t = computeToday(input());
     expect(t.streak).toBe(1);

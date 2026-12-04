@@ -115,4 +115,8 @@ export const mockDayFactors = new Map<string, { sleep_hours?: number; stress?: n
   ['2026-11-26', { sleep_hours: 5, stress: 3 }],
   ['2026-11-29', { sleep_hours: 7, stress: 1 }],
 ]);
-export const mockPainFreeDays = new Set(mockDayFactors.keys());
+/** Дни «без боли» из чек-ина; остальные прошедшие дни без приступов — «нет данных». */
+export const mockPainFreeDays = new Set([
+  '2026-11-01', '2026-11-02', '2026-11-05', '2026-11-06', '2026-11-10', '2026-11-11', '2026-11-13',
+  '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-22', '2026-11-23', ...mockDayFactors.keys(),
+]);

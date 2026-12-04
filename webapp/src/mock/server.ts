@@ -323,6 +323,14 @@ const routes: [string, RegExp, Handler][] = [
   ['DELETE', /^\/cycle\/starts\/(\d{4}-\d{2}-\d{2})$/, (m) => {
     cycleStarts.delete(m[1]);
   }],
+  ['PUT', /^\/days\/(\d{4}-\d{2}-\d{2})\/pain-free$/, (m) => {
+    if (m[1] > diary().today) throw new ApiError(422, 'date in the future');
+    if (attacks.some((a) => a.local_date === m[1])) throw new ApiError(409, 'day has an attack');
+    mockPainFreeDays.add(m[1]);
+  }],
+  ['DELETE', /^\/days\/(\d{4}-\d{2}-\d{2})\/pain-free$/, (m) => {
+    mockPainFreeDays.delete(m[1]);
+  }],
   ['GET', /^\/attacks$/, (_, __, q) =>
     attacks.filter((a) => a.local_date >= q.get('from')! && a.local_date <= q.get('to')!)],
   ['POST', /^\/attacks$/, (_, b) => createAttack(b as AttackInput)],

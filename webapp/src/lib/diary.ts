@@ -147,6 +147,7 @@ export function computeCalendar(d: DiaryInput, month: string): CalendarMonth {
       max_intensity: pain.get(date) ?? null,
       had_med: pills.all.has(date),
       pain_free: !pain.has(date) && !!d.painFreeDays?.has(date),
+      had_pain: pain.has(date),
       cycle_start: !!d.trackCycle && !!d.cycleStarts?.has(date),
       attacks: inMonth
         .filter((a) => a.local_date === date)

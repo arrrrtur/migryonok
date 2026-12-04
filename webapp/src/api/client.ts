@@ -91,6 +91,7 @@ export const api = {
   reportPdf: (period: Period) => request<void>('POST', '/reports/pdf', { period }),
   /** Ставит или снимает отметку «месячные начались» на локальную дату. */
   setCycleStart: (date: string, on: boolean) => request<void>(on ? 'PUT' : 'DELETE', `/cycle/starts/${date}`),
+  setPainFree: (date: string, on: boolean) => request<void>(on ? 'PUT' : 'DELETE', `/days/${date}/pain-free`),
 
   midas: () => request<MidasState>('GET', '/midas'),
   saveMidas: (answers: number[]) => request<MidasResult>('POST', '/midas', { answers }),

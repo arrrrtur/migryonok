@@ -8,7 +8,7 @@ import type {
   Symptom, Trigger, Zone, ZoneId,
 } from '../api/types';
 import { AddChip } from '../components/AddChip';
-import { HeadPicker } from '../components/HeadPicker';
+import { HeadMini, HeadPicker } from '../components/HeadPicker';
 import { PainScale } from '../components/PainScale';
 import { PillIcon } from '../components/PillIcon';
 import { Card, Label, MultiChips, Query, SingleChips, Toggle } from '../components/ui';
@@ -19,7 +19,8 @@ import { deleteAttackWithUndo } from '../lib/deleteAttack';
 import { clearDraft, currentDraft, newClientId, saveDraft, type Draft } from '../lib/draft';
 import { enqueue, isRetryable } from '../lib/outbox';
 import { hasRedFlag, RED_FLAGS } from '../lib/redFlags';
-import { cycleZone, toggleWhole } from '../lib/zones';
+import { detailsSummary } from '../lib/recordSummary';
+import { cycleZone, isWhole, sortZones, toggleWhole, zoneName } from '../lib/zones';
 import { formatDuration, hhmm, inTz, now as nowUtc } from '../lib/time';
 import { useBackButton, useMainButton } from '../telegram/buttons';
 import { haptic, setVerticalSwipe } from '../telegram/init';
@@ -103,6 +104,23 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
       <Label>{label}</Label>
       {children}
     </>
+  );
+}
+
+/** Чипы выбранных зон в свёрнутом «Где болит»: только показ, эпицентр первым. */
+function ZoneChips({ zones }: { zones: Zone[] }) {
+  if (!zones.length) return <p className="hint zc-none">{t.head.none}</p>;
+  const whole = isWhole(zones);
+  const list = whole ? zones.filter((z) => z.level === 2) : sortZones(zones);
+  return (
+    <ul className="zchips" aria-label={t.record.where}>
+      {whole && <li className="zc">{t.head.whole}</li>}
+      {list.map((z) => (
+        <li key={z.id} className={`zc${z.level === 2 ? ' ep' : ''}`}>
+          {zoneName(z.id)}{z.level === 2 ? ` · ${t.head.epicenter}` : ''}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -210,6 +228,8 @@ function Form({ tz, attack, meds, triggers, last, pastDate, draft }: {
   const [extraTriggers, setExtraTriggers] = useState<Trigger[]>([]);
   const [showFlags, setShowFlags] = useState(() => s.symptoms.some((x) => (RED_FLAGS as readonly string[]).includes(x)));
   const [saving, setSaving] = useState(false);
+  const [headOpen, setHeadOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   useEffect(() => {
     setVerticalSwipe(false); // ползунок и схема не должны закрывать приложение свайпом
@@ -315,6 +335,24 @@ function Form({ tz, attack, meds, triggers, last, pastDate, draft }: {
         </button>
       )}
 
+      <Section label={t.record.meds}>
+        <Card>
+          {activeMeds.length === 0 && <p className="hint" style={{ margin: '0 0 8px' }}>{t.record.noMeds}</p>}
+          {activeMeds.map((m, i) => (
+            <MedRow key={m.id} med={m} index={i} line={s.meds[m.id]} defaultTime={hhmm(nowLocal)}
+              onChange={(l) => set((st) => {
+                const next = { ...st.meds };
+                if (l) next[m.id] = l;
+                else delete next[m.id];
+                return { meds: next };
+              })} />
+          ))}
+          <button type="button" className="btn ghost" style={{ marginTop: 8 }} onClick={() => nav('/kit/new')}>
+            {t.record.addMed}
+          </button>
+        </Card>
+      </Section>
+
       <Section label={t.record.impact}>
         <SingleChips ariaLabel={t.record.impact} value={s.impact} onChange={(impact) => set({ impact })}
           options={IMPACTS.map((v) => ({ value: v, label: t.record.impacts[v] }))} />
@@ -322,32 +360,31 @@ function Form({ tz, attack, meds, triggers, last, pastDate, draft }: {
       </Section>
 
       <Section label={t.record.where}>
-        <Card className="h3">
-          <HeadPicker zones={s.zones} flat={flatHead} onTap={(id: ZoneId) => {
-            haptic.selection();
-            set((st) => ({ zones: cycleZone(st.zones, id) }));
-          }} />
-          <ZoneSummary zones={s.zones}
-            onRemove={(id) => set((st) => ({ zones: st.zones.filter((z) => z.id !== id) }))}
-            onWhole={() => {
+        {headOpen ? (
+          <Card className="h3">
+            <HeadPicker zones={s.zones} flat={flatHead} onTap={(id: ZoneId) => {
               haptic.selection();
-              set((st) => ({ zones: toggleWhole(st.zones) }));
+              set((st) => ({ zones: cycleZone(st.zones, id) }));
             }} />
-        </Card>
-      </Section>
-
-      <Section label={t.record.side}>
-        <SingleChips ariaLabel={t.record.side} value={s.side} onChange={(side) => set({ side })}
-          options={SIDE.map((v) => ({ value: v, label: t.record.sidePattern[v] }))} />
-        <div style={{ marginTop: 'var(--mg-space-chip-gap)' }}>
-          <MultiChips ariaLabel={t.record.side} value={s.radiates} onChange={(radiates) => set({ radiates })}
-            options={RADIATES.map((v) => ({ value: v, label: t.record.radiates[v] }))} />
-        </div>
-      </Section>
-
-      <Section label={t.record.character}>
-        <MultiChips ariaLabel={t.record.character} value={s.character} onChange={(character) => set({ character })}
-          options={CHARACTERS.map((v) => ({ value: v, label: t.record.characters[v] }))} />
+            <ZoneSummary zones={s.zones}
+              onRemove={(id) => set((st) => ({ zones: st.zones.filter((z) => z.id !== id) }))}
+              onWhole={() => {
+                haptic.selection();
+                set((st) => ({ zones: toggleWhole(st.zones) }));
+              }} />
+            <button type="button" className="linkbtn" onClick={() => setHeadOpen(false)}>{t.record.headDone}</button>
+          </Card>
+        ) : (
+          <Card className="headrow">
+            <HeadMini zones={s.zones} flat={flatHead} />
+            <div className="grow">
+              <ZoneChips zones={s.zones} />
+              <button type="button" className="linkbtn" aria-expanded={false} onClick={() => setHeadOpen(true)}>
+                {s.zones.length ? t.record.headEdit : t.record.headMark}
+              </button>
+            </div>
+          </Card>
+        )}
       </Section>
 
       <Section label={t.record.triggers}>
@@ -398,72 +435,80 @@ function Form({ tz, attack, meds, triggers, last, pastDate, draft }: {
         {redFlag && <div className="notice" role="alert">{t.record.redFlagWarn}</div>}
       </Section>
 
-      <Section label={t.record.duration}>
-        <div style={{ marginBottom: 8 }}>
-          <SingleChips ariaLabel={t.record.duration} allowEmpty={false} value={s.bucket}
-            onChange={(b) => b && set({ bucket: b })}
-            options={BUCKETS.map((v) => ({ value: v, label: t.record.durations[v] }))} />
-        </div>
-        <Card>
-          {s.bucket === 'ongoing' ? (
-            <>
-              <div className="dur">
-                <div>
-                  <small>{t.record.started}</small>
-                  <input type="time" aria-label={t.record.startedAt} value={hhmm(startDt)}
-                    onChange={(e) => {
-                      if (!e.target.value) return;
-                      const [h, m] = e.target.value.split(':').map(Number);
-                      let d = startDt.set({ hour: h, minute: m });
-                      if (d > nowLocal) d = d.minus({ days: 1 });
-                      set({ start: d.toFormat("yyyy-MM-dd'T'HH:mm") });
-                    }} />
+      <button type="button" className="card row fold" aria-expanded={moreOpen} aria-controls="rec-more"
+        onClick={() => setMoreOpen((o) => !o)}>
+        <span className="grow">
+          <b>{t.record.details}</b>
+          <span className="hint">{detailsSummary(s)}</span>
+        </span>
+        <span className="chev" aria-hidden="true">›</span>
+      </button>
+      {moreOpen && (
+        <div id="rec-more">
+        <Section label={t.record.side}>
+          <SingleChips ariaLabel={t.record.side} value={s.side} onChange={(side) => set({ side })}
+            options={SIDE.map((v) => ({ value: v, label: t.record.sidePattern[v] }))} />
+          <div style={{ marginTop: 'var(--mg-space-chip-gap)' }}>
+            <MultiChips ariaLabel={t.record.side} value={s.radiates} onChange={(radiates) => set({ radiates })}
+              options={RADIATES.map((v) => ({ value: v, label: t.record.radiates[v] }))} />
+          </div>
+        </Section>
+
+        <Section label={t.record.character}>
+          <MultiChips ariaLabel={t.record.character} value={s.character} onChange={(character) => set({ character })}
+            options={CHARACTERS.map((v) => ({ value: v, label: t.record.characters[v] }))} />
+        </Section>
+
+        <Section label={t.record.duration}>
+          <div style={{ marginBottom: 8 }}>
+            <SingleChips ariaLabel={t.record.duration} allowEmpty={false} value={s.bucket}
+              onChange={(b) => b && set({ bucket: b })}
+              options={BUCKETS.map((v) => ({ value: v, label: t.record.durations[v] }))} />
+          </div>
+          <Card>
+            {s.bucket === 'ongoing' ? (
+              <>
+                <div className="dur">
+                  <div>
+                    <small>{t.record.started}</small>
+                    <input type="time" aria-label={t.record.startedAt} value={hhmm(startDt)}
+                      onChange={(e) => {
+                        if (!e.target.value) return;
+                        const [h, m] = e.target.value.split(':').map(Number);
+                        let d = startDt.set({ hour: h, minute: m });
+                        if (d > nowLocal) d = d.minus({ days: 1 });
+                        set({ start: d.toFormat("yyyy-MM-dd'T'HH:mm") });
+                      }} />
+                  </div>
+                  <div><small>{t.record.lasts}</small><Timer start={startDt} /></div>
                 </div>
-                <div><small>{t.record.lasts}</small><Timer start={startDt} /></div>
+                <div className="row" style={{ marginTop: 12 }}>
+                  <span className="grow">{t.record.stillHurts}</span>
+                  <Toggle on={s.stillHurts} label={t.record.stillHurts} onChange={(stillHurts) => set({ stillHurts })} />
+                </div>
+                <div className="hint" style={{ marginTop: 6 }}>
+                  {s.stillHurts ? t.record.stillHint : t.record.endedAt(hhmm(nowLocal))}
+                </div>
+              </>
+            ) : (
+              <div className="inp">
+                <label htmlFor="rec-start">{t.record.startedAt}</label>
+                <input id="rec-start" type="datetime-local" value={s.start}
+                  max={nowLocal.toFormat("yyyy-MM-dd'T'HH:mm")}
+                  onChange={(e) => e.target.value && set({ start: e.target.value })} />
               </div>
-              <div className="row" style={{ marginTop: 12 }}>
-                <span className="grow">{t.record.stillHurts}</span>
-                <Toggle on={s.stillHurts} label={t.record.stillHurts} onChange={(stillHurts) => set({ stillHurts })} />
-              </div>
-              <div className="hint" style={{ marginTop: 6 }}>
-                {s.stillHurts ? t.record.stillHint : t.record.endedAt(hhmm(nowLocal))}
-              </div>
-            </>
-          ) : (
-            <div className="inp">
-              <label htmlFor="rec-start">{t.record.startedAt}</label>
-              <input id="rec-start" type="datetime-local" value={s.start}
-                max={nowLocal.toFormat("yyyy-MM-dd'T'HH:mm")}
-                onChange={(e) => e.target.value && set({ start: e.target.value })} />
-            </div>
-          )}
-        </Card>
-      </Section>
+            )}
+          </Card>
+        </Section>
 
-      <Section label={t.record.meds}>
-        <Card>
-          {activeMeds.length === 0 && <p className="hint" style={{ margin: '0 0 8px' }}>{t.record.noMeds}</p>}
-          {activeMeds.map((m, i) => (
-            <MedRow key={m.id} med={m} index={i} line={s.meds[m.id]} defaultTime={hhmm(nowLocal)}
-              onChange={(l) => set((st) => {
-                const next = { ...st.meds };
-                if (l) next[m.id] = l;
-                else delete next[m.id];
-                return { meds: next };
-              })} />
-          ))}
-          <button type="button" className="btn ghost" style={{ marginTop: 8 }} onClick={() => nav('/kit/new')}>
-            {t.record.addMed}
-          </button>
-        </Card>
-      </Section>
-
-      <Section label={t.record.note}>
-        <Card>
-          <textarea className="field" aria-label={t.record.note} placeholder={t.record.notePlaceholder}
-            maxLength={2000} value={s.note} onChange={(e) => set({ note: e.target.value })} />
-        </Card>
-      </Section>
+        <Section label={t.record.note}>
+          <Card>
+            <textarea className="field" aria-label={t.record.note} placeholder={t.record.notePlaceholder}
+              maxLength={2000} value={s.note} onChange={(e) => set({ note: e.target.value })} />
+          </Card>
+        </Section>
+        </div>
+      )}
 
       {attack && (
         <button type="button" className="btn danger" onClick={remove}>{t.record.delete}</button>

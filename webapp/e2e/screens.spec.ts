@@ -72,6 +72,7 @@ for (const theme of ['light', 'dark'] as const) {
 for (const theme of ['light', 'dark'] as const) {
   test(`record-head ${theme}`, async ({ page }) => {
     await page.goto(`/?mock=1&theme=${theme}#/record`);
+    await page.getByRole('button', { name: 'Отметить на голове' }).click();
     const head = page.locator('.h3c');
     await head.waitFor();
     await head.scrollIntoViewIfNeeded();
@@ -82,6 +83,27 @@ for (const theme of ['light', 'dark'] as const) {
     await page.mouse.click(box.x + box.width * 0.62, box.y + box.height * 0.42);
     await page.waitForTimeout(300);
     await page.locator('.card.h3').screenshot({ path: `e2e/__screenshots__/record-head-${theme}.png` });
+  });
+}
+
+// Свёрнутые блоки после «Как в прошлый раз»: миниатюра головы с зонами и сводка «Подробнее о боли»,
+// затем раскрытые подробности.
+for (const theme of ['light', 'dark'] as const) {
+  test(`record-compact ${theme}`, async ({ page }) => {
+    await page.goto(`/?mock=1&theme=${theme}#/record`);
+    await page.getByRole('button', { name: 'Как в прошлый раз' }).click();
+    await expect(page.getByRole('button', { name: 'Изменить на голове' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+    await page.waitForTimeout(400);
+    await page.screenshot({
+      path: `e2e/__screenshots__/record-compact-${theme}.png`, fullPage: true, animations: 'disabled',
+    });
+    await page.getByRole('button', { name: /Подробнее о боли/ }).click();
+    await expect(page.getByRole('radiogroup', { name: 'Длительность' })).toBeVisible();
+    await page.screenshot({
+      path: `e2e/__screenshots__/record-details-${theme}.png`, fullPage: true, animations: 'disabled',
+    });
   });
 }
 
@@ -183,7 +205,7 @@ test('отметка начала месячных ставится и сним�
   await page.getByRole('button', { name: /^8 ноября/ }).click();
   const mark = page.getByRole('button', { name: 'Отметить' });
   await mark.click();
-  await expect(page.getByRole('button', { name: '8 ноября, начало месячных' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^8 ноября.*начало месячных$/ })).toBeVisible();
   await page.getByRole('button', { name: 'Отмечено' }).click();
   await expect(page.getByRole('button', { name: 'Отметить' })).toBeVisible();
 });
@@ -211,4 +233,17 @@ test('удаление приступа с «Отменить»', async ({ page 
   await page.getByRole('button', { name: 'Отменить' }).click();
   await expect(page.getByText('Приступ удалён')).toHaveCount(0);
   await expect(page.locator('.cell').first()).toHaveText(title);
+});
+
+test('пустой день отмечается «Не болело» и отметка снимается', async ({ page }) => {
+  await page.goto('/?mock=1#/calendar');
+  await page.getByRole('button', { name: '7 ноября, нет данных' }).click();
+  await expect(page.getByText('Нет записей. Как было в этот день?')).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: 'e2e/__screenshots__/calendar-empty-day-light.png', fullPage: true, animations: 'disabled' });
+  await page.getByRole('button', { name: 'Не болело' }).click();
+  await expect(page.getByText('7 ноября отмечено без боли')).toBeVisible();
+  await expect(page.getByRole('button', { name: '7 ноября, без боли' })).toBeVisible();
+  await page.getByRole('button', { name: 'Снять отметку' }).click();
+  await expect(page.getByRole('button', { name: '7 ноября, нет данных' })).toBeVisible();
 });

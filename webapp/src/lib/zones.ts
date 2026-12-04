@@ -82,3 +82,10 @@ export function zonesShort(zones: Zone[]): string {
   if (main.startsWith('eye')) return group('eye_l', 'eye_r', 'Глаза')!;
   return zoneName(main);
 }
+
+/** Зона видна сзади: теменные, затылок, основание черепа, за ухом, шея. */
+export const isBackZone = (id: ZoneId) => /^(par|occ|neck|behind_ear|nape)_/.test(id);
+
+/** Какой стороной показать миниатюру головы: сзади, если главная отметка там. */
+export const miniView = (zones: Zone[]): 'front' | 'back' =>
+  zones.length && isBackZone(sortZones(zones)[0].id) ? 'back' : 'front';

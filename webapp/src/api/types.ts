@@ -197,6 +197,8 @@ export interface CalendarDay {
   had_med: boolean;
   /** Был ответ «не болела» в чек-ине. */
   pain_free: boolean;
+  /** В день была боль: приступ или ответ «болела» в чек-ине без приступа. */
+  had_pain?: boolean;
   /** В этот день начались месячные (только при включённом отслеживании цикла). */
   cycle_start: boolean;
   attacks: Attack[];
