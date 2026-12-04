@@ -109,3 +109,12 @@ export function HeadZones2D({ zones, onTap }: { zones: Zone[]; onTap: (id: ZoneI
     </div>
   );
 }
+
+/** Миниатюра без WebGL: одна сторона схемы, без касаний и фокуса. */
+export function HeadZones2DMini({ zones, side }: { zones: Zone[]; side: 'front' | 'back' }) {
+  return (
+    <div className="head2d-wrap mini" aria-hidden="true" inert>
+      <View view={side} zones={zones} onTap={() => {}} />
+    </div>
+  );
+}
