@@ -38,3 +38,7 @@ UPDATE users SET missed_asked_through = @missed_asked_through::date, updated_at 
 
 -- name: SetUserTrackCycle :exec
 UPDATE users SET track_cycle = @track_cycle, updated_at = now() WHERE id = @id;
+
+-- name: LockUser :exec
+-- Последовательные ответы одного пользователя из чата: двойное нажатие не создаёт дублей.
+SELECT id FROM users WHERE id = @id FOR UPDATE;

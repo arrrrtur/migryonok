@@ -71,6 +71,48 @@ func (q *Queries) AddAttackTriggers(ctx context.Context, arg AddAttackTriggersPa
 	return err
 }
 
+const attackByStart = `-- name: AttackByStart :one
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing FROM attacks
+WHERE user_id = $1 AND started_at = $2
+ORDER BY id LIMIT 1
+`
+
+type AttackByStartParams struct {
+	UserID    int64     `json:"user_id"`
+	StartedAt time.Time `json:"started_at"`
+}
+
+// Приступ из чата бота с этим началом: повторное нажатие силы не создаёт второй.
+func (q *Queries) AttackByStart(ctx context.Context, arg AttackByStartParams) (Attack, error) {
+	row := q.db.QueryRow(ctx, attackByStart, arg.UserID, arg.StartedAt)
+	var i Attack
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.Tz,
+		&i.LocalDate,
+		&i.Intensity,
+		&i.Symptoms,
+		&i.Note,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DurationBucket,
+		&i.Zones,
+		&i.SidePattern,
+		&i.Radiates,
+		&i.Character,
+		&i.IntensityLog,
+		&i.QuietModeUsed,
+		&i.Impact,
+		&i.AuraTypes,
+		&i.AuraDuration,
+		&i.AuraTiming,
+	)
+	return i, err
+}
+
 const clearAttackTriggers = `-- name: ClearAttackTriggers :exec
 DELETE FROM attack_triggers WHERE attack_id = $1
 `

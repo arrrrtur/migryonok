@@ -85,3 +85,9 @@ SELECT coalesce(min(local_date), current_date)::date FROM attacks WHERE user_id 
 SELECT count(DISTINCT local_date)::bigint FROM attacks
 WHERE user_id = @user_id AND local_date BETWEEN @from_date AND @to_date
   AND impact IN ('reduced', 'bedridden');
+
+-- name: AttackByStart :one
+-- Приступ из чата бота с этим началом: повторное нажатие силы не создаёт второй.
+SELECT * FROM attacks
+WHERE user_id = @user_id AND started_at = @started_at
+ORDER BY id LIMIT 1;
