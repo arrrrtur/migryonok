@@ -12,6 +12,7 @@ import { dayFactorsText } from '../lib/checkin';
 import { painVar } from '../lib/pain';
 import { longDay, nowIn } from '../lib/time';
 import { useToast } from '../components/useToast';
+import { useHiddenAttacks } from '../lib/undo';
 import { haptic } from '../telegram/init';
 
 const LEGEND = [0, 3, 6, 8, 10];
@@ -71,8 +72,11 @@ function EmptyDayCard({ day, today }: { day: CalendarDay; today: string }) {
   );
 }
 
-function DayCard({ day, today, triggers }: { day: CalendarDay; today: string; triggers: Trigger[] }) {
+function DayCard({ day: full, today, triggers }: { day: CalendarDay; today: string; triggers: Trigger[] }) {
   const nav = useNavigate();
+  // Приступ, удалённый с «Отменить», скрыт сразу, не дожидаясь сервера.
+  const hidden = useHiddenAttacks();
+  const day = { ...full, attacks: full.attacks.filter((a) => !hidden.has(a.id)) };
   const factors = dayFactorsText(day);
   if (!day.attacks.length) return <EmptyDayCard key={day.date} day={day} today={today} />;
   return (

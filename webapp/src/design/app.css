@@ -1889,3 +1889,69 @@ button.med {
   display: inline-block;
   margin-right: -2px;
 }
+
+/* ---------- запись не теряется: черновик, «Нет сети», «Отменить» ---------- */
+.drafted {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.drafted .h {
+  margin: 0;
+}
+
+.drafted-text {
+  margin: 2px 0 0;
+}
+
+.drafted-actions {
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.drafted-actions .btn {
+  padding: 10px 12px;
+  min-height: var(--mg-touch);
+}
+
+.mini-t {
+  width: 54px;
+  flex: none;
+}
+
+.sync {
+  width: 28px;
+  height: 28px;
+  margin-top: 4px;
+  flex: none;
+  border-radius: 50%;
+  border: 3px solid var(--mg-separator);
+  border-top-color: var(--mg-button);
+  animation: mg-spin 1s linear infinite;
+}
+
+@keyframes mg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.toast.undo {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.undo-btn {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  padding: 10px 4px;
+  margin: -10px 0;
+  cursor: pointer;
+}

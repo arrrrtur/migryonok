@@ -9,6 +9,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/arrrrtur/migryonok/backend/internal/diary"
 	"github.com/arrrrtur/migryonok/backend/internal/storage/db"
 )
@@ -68,6 +71,9 @@ type attackInput struct {
 	Note           *string       `json:"note"`
 	QuietModeUsed  *bool         `json:"quiet_mode_used"`
 	Intakes        []intakeInput `json:"intakes"`
+	// ClientID — UUID записи на клиенте (только POST): повтор с тем же ClientID возвращает уже
+	// созданный приступ, а не второй. Нужен очереди записей без сети.
+	ClientID *string `json:"client_id"`
 	// End — закончить приступ сейчас (только PATCH).
 	End bool `json:"end"`
 }
@@ -124,6 +130,12 @@ func (in *attackInput) validate(now time.Time) error {
 		return err
 	}
 
+	if in.ClientID != nil {
+		if _, err := parseClientID(*in.ClientID); err != nil {
+			return err
+		}
+	}
+
 	if in.Note != nil && utf8.RuneCountInString(*in.Note) > maxNote {
 		return errors.New("note too long")
 	}
@@ -152,6 +164,20 @@ func (in *attackInput) validate(now time.Time) error {
 	}
 
 	return nil
+}
+
+// parseClientID разбирает UUID клиента; пустая строка — то же, что его отсутствие.
+func parseClientID(s string) (pgtype.UUID, error) {
+	var id pgtype.UUID
+	if s == "" {
+		return id, nil
+	}
+
+	if err := id.Scan(s); err != nil {
+		return id, errors.New("bad client_id")
+	}
+
+	return id, nil
 }
 
 func or[T any](p *T, def T) T {
@@ -281,7 +307,12 @@ func (s *Server) postAttack(w http.ResponseWriter, r *http.Request) {
 	symptoms := nonNil(or(in.Symptoms, nil))
 	aura := auraOf(symptoms, auraFields{Types: nonNil(or(in.AuraTypes, nil)), Duration: in.AuraDuration, Timing: in.AuraTiming})
 
-	var a db.Attack
+	clientID, _ := parseClientID(or(in.ClientID, "")) // формат проверен в validate
+
+	var (
+		a       db.Attack
+		existed bool
+	)
 
 	err = s.inTx(ctx, func(q *db.Queries) error {
 		a, err = q.CreateAttack(ctx, db.CreateAttackParams{
@@ -290,8 +321,16 @@ func (s *Server) postAttack(w http.ResponseWriter, r *http.Request) {
 			Radiates: nonNil(or(in.Radiates, nil)), Character: nonNil(or(in.Character, nil)),
 			Symptoms: symptoms, Note: strings.TrimSpace(or(in.Note, "")),
 			IntensityLog: []byte("[]"), QuietModeUsed: or(in.QuietModeUsed, false), Impact: in.Impact,
-			AuraTypes: aura.Types, AuraDuration: aura.Duration, AuraTiming: aura.Timing,
+			AuraTypes: aura.Types, AuraDuration: aura.Duration, AuraTiming: aura.Timing, ClientID: clientID,
 		})
+		if errors.Is(err, pgx.ErrNoRows) && clientID.Valid {
+			// Повтор: приступ с этим client_id уже создан, триггеры и приёмы — вместе с ним.
+			existed = true
+			a, err = q.GetAttackByClientID(ctx, db.GetAttackByClientIDParams{UserID: u.ID, ClientID: clientID})
+
+			return err
+		}
+
 		if err != nil {
 			return err
 		}
@@ -314,7 +353,12 @@ func (s *Server) postAttack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.writeAttack(w, r, db.New(s.Pool), a, http.StatusCreated)
+	status := http.StatusCreated
+	if existed {
+		status = http.StatusOK
+	}
+
+	s.writeAttack(w, r, db.New(s.Pool), a, status)
 }
 
 func (s *Server) getAttack(w http.ResponseWriter, r *http.Request) {

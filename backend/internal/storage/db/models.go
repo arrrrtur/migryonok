@@ -11,28 +11,29 @@ import (
 )
 
 type Attack struct {
-	ID             int64      `json:"id"`
-	UserID         int64      `json:"user_id"`
-	StartedAt      time.Time  `json:"started_at"`
-	EndedAt        *time.Time `json:"ended_at"`
-	Tz             string     `json:"tz"`
-	LocalDate      time.Time  `json:"local_date"`
-	Intensity      int16      `json:"intensity"`
-	Symptoms       []string   `json:"symptoms"`
-	Note           string     `json:"note"`
-	CreatedAt      time.Time  `json:"created_at"`
-	UpdatedAt      time.Time  `json:"updated_at"`
-	DurationBucket *string    `json:"duration_bucket"`
-	Zones          []byte     `json:"zones"`
-	SidePattern    *string    `json:"side_pattern"`
-	Radiates       []string   `json:"radiates"`
-	Character      []string   `json:"character"`
-	IntensityLog   []byte     `json:"intensity_log"`
-	QuietModeUsed  bool       `json:"quiet_mode_used"`
-	Impact         *string    `json:"impact"`
-	AuraTypes      []string   `json:"aura_types"`
-	AuraDuration   *string    `json:"aura_duration"`
-	AuraTiming     *string    `json:"aura_timing"`
+	ID             int64       `json:"id"`
+	UserID         int64       `json:"user_id"`
+	StartedAt      time.Time   `json:"started_at"`
+	EndedAt        *time.Time  `json:"ended_at"`
+	Tz             string      `json:"tz"`
+	LocalDate      time.Time   `json:"local_date"`
+	Intensity      int16       `json:"intensity"`
+	Symptoms       []string    `json:"symptoms"`
+	Note           string      `json:"note"`
+	CreatedAt      time.Time   `json:"created_at"`
+	UpdatedAt      time.Time   `json:"updated_at"`
+	DurationBucket *string     `json:"duration_bucket"`
+	Zones          []byte      `json:"zones"`
+	SidePattern    *string     `json:"side_pattern"`
+	Radiates       []string    `json:"radiates"`
+	Character      []string    `json:"character"`
+	IntensityLog   []byte      `json:"intensity_log"`
+	QuietModeUsed  bool        `json:"quiet_mode_used"`
+	Impact         *string     `json:"impact"`
+	AuraTypes      []string    `json:"aura_types"`
+	AuraDuration   *string     `json:"aura_duration"`
+	AuraTiming     *string     `json:"aura_timing"`
+	ClientID       pgtype.UUID `json:"client_id"`
 }
 
 type AttackTrigger struct {

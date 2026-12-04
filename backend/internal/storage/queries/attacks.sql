@@ -1,14 +1,20 @@
 -- name: CreateAttack :one
+-- С client_id, который у пользователя уже есть, строка не вставляется и запрос возвращает
+-- pgx.ErrNoRows: приступ уже создан прошлой попыткой (GetAttackByClientID).
 INSERT INTO attacks (
     user_id, started_at, ended_at, tz, local_date, intensity, duration_bucket, zones, side_pattern,
     radiates, character, symptoms, note, intensity_log, quiet_mode_used, impact, aura_types, aura_duration,
-    aura_timing
+    aura_timing, client_id
 ) VALUES (
     @user_id, @started_at, sqlc.narg('ended_at'), @tz, @local_date, @intensity, sqlc.narg('duration_bucket'),
     @zones, sqlc.narg('side_pattern'), @radiates, @character, @symptoms, @note, @intensity_log, @quiet_mode_used,
-    sqlc.narg('impact'), @aura_types, sqlc.narg('aura_duration'), sqlc.narg('aura_timing')
+    sqlc.narg('impact'), @aura_types, sqlc.narg('aura_duration'), sqlc.narg('aura_timing'), sqlc.narg('client_id')
 )
+ON CONFLICT (user_id, client_id) WHERE client_id IS NOT NULL DO NOTHING
 RETURNING *;
+
+-- name: GetAttackByClientID :one
+SELECT * FROM attacks WHERE user_id = @user_id AND client_id = @client_id;
 
 -- name: GetAttack :one
 SELECT * FROM attacks WHERE id = @id AND user_id = @user_id;

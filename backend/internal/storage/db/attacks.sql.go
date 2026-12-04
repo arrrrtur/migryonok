@@ -8,10 +8,12 @@ package db
 import (
 	"context"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const activeAttack = `-- name: ActiveAttack :one
-SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing FROM attacks
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id FROM attacks
 WHERE user_id = $1 AND ended_at IS NULL AND started_at >= $2
 ORDER BY started_at DESC LIMIT 1
 `
@@ -48,6 +50,7 @@ func (q *Queries) ActiveAttack(ctx context.Context, arg ActiveAttackParams) (Att
 		&i.AuraTypes,
 		&i.AuraDuration,
 		&i.AuraTiming,
+		&i.ClientID,
 	)
 	return i, err
 }
@@ -104,37 +107,41 @@ const createAttack = `-- name: CreateAttack :one
 INSERT INTO attacks (
     user_id, started_at, ended_at, tz, local_date, intensity, duration_bucket, zones, side_pattern,
     radiates, character, symptoms, note, intensity_log, quiet_mode_used, impact, aura_types, aura_duration,
-    aura_timing
+    aura_timing, client_id
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7,
     $8, $9, $10, $11, $12, $13, $14, $15,
-    $16, $17, $18, $19
+    $16, $17, $18, $19, $20
 )
-RETURNING id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing
+ON CONFLICT (user_id, client_id) WHERE client_id IS NOT NULL DO NOTHING
+RETURNING id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id
 `
 
 type CreateAttackParams struct {
-	UserID         int64      `json:"user_id"`
-	StartedAt      time.Time  `json:"started_at"`
-	EndedAt        *time.Time `json:"ended_at"`
-	Tz             string     `json:"tz"`
-	LocalDate      time.Time  `json:"local_date"`
-	Intensity      int16      `json:"intensity"`
-	DurationBucket *string    `json:"duration_bucket"`
-	Zones          []byte     `json:"zones"`
-	SidePattern    *string    `json:"side_pattern"`
-	Radiates       []string   `json:"radiates"`
-	Character      []string   `json:"character"`
-	Symptoms       []string   `json:"symptoms"`
-	Note           string     `json:"note"`
-	IntensityLog   []byte     `json:"intensity_log"`
-	QuietModeUsed  bool       `json:"quiet_mode_used"`
-	Impact         *string    `json:"impact"`
-	AuraTypes      []string   `json:"aura_types"`
-	AuraDuration   *string    `json:"aura_duration"`
-	AuraTiming     *string    `json:"aura_timing"`
+	UserID         int64       `json:"user_id"`
+	StartedAt      time.Time   `json:"started_at"`
+	EndedAt        *time.Time  `json:"ended_at"`
+	Tz             string      `json:"tz"`
+	LocalDate      time.Time   `json:"local_date"`
+	Intensity      int16       `json:"intensity"`
+	DurationBucket *string     `json:"duration_bucket"`
+	Zones          []byte      `json:"zones"`
+	SidePattern    *string     `json:"side_pattern"`
+	Radiates       []string    `json:"radiates"`
+	Character      []string    `json:"character"`
+	Symptoms       []string    `json:"symptoms"`
+	Note           string      `json:"note"`
+	IntensityLog   []byte      `json:"intensity_log"`
+	QuietModeUsed  bool        `json:"quiet_mode_used"`
+	Impact         *string     `json:"impact"`
+	AuraTypes      []string    `json:"aura_types"`
+	AuraDuration   *string     `json:"aura_duration"`
+	AuraTiming     *string     `json:"aura_timing"`
+	ClientID       pgtype.UUID `json:"client_id"`
 }
 
+// С client_id, который у пользователя уже есть, строка не вставляется и запрос возвращает
+// pgx.ErrNoRows: приступ уже создан прошлой попыткой (GetAttackByClientID).
 func (q *Queries) CreateAttack(ctx context.Context, arg CreateAttackParams) (Attack, error) {
 	row := q.db.QueryRow(ctx, createAttack,
 		arg.UserID,
@@ -156,6 +163,7 @@ func (q *Queries) CreateAttack(ctx context.Context, arg CreateAttackParams) (Att
 		arg.AuraTypes,
 		arg.AuraDuration,
 		arg.AuraTiming,
+		arg.ClientID,
 	)
 	var i Attack
 	err := row.Scan(
@@ -181,6 +189,7 @@ func (q *Queries) CreateAttack(ctx context.Context, arg CreateAttackParams) (Att
 		&i.AuraTypes,
 		&i.AuraDuration,
 		&i.AuraTiming,
+		&i.ClientID,
 	)
 	return i, err
 }
@@ -235,7 +244,7 @@ func (q *Queries) FirstAttackDate(ctx context.Context, userID int64) (time.Time,
 }
 
 const getAttack = `-- name: GetAttack :one
-SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing FROM attacks WHERE id = $1 AND user_id = $2
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id FROM attacks WHERE id = $1 AND user_id = $2
 `
 
 type GetAttackParams struct {
@@ -269,12 +278,53 @@ func (q *Queries) GetAttack(ctx context.Context, arg GetAttackParams) (Attack, e
 		&i.AuraTypes,
 		&i.AuraDuration,
 		&i.AuraTiming,
+		&i.ClientID,
+	)
+	return i, err
+}
+
+const getAttackByClientID = `-- name: GetAttackByClientID :one
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id FROM attacks WHERE user_id = $1 AND client_id = $2
+`
+
+type GetAttackByClientIDParams struct {
+	UserID   int64       `json:"user_id"`
+	ClientID pgtype.UUID `json:"client_id"`
+}
+
+func (q *Queries) GetAttackByClientID(ctx context.Context, arg GetAttackByClientIDParams) (Attack, error) {
+	row := q.db.QueryRow(ctx, getAttackByClientID, arg.UserID, arg.ClientID)
+	var i Attack
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.Tz,
+		&i.LocalDate,
+		&i.Intensity,
+		&i.Symptoms,
+		&i.Note,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DurationBucket,
+		&i.Zones,
+		&i.SidePattern,
+		&i.Radiates,
+		&i.Character,
+		&i.IntensityLog,
+		&i.QuietModeUsed,
+		&i.Impact,
+		&i.AuraTypes,
+		&i.AuraDuration,
+		&i.AuraTiming,
+		&i.ClientID,
 	)
 	return i, err
 }
 
 const lastAttack = `-- name: LastAttack :one
-SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing FROM attacks WHERE user_id = $1 ORDER BY started_at DESC LIMIT 1
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id FROM attacks WHERE user_id = $1 ORDER BY started_at DESC LIMIT 1
 `
 
 func (q *Queries) LastAttack(ctx context.Context, userID int64) (Attack, error) {
@@ -303,6 +353,7 @@ func (q *Queries) LastAttack(ctx context.Context, userID int64) (Attack, error) 
 		&i.AuraTypes,
 		&i.AuraDuration,
 		&i.AuraTiming,
+		&i.ClientID,
 	)
 	return i, err
 }
@@ -332,7 +383,7 @@ func (q *Queries) ListAttackTriggers(ctx context.Context, attackIds []int64) ([]
 }
 
 const listAttacksByDates = `-- name: ListAttacksByDates :many
-SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing FROM attacks
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id FROM attacks
 WHERE user_id = $1 AND local_date BETWEEN $2 AND $3
 ORDER BY started_at
 `
@@ -375,6 +426,7 @@ func (q *Queries) ListAttacksByDates(ctx context.Context, arg ListAttacksByDates
 			&i.AuraTypes,
 			&i.AuraDuration,
 			&i.AuraTiming,
+			&i.ClientID,
 		); err != nil {
 			return nil, err
 		}
@@ -482,7 +534,7 @@ SET started_at = $1, ended_at = $2, local_date = $3,
     quiet_mode_used = $13, impact = $14, aura_types = $15,
     aura_duration = $16, aura_timing = $17, updated_at = now()
 WHERE id = $18 AND user_id = $19
-RETURNING id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing
+RETURNING id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id
 `
 
 type UpdateAttackParams struct {
@@ -554,6 +606,7 @@ func (q *Queries) UpdateAttack(ctx context.Context, arg UpdateAttackParams) (Att
 		&i.AuraTypes,
 		&i.AuraDuration,
 		&i.AuraTiming,
+		&i.ClientID,
 	)
 	return i, err
 }
