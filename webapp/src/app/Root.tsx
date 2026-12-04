@@ -1,7 +1,13 @@
 import { useEffect } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
-import { useMe } from '../api/hooks';
+import { api } from '../api/client';
+import { invalidateDiary, useMe } from '../api/hooks';
 import { ErrorState, ScreenSkeleton } from '../components/ui';
+import { UndoBar } from '../components/UndoBar';
+import { deleteAttackNow } from '../lib/deleteAttack';
+import { loadDraft } from '../lib/draft';
+import { startOutbox } from '../lib/outbox';
+import { startUndo } from '../lib/undo';
 import { FakeBackButton, FakeMainButton } from '../telegram/FakeButtons';
 import { startScreen } from '../telegram/init';
 
@@ -15,6 +21,21 @@ export function Root() {
   const me = useMe();
   const nav = useNavigate();
   const loc = useLocation();
+  const ready = !!me.data?.onboarded;
+
+  // Записи не теряются: черновик, очередь без сети и отложенное удаление (UX 3).
+  useEffect(() => {
+    void loadDraft();
+  }, []);
+  useEffect(() => {
+    if (!ready) return;
+    const stopOutbox = startOutbox(api.createAttack, () => void invalidateDiary());
+    const stopUndo = startUndo(deleteAttackNow);
+    return () => {
+      stopOutbox();
+      stopUndo();
+    };
+  }, [ready]);
 
   useEffect(() => {
     if (!me.data) return;
@@ -48,6 +69,7 @@ export function Root() {
       ) : (
         <Outlet />
       )}
+      <UndoBar />
       <FakeMainButton />
     </div>
   );

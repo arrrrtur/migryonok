@@ -161,6 +161,8 @@ export interface AttackInput {
   trigger_ids?: number[];
   note?: string;
   quiet_mode_used?: boolean;
+  /** UUID записи на клиенте: повтор с тем же client_id не создаёт второй приступ. */
+  client_id?: string;
   intakes?: IntakeInput[];
 }
 

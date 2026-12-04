@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { DateTime } from 'luxon';
 import { api } from '../api/client';
@@ -15,11 +15,14 @@ import { Card, Label, MultiChips, Query, SingleChips, Toggle } from '../componen
 import { useToast } from '../components/useToast';
 import { ZoneSummary } from '../components/ZoneSummary';
 import { t } from '../i18n/ru';
+import { deleteAttackWithUndo } from '../lib/deleteAttack';
+import { clearDraft, currentDraft, newClientId, saveDraft, type Draft } from '../lib/draft';
+import { enqueue, isRetryable } from '../lib/outbox';
 import { hasRedFlag, RED_FLAGS } from '../lib/redFlags';
 import { cycleZone, toggleWhole } from '../lib/zones';
 import { formatDuration, hhmm, inTz, now as nowUtc } from '../lib/time';
 import { useBackButton, useMainButton } from '../telegram/buttons';
-import { confirmDialog, haptic, setVerticalSwipe } from '../telegram/init';
+import { haptic, setVerticalSwipe } from '../telegram/init';
 
 const SIDE: SidePattern[] = ['always_same', 'alternates', 'switched'];
 const RADIATES: Radiate[] = ['eye', 'neck', 'teeth'];
@@ -145,12 +148,65 @@ function MedRow({ med, line, index, defaultTime, onChange }: {
   );
 }
 
-function Form({ tz, attack, meds, triggers, last, pastDate }: {
+/** Задержка записи черновика после изменения формы. */
+const DRAFT_DELAY_MS = 400;
+
+/**
+ * Черновик новой записи: пишется, когда форма отличается от начальной, с задержкой и сразу при
+ * сворачивании приложения. finish() — запись сохранена или ушла в очередь, черновик не нужен.
+ */
+function useDraftAutosave(enabled: boolean, clientId: string, s: FormState) {
+  const [initial] = useState(() => JSON.stringify(s));
+  const done = useRef(false);
+  const latest = useRef(s);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // enabled и clientId у экземпляра формы не меняются: flush стабилен.
+  const flush = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    if (!enabled || done.current) return;
+    if (JSON.stringify(latest.current) !== initial) saveDraft(clientId, latest.current);
+  }, [enabled, clientId, initial]);
+
+  useEffect(() => {
+    latest.current = s;
+    if (!enabled || done.current || JSON.stringify(s) === initial) return;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(flush, DRAFT_DELAY_MS);
+  }, [enabled, s, initial, flush]);
+
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onHide);
+      flush(); // ушли с экрана без сохранения — черновик остаётся
+    };
+  }, [flush]);
+
+  return () => {
+    done.current = true;
+    if (timer.current) clearTimeout(timer.current);
+    clearDraft();
+  };
+}
+
+function Form({ tz, attack, meds, triggers, last, pastDate, draft }: {
   tz: string; attack: Attack | null; meds: Medication[]; triggers: Trigger[]; last: Attack | null; pastDate: string | null;
+  draft: Draft | null;
 }) {
   const nav = useNavigate();
   const [toast, showToast] = useToast();
-  const [s, set] = useReducer(reducer, null, () => initialState(tz, attack, pastDate));
+  const [s, set] = useReducer(reducer, null, () =>
+    // Поля, которых не было в черновике (старая версия формы), берём из начального состояния.
+    draft ? { ...initialState(tz, null, null), ...draft.form } : initialState(tz, attack, pastDate));
+  const [clientId] = useState(() => draft?.client_id ?? newClientId());
+  const finishDraft = useDraftAutosave(!attack, clientId, s);
   const [extraTriggers, setExtraTriggers] = useState<Trigger[]>([]);
   const [showFlags, setShowFlags] = useState(() => s.symptoms.some((x) => (RED_FLAGS as readonly string[]).includes(x)));
   const [saving, setSaving] = useState(false);
@@ -184,12 +240,25 @@ function Form({ tz, attack, meds, triggers, last, pastDate }: {
       };
       let saved: Attack;
       if (!attack) {
-        saved = await api.createAttack({
+        const input = {
           ...body,
+          client_id: clientId,
           intakes: Object.entries(s.meds).map(([id, l]) => ({
             medication_id: Number(id), qty: l.qty, taken_at: takenAt(l.time, startDt, tz),
           })),
-        });
+        };
+        try {
+          saved = await api.createAttack(input);
+        } catch (e) {
+          if (!isRetryable(e)) throw e;
+          // Нет сети: запись остаётся на телефоне и уйдёт сама, главная покажет «Нет сети».
+          enqueue(input);
+          finishDraft();
+          haptic.success();
+          nav(-1);
+          return;
+        }
+        finishDraft();
       } else {
         saved = await api.updateAttack(attack.id, body);
         await syncIntakes(attack, s.meds, startDt, tz);
@@ -208,10 +277,11 @@ function Form({ tz, attack, meds, triggers, last, pastDate }: {
   useMainButton({ text: t.record.save, onClick: () => void save(), loading: saving });
   useBackButton(() => nav(-1));
 
-  const remove = async () => {
-    if (!attack || !(await confirmDialog(t.record.deleteConfirm, t.common.delete))) return;
-    await api.deleteAttack(attack.id);
-    await invalidateDiary();
+  // Без подтверждения: на 5 секунд внизу «Приступ удалён · Отменить».
+  const remove = () => {
+    if (!attack) return;
+    haptic.selection();
+    deleteAttackWithUndo(attack.id);
     nav(-1);
   };
 
@@ -396,7 +466,7 @@ function Form({ tz, attack, meds, triggers, last, pastDate }: {
       </Section>
 
       {attack && (
-        <button type="button" className="btn danger" onClick={() => void remove()}>{t.record.delete}</button>
+        <button type="button" className="btn danger" onClick={remove}>{t.record.delete}</button>
       )}
       {toast}
     </main>
@@ -431,12 +501,14 @@ export function Record() {
   const attack = useAttack(attackId);
   const nav = useNavigate();
   const [params] = useSearchParams();
+  // «Дописать» на главной: форма из черновика. Читаем один раз — дальше форма сама его обновляет.
+  const [draft] = useState(() => (attackId == null && params.get('draft') === '1' ? currentDraft() : null));
 
   const ready = me.data && meds.data && triggers.data && (attackId == null || attack.data);
   if (ready) {
     return (
       <Form key={attackId ?? 'new'} tz={me.data!.tz} attack={attack.data ?? null} meds={meds.data!}
-        triggers={triggers.data!} last={today.data?.last_attack ?? null} pastDate={params.get('date')} />
+        triggers={triggers.data!} last={today.data?.last_attack ?? null} pastDate={params.get('date')} draft={draft} />
     );
   }
   const failed = [meds, triggers, attack].find((q) => q.isError);

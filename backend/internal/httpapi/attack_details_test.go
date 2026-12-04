@@ -77,6 +77,9 @@ func TestValidateAttackDetails(t *testing.T) {
 		{`{"aura_duration": "2h"}`, false},
 		{`{"aura_timing": "after"}`, false},
 		{`{"symptoms": ["dizziness"]}`, false},
+		{`{"client_id": "8a3f2c1e-5b7d-4e9a-a1c2-3d4e5f6a7b8c"}`, true},
+		{`{"client_id": ""}`, true},
+		{`{"client_id": "draft-1"}`, false},
 	}
 
 	for _, tt := range tests {
