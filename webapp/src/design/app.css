@@ -1291,8 +1291,25 @@ button.med {
   font-weight: 700;
 }
 
+/* День без боли — мятная заливка с галочкой в правом верхнем углу (левый занят точкой цикла). */
 .cal button.free {
-  box-shadow: inset 0 0 0 2px var(--mg-pain-0);
+  background: color-mix(in srgb, var(--mg-pain-0) 30%, transparent);
+}
+
+.cal button.free::after {
+  content: '✓';
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--mg-pain-text-0);
+}
+
+/* Прошедший день без отметок — пунктир: пропуск видно сразу. */
+.cal button.none {
+  outline: 1.5px dashed color-mix(in srgb, var(--mg-hint) 60%, transparent);
+  outline-offset: -4px;
 }
 
 .cal button.m::after {
@@ -1333,6 +1350,49 @@ button.med {
   height: 10px;
   border-radius: 3px;
   display: inline-block;
+}
+
+.legend i.free-l {
+  background: color-mix(in srgb, var(--mg-pain-0) 30%, transparent);
+}
+
+.legend i.none-l {
+  outline: 1.5px dashed color-mix(in srgb, var(--mg-hint) 60%, transparent);
+  outline-offset: -1.5px;
+}
+
+.legend.second {
+  margin-top: 6px;
+}
+
+/* Карточка дня с тигрёнком: «Не болело» / «Был приступ». */
+.dayc {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.dayc .mascot {
+  width: 58px;
+  flex: none;
+}
+
+.dayc .grow {
+  min-width: 0;
+}
+
+.dayrow {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.dayrow .btn {
+  flex: 1;
+  min-height: 40px;
+  padding: 8px 6px;
+  font-size: 15px;
+  white-space: nowrap;
 }
 
 /* Карточки под календарём выходят за пределы карточки месяца, как в макете. */
