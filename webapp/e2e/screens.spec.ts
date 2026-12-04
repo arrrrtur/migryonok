@@ -178,7 +178,20 @@ test('отметка начала месячных ставится и сним�
   await page.getByRole('button', { name: /^8 ноября/ }).click();
   const mark = page.getByRole('button', { name: 'Отметить' });
   await mark.click();
-  await expect(page.getByRole('button', { name: '8 ноября, начало месячных' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^8 ноября.*начало месячных$/ })).toBeVisible();
   await page.getByRole('button', { name: 'Отмечено' }).click();
   await expect(page.getByRole('button', { name: 'Отметить' })).toBeVisible();
+});
+
+test('пустой день отмечается «Не болело» и отметка снимается', async ({ page }) => {
+  await page.goto('/?mock=1#/calendar');
+  await page.getByRole('button', { name: '7 ноября, нет данных' }).click();
+  await expect(page.getByText('Нет записей. Как было в этот день?')).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: 'e2e/__screenshots__/calendar-empty-day-light.png', fullPage: true, animations: 'disabled' });
+  await page.getByRole('button', { name: 'Не болело' }).click();
+  await expect(page.getByText('7 ноября отмечено без боли')).toBeVisible();
+  await expect(page.getByRole('button', { name: '7 ноября, без боли' })).toBeVisible();
+  await page.getByRole('button', { name: 'Снять отметку' }).click();
+  await expect(page.getByRole('button', { name: '7 ноября, нет данных' })).toBeVisible();
 });

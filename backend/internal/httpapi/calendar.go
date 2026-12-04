@@ -13,6 +13,8 @@ type calendarDay struct {
 	MaxIntensity *int   `json:"max_intensity"`
 	HadMed       bool   `json:"had_med"`
 	PainFree     bool   `json:"pain_free"`
+	// HadPain — в день была боль: приступ или ответ «болела» в чек-ине без приступа.
+	HadPain bool `json:"had_pain"`
 	// CycleStart — в этот день начались месячные (только при включённом отслеживании цикла).
 	CycleStart bool         `json:"cycle_start"`
 	Attacks    []attackJSON `json:"attacks"`
@@ -101,8 +103,11 @@ func (s *Server) getCalendar(w http.ResponseWriter, r *http.Request) {
 			SleepHours: logs[day].SleepHours, Stress: logs[day].Stress,
 		}
 
-		if v, ok := pain[day]; ok && v >= 0 {
-			cd.MaxIntensity = &v
+		if v, ok := pain[day]; ok {
+			cd.HadPain = true
+			if v >= 0 {
+				cd.MaxIntensity = &v
+			}
 		}
 
 		resp.Days = append(resp.Days, cd)
