@@ -37,7 +37,7 @@ func courses(ctx context.Context, q *db.Queries, userID int64, today, first time
 		}
 	}
 
-	d, err := loadDays(ctx, q, userID, from, today)
+	d, err := loadDays(ctx, q, userID, from, today, today)
 	if err != nil {
 		return nil, err
 	}

@@ -1,7 +1,7 @@
 // Скриншоты экранов на моковых данных макета (?mock=1), ширина 390 px, светлая и тёмная тема
 // Telegram. Запуск: npx playwright install chromium && npm run e2e.
 // Результат: e2e/__screenshots__/<экран>-<тема>.png — прикладывать к PR рядом с макетом.
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 /** Черновик записи «Сегодня 14:20, сила 6, суматриптан» в localStorage (как после закрытия). */
 const draftSeed = {
@@ -23,13 +23,25 @@ const outboxSeed = {
   }],
 };
 
+/** Записи, которые сервер не принял: конец раньше начала. */
+const rejectedSeed = {
+  'mg.outbox': [{
+    ...outboxSeed['mg.outbox'][0], rejected: true,
+    body: { ...outboxSeed['mg.outbox'][0].body, duration_bucket: '1to4h', ended_at: '2026-11-29T10:20:00Z' },
+  }],
+};
+
 const screens: { name: string; path: string; query?: string; storage?: Record<string, unknown> }[] = [
   { name: 'onboarding', path: '/onboarding', query: 'onboarding=1' },
   { name: 'today', path: '/' },
   { name: 'today-active', path: '/', query: 'active=1' },
   { name: 'today-draft', path: '/', storage: draftSeed },
   { name: 'today-offline', path: '/', query: 'offline=1', storage: outboxSeed },
+  { name: 'today-rejected', path: '/', storage: rejectedSeed },
   { name: 'record', path: '/record' },
+  { name: 'record-ask-draft', path: '/record', storage: draftSeed },
+  { name: 'record-rejected', path: '/record?outbox=0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e', storage: rejectedSeed },
+  { name: 'dynamics-short', path: '/dynamics', query: 'short=1' },
   { name: 'quiet', path: '/quiet', query: 'active=1' },
   { name: 'calendar', path: '/calendar' },
   { name: 'dynamics', path: '/dynamics' },
@@ -246,4 +258,86 @@ test('пустой день отмечается «Не болело» и отм
   await expect(page.getByRole('button', { name: '7 ноября, без боли' })).toBeVisible();
   await page.getByRole('button', { name: 'Снять отметку' }).click();
   await expect(page.getByRole('button', { name: '7 ноября, нет данных' })).toBeVisible();
+});
+
+const seed = (page: Page, data: Record<string, unknown>) => page.addInitScript((items) => {
+  // Только при первом открытии: перезагрузка внутри теста не должна вернуть исходные данные.
+  if (sessionStorage.getItem('seeded')) return;
+  sessionStorage.setItem('seeded', '1');
+  for (const [k, v] of Object.entries(items)) localStorage.setItem(k, JSON.stringify(v));
+}, data);
+
+test('незаконченная запись: «Начать новую» и «Дописать прежнюю»', async ({ page }) => {
+  await seed(page, draftSeed);
+  await page.goto('/?mock=1#/');
+  await page.getByRole('button', { name: 'Болит сейчас' }).click();
+  await page.getByRole('button', { name: 'Дописать прежнюю' }).click();
+  // Черновик старого формата: лекарство на месте вместе со временем.
+  await expect(page.getByLabel('Время приёма: Суматриптан')).toHaveValue('14:25');
+  await page.goBack();
+  await page.getByRole('button', { name: 'Болит сейчас' }).click();
+  await page.getByRole('button', { name: 'Начать новую' }).click();
+  await expect(page.getByLabel('Время приёма: Суматриптан')).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByText('Запись не сохранена')).toHaveCount(0);
+});
+
+test('«Добавить лекарство» из записи возвращает в ту же форму', async ({ page }) => {
+  await page.goto('/?mock=1#/record');
+  await page.getByRole('slider').first().fill('9');
+  await page.getByRole('button', { name: 'Добавить лекарство' }).click();
+  await page.getByLabel('Название').fill('Напроксен');
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(page.getByRole('slider').first()).toHaveValue('9');
+  await page.getByRole('button', { name: 'Больше: Напроксен' }).click();
+  await expect(page.getByLabel('Время приёма: Напроксен')).toBeVisible();
+});
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`два приёма и конец приступа ${theme}`, async ({ page }) => {
+    await page.goto(`/?mock=1&theme=${theme}#/`);
+    await page.getByRole('button', { name: 'Болит сейчас' }).click();
+    await page.getByRole('button', { name: 'Больше: Ибупрофен' }).click();
+    await page.getByRole('button', { name: 'Ещё приём: Ибупрофен' }).click();
+    await page.getByLabel('Время приёма: Ибупрофен', { exact: true }).fill('10:05');
+    await page.getByRole('button', { name: /Подробнее о боли/ }).click();
+    await page.getByRole('radio', { name: '1–4 ч', exact: true }).click();
+    await page.getByLabel('Когда началось').fill('2026-11-29T10:00');
+    await page.getByLabel('Закончился').fill('2026-11-29T09:00');
+    await expect(page.getByRole('alert')).toHaveText('Конец раньше начала');
+    await expect(page.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
+    await page.getByLabel('Закончился').fill('2026-11-29T12:30');
+    await expect(page.getByText('Длился 2 ч 30 мин')).toBeVisible();
+    await page.screenshot({ path: `e2e/__screenshots__/record-end-${theme}.png`, fullPage: true, animations: 'disabled' });
+    await page.getByRole('button', { name: 'Сохранить' }).click();
+    // Сохранённый приступ открывается с теми же приёмами и концом.
+    await page.locator('.cell').first().click();
+    await expect(page.getByLabel('Время приёма: Ибупрофен', { exact: true })).toHaveValue('10:05');
+    await expect(page.getByLabel('Время приёма: Ибупрофен, приём 2')).toBeVisible();
+  });
+}
+
+test('отклонённую запись можно исправить', async ({ page }) => {
+  await seed(page, rejectedSeed);
+  await page.goto('/?mock=1#/');
+  await page.getByRole('button', { name: 'Исправить' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Конец раньше начала');
+  await page.getByLabel('Закончился').fill('');
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(page.getByRole('button', { name: 'Болит сейчас' })).toBeVisible();
+  await expect(page.getByText('Запись не принята')).toHaveCount(0);
+});
+
+test('пустой дневник: «Сегодня не болело» начинает серию', async ({ page }) => {
+  await page.goto('/?mock=1&empty=1#/');
+  await page.getByRole('button', { name: 'Сегодня не болело' }).click();
+  await expect(page.getByText('Без боли 1 день подряд')).toBeVisible();
+});
+
+test('тихий режим без приступа: «Прошло» ничего не записывает', async ({ page }) => {
+  await page.goto('/?mock=1#/');
+  const before = await page.locator('.cell').first().textContent();
+  await page.goto('/?mock=1#/quiet');
+  await page.getByRole('button', { name: 'Прошло' }).click();
+  await expect(page.locator('.cell').first()).toHaveText(before!);
 });

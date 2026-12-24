@@ -4,11 +4,12 @@
 INSERT INTO attacks (
     user_id, started_at, ended_at, tz, local_date, intensity, duration_bucket, zones, side_pattern,
     radiates, character, symptoms, note, intensity_log, quiet_mode_used, impact, aura_types, aura_duration,
-    aura_timing, client_id
+    aura_timing, client_id, end_unknown, last_date
 ) VALUES (
     @user_id, @started_at, sqlc.narg('ended_at'), @tz, @local_date, @intensity, sqlc.narg('duration_bucket'),
     @zones, sqlc.narg('side_pattern'), @radiates, @character, @symptoms, @note, @intensity_log, @quiet_mode_used,
-    sqlc.narg('impact'), @aura_types, sqlc.narg('aura_duration'), sqlc.narg('aura_timing'), sqlc.narg('client_id')
+    sqlc.narg('impact'), @aura_types, sqlc.narg('aura_duration'), sqlc.narg('aura_timing'), sqlc.narg('client_id'),
+    @end_unknown, sqlc.narg('last_date')
 )
 ON CONFLICT (user_id, client_id) WHERE client_id IS NOT NULL DO NOTHING
 RETURNING *;
@@ -27,7 +28,8 @@ SET started_at = @started_at, ended_at = sqlc.narg('ended_at'), local_date = @lo
     side_pattern = sqlc.narg('side_pattern'), radiates = @radiates, character = @character,
     symptoms = @symptoms, note = @note, intensity_log = @intensity_log,
     quiet_mode_used = @quiet_mode_used, impact = sqlc.narg('impact'), aura_types = @aura_types,
-    aura_duration = sqlc.narg('aura_duration'), aura_timing = sqlc.narg('aura_timing'), updated_at = now()
+    aura_duration = sqlc.narg('aura_duration'), aura_timing = sqlc.narg('aura_timing'),
+    end_unknown = @end_unknown, last_date = sqlc.narg('last_date'), updated_at = now()
 WHERE id = @id AND user_id = @user_id
 RETURNING *;
 
@@ -36,9 +38,11 @@ RETURNING *;
 DELETE FROM attacks WHERE id = @id AND user_id = @user_id;
 
 -- name: ListAttacksByDates :many
-SELECT * FROM attacks
-WHERE user_id = @user_id AND local_date BETWEEN @from_date AND @to_date
-ORDER BY started_at;
+-- Приступы, хотя бы один день которых попадает в период, с последним днём боли.
+SELECT sqlc.embed(a), s.last_date AS span_end FROM attacks a
+JOIN attack_spans s ON s.attack_id = a.id
+WHERE a.user_id = @user_id AND s.first_date <= @to_date AND s.last_date >= @from_date::date
+ORDER BY a.started_at;
 
 -- name: LastAttack :one
 SELECT * FROM attacks WHERE user_id = @user_id ORDER BY started_at DESC LIMIT 1;
@@ -57,40 +61,81 @@ WHERE t.id = ANY(@trigger_ids::bigint[]) AND (t.user_id IS NULL OR t.user_id = @
 ON CONFLICT DO NOTHING;
 
 -- name: EndAttackIfOngoing :execrows
--- Закрывает приступ из чата бота («Прошло»); уже закрытый не трогает.
-UPDATE attacks SET ended_at = @ended_at, updated_at = now()
-WHERE id = @id AND user_id = @user_id AND ended_at IS NULL;
+-- Закрывает идущий приступ; уже закрытый не трогает.
+UPDATE attacks SET ended_at = @ended_at, duration_bucket = @duration_bucket, last_date = @last_date, updated_at = now()
+WHERE id = @id AND user_id = @user_id AND ended_at IS NULL AND NOT end_unknown;
 
 -- name: ActiveAttack :one
--- Идущий приступ для главной: не закрыт и начат не раньше @since (72 ч назад).
+-- Идущий приступ для главной: начат не раньше @since (72 ч назад).
 SELECT * FROM attacks
-WHERE user_id = @user_id AND ended_at IS NULL AND started_at >= @since
+WHERE user_id = @user_id AND ended_at IS NULL AND NOT end_unknown AND started_at >= @since
 ORDER BY started_at DESC LIMIT 1;
 
+-- name: HasOtherOngoing :one
+SELECT EXISTS (
+    SELECT 1 FROM attacks
+    WHERE user_id = @user_id AND id <> @id AND ended_at IS NULL AND NOT end_unknown AND started_at >= @since
+);
+
+-- name: HasLaterOngoing :one
+-- Идёт приступ, который начался позже @started_at: запись из очереди без сети его не вытесняет.
+SELECT EXISTS (
+    SELECT 1 FROM attacks
+    WHERE user_id = @user_id AND ended_at IS NULL AND NOT end_unknown AND started_at > @started_at
+);
+
+-- name: ReleaseOngoing :exec
+-- Новый приступ вытесняет идущий: когда тот закончился, неизвестно. Днями боли остаются день начала
+-- и дни до последнего приёма лекарства в нём.
+UPDATE attacks a
+SET end_unknown = true, duration_bucket = NULL, updated_at = now(),
+    last_date = greatest(a.local_date, (SELECT max(i.local_date) FROM med_intakes i WHERE i.attack_id = a.id))
+WHERE a.user_id = @user_id AND a.ended_at IS NULL AND NOT a.end_unknown;
+
+-- name: ExpireOngoing :execrows
+-- Приступ, открытый с момента раньше @before (72 ч назад), забыли закрыть.
+UPDATE attacks a
+SET end_unknown = true, duration_bucket = NULL, updated_at = now(),
+    last_date = greatest(a.local_date, (SELECT max(i.local_date) FROM med_intakes i WHERE i.attack_id = a.id))
+WHERE a.ended_at IS NULL AND NOT a.end_unknown AND a.started_at < @before;
+
+-- name: RefreshUnknownSpan :exec
+-- Приёмы приступа с неизвестным концом изменились: пересчитать последний день боли.
+UPDATE attacks a
+SET last_date = greatest(a.local_date, (SELECT max(i.local_date) FROM med_intakes i WHERE i.attack_id = a.id))
+WHERE a.id = @id AND a.end_unknown;
+
 -- name: PainDays :many
--- Даты и сила приступов за период: для серий, недели и итогов.
-SELECT local_date, intensity FROM attacks
-WHERE user_id = @user_id AND local_date BETWEEN @from_date AND @to_date;
+-- Дни приступов [first_date, last_date] и сила: для серий, недели и итогов.
+SELECT s.first_date, s.last_date, a.intensity FROM attacks a
+JOIN attack_spans s ON s.attack_id = a.id
+WHERE a.user_id = @user_id AND s.first_date <= @to_date AND s.last_date >= @from_date::date;
 
 -- name: StatAttacks :many
 -- Приступы периода с названиями триггеров: для статистики и отчёта.
-SELECT a.id, a.local_date, a.intensity,
+SELECT a.id, s.first_date, s.last_date, a.intensity,
        coalesce(array_agg(t.title ORDER BY t.sort, t.title) FILTER (WHERE t.id IS NOT NULL), '{}')::text[] AS triggers
 FROM attacks a
+JOIN attack_spans s ON s.attack_id = a.id
 LEFT JOIN attack_triggers at ON at.attack_id = a.id
 LEFT JOIN triggers t ON t.id = at.trigger_id
-WHERE a.user_id = @user_id AND a.local_date BETWEEN @from_date AND @to_date
-GROUP BY a.id
+WHERE a.user_id = @user_id AND s.first_date <= @to_date AND s.last_date >= @from_date::date
+GROUP BY a.id, s.first_date, s.last_date
 ORDER BY a.started_at;
 
 -- name: FirstAttackDate :one
-SELECT coalesce(min(local_date), current_date)::date FROM attacks WHERE user_id = @user_id;
+-- Самая ранняя запись дневника: приступ или отметка дня.
+SELECT coalesce(least(
+    (SELECT min(a.local_date) FROM attacks a WHERE a.user_id = @user_id),
+    (SELECT min(d.local_date) FROM day_logs d WHERE d.user_id = @user_id)
+), current_date)::date;
 
--- name: CountImpactDays :one
--- Дни, когда боль мешала делам («с трудом» или «не мог(ла)»): подсказка в опроснике MIDAS.
-SELECT count(DISTINCT local_date)::bigint FROM attacks
-WHERE user_id = @user_id AND local_date BETWEEN @from_date AND @to_date
-  AND impact IN ('reduced', 'bedridden');
+-- name: ImpactSpans :many
+-- Дни приступов, когда боль мешала делам («с трудом» или «не мог(ла)»): подсказка в опроснике MIDAS.
+SELECT s.first_date, s.last_date FROM attacks a
+JOIN attack_spans s ON s.attack_id = a.id
+WHERE a.user_id = @user_id AND s.first_date <= @to_date AND s.last_date >= @from_date::date
+  AND a.impact IN ('reduced', 'bedridden');
 
 -- name: AttackByStart :one
 -- Приступ из чата бота с этим началом: повторное нажатие силы не создаёт второй.

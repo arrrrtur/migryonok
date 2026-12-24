@@ -17,7 +17,7 @@ const POPULAR: (MedicationInput & { label: string })[] = [
   { label: 'Суматриптан 50 мг', name: 'Суматриптан', dose: '50 мг', kind: 'triptan' },
   { label: 'Ибупрофен 400 мг', name: 'Ибупрофен', dose: '400 мг', kind: 'nsaid' },
   { label: 'Парацетамол 500 мг', name: 'Парацетамол', dose: '500 мг', kind: 'analgesic' },
-  { label: 'Цитрамон', name: 'Цитрамон', dose: '', kind: 'analgesic' },
+  { label: 'Цитрамон', name: 'Цитрамон', dose: '', kind: 'combination' },
   { label: 'Нурофен', name: 'Нурофен', dose: '200 мг', kind: 'nsaid' },
   { label: 'Золмитриптан', name: 'Золмитриптан', dose: '2,5 мг', kind: 'triptan' },
 ];

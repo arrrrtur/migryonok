@@ -5,7 +5,7 @@
 import { DateTime } from 'luxon';
 import type { Medication } from '../api/types';
 import { t } from '../i18n/ru';
-import type { FormState } from '../screens/Record';
+import { draftMeds, type FormState } from './recordForm';
 import { cloudDelete, cloudGet, cloudSet } from '../telegram/cloud';
 import { createStore, readLocal, useStore, writeLocal } from './store';
 import { hhmm, now } from './time';
@@ -88,19 +88,9 @@ export function draftSummary(d: Draft, tz: string, meds: Medication[]): string {
     : start.hasSame(today.minus({ days: 1 }), 'day')
       ? t.draft.yesterday
       : `${start.day} ${t.monthsShort[start.month - 1]}.`;
-  const names = Object.keys(d.form.meds ?? {})
-    .map((id) => meds.find((m) => m.id === Number(id))?.name)
+  const names = [...new Set(draftMeds(d.form.meds, d.form.start).map((l) => l.med))]
+    .map((id) => meds.find((m) => m.id === id)?.name)
     .filter((n): n is string => !!n)
     .map((n) => n.charAt(0).toLowerCase() + n.slice(1));
   return [`${day} ${hhmm(start)}`, t.draft.intensity(d.form.intensity), ...names].join(', ');
-}
-
-/** UUID записи; в старых вебвью без crypto.randomUUID — из getRandomValues. */
-export function newClientId(): string {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }

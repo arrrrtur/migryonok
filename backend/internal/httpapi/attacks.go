@@ -9,10 +9,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arrrrtur/migryonok/backend/internal/diary"
+	"github.com/arrrrtur/migryonok/backend/internal/journal"
 	"github.com/arrrrtur/migryonok/backend/internal/storage/db"
 )
 
@@ -28,9 +28,13 @@ type intakeJSON struct {
 }
 
 type attackJSON struct {
-	ID             int64                  `json:"id"`
-	StartedAt      time.Time              `json:"started_at"`
-	EndedAt        *time.Time             `json:"ended_at"`
+	ID        int64      `json:"id"`
+	StartedAt time.Time  `json:"started_at"`
+	EndedAt   *time.Time `json:"ended_at"`
+	// EndUnknown — приступ не идёт, но точный конец неизвестен: EndedAt тогда показывать нельзя.
+	EndUnknown bool `json:"end_unknown"`
+	// LastDate — последний день боли; null, пока приступ идёт.
+	LastDate       *string                `json:"last_date"`
 	LocalDate      string                 `json:"local_date"`
 	Tz             string                 `json:"tz"`
 	DurationBucket *string                `json:"duration_bucket"`
@@ -82,6 +86,25 @@ type intakeInput struct {
 	MedicationID int64      `json:"medication_id"`
 	Qty          *int16     `json:"qty"`
 	TakenAt      *time.Time `json:"taken_at"`
+	// ClientID — UUID приёма на клиенте: повтор запроса не создаёт второй приём.
+	ClientID *string `json:"client_id"`
+}
+
+// clockSkew — на сколько часы телефона могут спешить: момент ещё позже — ошибка.
+const clockSkew = 5 * time.Minute
+
+func (in intakeInput) validate(now time.Time) error {
+	if in.Qty != nil && (*in.Qty < 1 || *in.Qty > maxQty) {
+		return errors.New("bad qty")
+	}
+
+	if in.TakenAt != nil && in.TakenAt.After(now.Add(clockSkew)) {
+		return errors.New("taken_at in the future")
+	}
+
+	_, err := parseClientID(or(in.ClientID, ""))
+
+	return err
 }
 
 const (
@@ -148,9 +171,13 @@ func (in *attackInput) validate(now time.Time) error {
 		return errors.New("too many intakes")
 	}
 
-	// Запись «на будущее» — почти наверняка ошибка часов: допускаем 5 минут расхождения.
-	if in.StartedAt != nil && in.StartedAt.After(now.Add(5*time.Minute)) {
+	// Запись «на будущее» — почти наверняка ошибка часов.
+	if in.StartedAt != nil && in.StartedAt.After(now.Add(clockSkew)) {
 		return errors.New("started_at in the future")
+	}
+
+	if in.EndedAt != nil && in.EndedAt.After(now.Add(clockSkew)) {
+		return errors.New("ended_at in the future")
 	}
 
 	if in.StartedAt != nil && in.EndedAt != nil && in.EndedAt.Before(*in.StartedAt) {
@@ -158,8 +185,8 @@ func (in *attackInput) validate(now time.Time) error {
 	}
 
 	for _, i := range in.Intakes {
-		if i.Qty != nil && (*i.Qty < 1 || *i.Qty > maxQty) {
-			return errors.New("bad qty")
+		if err := i.validate(now); err != nil {
+			return err
 		}
 	}
 
@@ -233,7 +260,8 @@ func attacksJSON(ctx context.Context, q *db.Queries, list []db.Attack) ([]attack
 
 	for _, a := range list {
 		j := attackJSON{
-			ID: a.ID, StartedAt: a.StartedAt, EndedAt: a.EndedAt, LocalDate: a.LocalDate.Format(time.DateOnly),
+			ID: a.ID, StartedAt: a.StartedAt, EndedAt: a.EndedAt, EndUnknown: a.EndUnknown,
+			LastDate: formatDate(a.LastDate), LocalDate: a.LocalDate.Format(time.DateOnly),
 			Tz: a.Tz, DurationBucket: a.DurationBucket, Intensity: a.Intensity, SidePattern: a.SidePattern,
 			Radiates: nonNil(a.Radiates), Character: nonNil(a.Character), Symptoms: nonNil(a.Symptoms),
 			Impact: a.Impact, AuraTypes: nonNil(a.AuraTypes), AuraDuration: a.AuraDuration, AuraTiming: a.AuraTiming,
@@ -293,14 +321,14 @@ func (s *Server) postAttack(w http.ResponseWriter, r *http.Request) {
 	loc := loadLocation(u.Tz)
 	started := or(in.StartedAt, now).UTC()
 
-	bucket := in.DurationBucket
-	if bucket == nil {
-		bucket = new("ongoing")
-	}
+	end := journal.ChipEnd(started, in.DurationBucket, now, loc)
+	if in.EndedAt != nil {
+		if in.EndedAt.Before(started) {
+			writeError(w, http.StatusUnprocessableEntity, "ended_at before started_at")
+			return
+		}
 
-	ended := in.EndedAt
-	if ended == nil {
-		ended = diary.EndFor(bucket, started)
+		end = journal.NewEnd(started, diary.End{At: new(in.EndedAt.UTC())}, in.DurationBucket, now, loc)
 	}
 
 	zones, _ := json.Marshal(nonNil(or(in.Zones, nil)))
@@ -315,23 +343,15 @@ func (s *Server) postAttack(w http.ResponseWriter, r *http.Request) {
 	)
 
 	err = s.inTx(ctx, func(q *db.Queries) error {
-		a, err = q.CreateAttack(ctx, db.CreateAttackParams{
-			UserID: u.ID, StartedAt: started, EndedAt: ended, Tz: u.Tz, LocalDate: diary.LocalDate(started, loc),
-			Intensity: *in.Intensity, DurationBucket: bucket, Zones: zones, SidePattern: in.SidePattern,
+		a, existed, err = journal.Start(ctx, q, db.CreateAttackParams{
+			UserID: u.ID, StartedAt: started, EndedAt: end.At, EndUnknown: end.Unknown, LastDate: end.LastDate,
+			Tz: u.Tz, LocalDate: diary.LocalDate(started, loc), Intensity: *in.Intensity, DurationBucket: end.Bucket, Zones: zones, SidePattern: in.SidePattern,
 			Radiates: nonNil(or(in.Radiates, nil)), Character: nonNil(or(in.Character, nil)),
 			Symptoms: symptoms, Note: strings.TrimSpace(or(in.Note, "")),
 			IntensityLog: []byte("[]"), QuietModeUsed: or(in.QuietModeUsed, false), Impact: in.Impact,
 			AuraTypes: aura.Types, AuraDuration: aura.Duration, AuraTiming: aura.Timing, ClientID: clientID,
 		})
-		if errors.Is(err, pgx.ErrNoRows) && clientID.Valid {
-			// Повтор: приступ с этим client_id уже создан, триггеры и приёмы — вместе с ним.
-			existed = true
-			a, err = q.GetAttackByClientID(ctx, db.GetAttackByClientIDParams{UserID: u.ID, ClientID: clientID})
-
-			return err
-		}
-
-		if err != nil {
+		if err != nil || existed { // повтор: триггеры и приёмы созданы вместе с приступом
 			return err
 		}
 
@@ -347,7 +367,10 @@ func (s *Server) postAttack(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		return nil
+		// Приёмы могли продлить приступ с неизвестным концом.
+		a, err = q.GetAttack(ctx, db.GetAttackParams{ID: a.ID, UserID: u.ID})
+
+		return err
 	})
 	if s.badOrFail(w, r, "create attack", err) {
 		return
@@ -410,6 +433,10 @@ func (s *Server) patchAttack(w http.ResponseWriter, r *http.Request) {
 	var a db.Attack
 
 	err := s.inTx(ctx, func(q *db.Queries) error {
+		if err := q.LockUser(ctx, uid); err != nil {
+			return err
+		}
+
 		cur, err := q.GetAttack(ctx, db.GetAttackParams{ID: id, UserID: uid})
 		if err != nil {
 			return err
@@ -420,7 +447,19 @@ func (s *Server) patchAttack(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 
-		if a, err = q.UpdateAttack(ctx, p); err != nil {
+		if err := checkReopen(ctx, q, cur, p, now); err != nil {
+			return err
+		}
+
+		if _, err = q.UpdateAttack(ctx, p); err != nil {
+			return err
+		}
+
+		if err := q.RefreshUnknownSpan(ctx, id); err != nil {
+			return err
+		}
+
+		if a, err = q.GetAttack(ctx, db.GetAttackParams{ID: id, UserID: uid}); err != nil {
 			return err
 		}
 
@@ -435,13 +474,12 @@ func (s *Server) patchAttack(w http.ResponseWriter, r *http.Request) {
 		return q.AddAttackTriggers(ctx, db.AddAttackTriggersParams{AttackID: a.ID, TriggerIds: *in.TriggerIDs, UserID: uid})
 	})
 
-	if bad, ok := errors.AsType[badInput](err); ok {
-		writeError(w, http.StatusUnprocessableEntity, bad.msg)
+	if errors.Is(err, errOtherOngoing) {
+		writeError(w, http.StatusConflict, "another attack is ongoing")
 		return
 	}
 
-	if err != nil {
-		s.fail(w, r, "update attack", err)
+	if s.badOrFail(w, r, "update attack", err) {
 		return
 	}
 
@@ -470,6 +508,55 @@ type badInput struct{ msg string }
 
 func (b badInput) Error() string { return b.msg }
 
+// errOtherOngoing — возобновить приступ нельзя: идёт другой.
+var errOtherOngoing = errors.New("httpapi: another attack is ongoing")
+
+// checkReopen не даёт завершённому приступу снова стать идущим, пока идёт другой.
+func checkReopen(ctx context.Context, q *db.Queries, cur db.Attack, p db.UpdateAttackParams, now time.Time) error {
+	if !journal.Over(cur) || p.EndedAt != nil || p.EndUnknown {
+		return nil
+	}
+
+	other, err := q.HasOtherOngoing(ctx, db.HasOtherOngoingParams{UserID: cur.UserID, ID: cur.ID, Since: now.Add(-diary.ActiveWindow)})
+	if err == nil && other {
+		err = errOtherOngoing
+	}
+
+	return err
+}
+
+// mergeEnd — конец приступа после PATCH. ended_at важнее чипа. Чип, равный сохранённому, конец не
+// меняет: старые версии приложения присылают его при любой правке. started — новое начало.
+func mergeEnd(cur db.Attack, in attackInput, has func(string) bool, started, now time.Time) journal.End {
+	loc := loadLocation(cur.Tz)
+	chosen := cur.DurationBucket
+
+	if has("duration_bucket") && in.DurationBucket != nil {
+		chosen = in.DurationBucket
+	}
+
+	sameChip := cur.DurationBucket != nil && chosen != nil && *chosen == *cur.DurationBucket
+	noChip := chosen == nil || cur.DurationBucket == nil && !has("duration_bucket")
+
+	switch {
+	case in.End && !journal.Over(cur):
+		at := now
+		if at.Before(started) {
+			at = started
+		}
+
+		return journal.NewEnd(started, diary.End{At: &at}, nil, now, loc)
+	case in.EndedAt != nil:
+		return journal.NewEnd(started, diary.End{At: new(in.EndedAt.UTC())}, chosen, now, loc)
+	case has("ended_at") && (!cur.EndUnknown || !sameChip && !noChip):
+		return journal.ChipEnd(started, chosen, now, loc)
+	case sameChip || noChip:
+		return journal.NewEnd(started, diary.End{At: cur.EndedAt, Unknown: cur.EndUnknown}, chosen, now, loc)
+	default:
+		return journal.ChipEnd(started, chosen, now, loc)
+	}
+}
+
 // mergeAttack накладывает частичный PATCH на текущую запись.
 func mergeAttack(cur db.Attack, in attackInput, raw map[string]json.RawMessage, now time.Time) (db.UpdateAttackParams, error) {
 	p := db.UpdateAttackParams{
@@ -486,22 +573,12 @@ func mergeAttack(cur db.Attack, in attackInput, raw map[string]json.RawMessage, 
 		p.LocalDate = diary.LocalDate(p.StartedAt, loadLocation(cur.Tz))
 	}
 
-	if has("duration_bucket") {
-		p.DurationBucket = in.DurationBucket
-		p.EndedAt = diary.EndFor(in.DurationBucket, p.StartedAt)
-	}
-
-	if has("ended_at") {
-		p.EndedAt = in.EndedAt
-	}
-
-	if in.End {
-		p.EndedAt = &now
-	}
-
-	if p.EndedAt != nil && p.EndedAt.Before(p.StartedAt) {
+	end := mergeEnd(cur, in, has, p.StartedAt, now)
+	if end.At != nil && !end.Unknown && end.At.Before(p.StartedAt) {
 		return p, badInput{"ended_at before started_at"}
 	}
+
+	p.EndedAt, p.EndUnknown, p.DurationBucket, p.LastDate = end.At, end.Unknown, end.Bucket, end.LastDate
 
 	if in.Intensity != nil && *in.Intensity != cur.Intensity {
 		var log []diary.IntensityPoint
@@ -571,6 +648,21 @@ func (s *Server) deleteAttack(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// attacksByDates — приступы, хотя бы один день которых попадает в [from, to].
+func attacksByDates(ctx context.Context, q *db.Queries, userID int64, from, to time.Time) ([]db.Attack, error) {
+	rows, err := q.ListAttacksByDates(ctx, db.ListAttacksByDatesParams{UserID: userID, FromDate: from, ToDate: to})
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]db.Attack, len(rows))
+	for i, r := range rows {
+		out[i] = r.Attack
+	}
+
+	return out, nil
+}
+
 // listAttacks — приступы за диапазон локальных дат ?from=YYYY-MM-DD&to=YYYY-MM-DD (до 400 дней).
 func (s *Server) listAttacks(w http.ResponseWriter, r *http.Request) {
 	from, err1 := time.Parse(time.DateOnly, r.URL.Query().Get("from"))
@@ -584,7 +676,7 @@ func (s *Server) listAttacks(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := db.New(s.Pool)
 
-	list, err := q.ListAttacksByDates(ctx, db.ListAttacksByDatesParams{UserID: userID(ctx), FromDate: from, ToDate: to})
+	list, err := attacksByDates(ctx, q, userID(ctx), from, to)
 	if err != nil {
 		s.fail(w, r, "list attacks", err)
 		return

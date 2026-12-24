@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -12,7 +13,7 @@ import (
 	"github.com/arrrrtur/migryonok/backend/internal/storage/db"
 )
 
-// Приступ из чата с реальной БД: без дублей, с вопросом «прошло?», «помогло» у свежих приёмов.
+// Приступ из чата с реальной БД: без дублей, с вопросом «прошло?», «помогло?» только о свежих приёмах.
 func TestPainInChat(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -82,7 +83,6 @@ func TestPainInChat(t *testing.T) {
 		t.Fatalf("day attack: %v %v", found, err)
 	}
 
-	// Свежий приём без ответа получает «помогло», старый — нет.
 	med, err := q.CreateMedication(ctx, db.CreateMedicationParams{UserID: userID, Name: "Суматриптан", Class: "triptan"})
 	if err != nil {
 		t.Fatal(err)
@@ -90,26 +90,48 @@ func TestPainInChat(t *testing.T) {
 
 	now := time.Now().UTC()
 
-	fresh, err := b.takeMed(ctx, q, usr, a.ID, med.ID, now.Add(-2*time.Hour))
-	if err != nil || fresh != "Суматриптан" {
-		t.Fatalf("take med: %q %v", fresh, err)
+	// Двойное нажатие лекарства — один приём.
+	for range 2 {
+		name, err := b.takeMed(ctx, q, usr, a.ID, med.ID, now.Add(-2*time.Hour))
+		if err != nil || name != "Суматриптан" {
+			t.Fatalf("take med: %q %v", name, err)
+		}
+	}
+
+	// Через минуту это уже другой приём.
+	if _, err := pool.Exec(ctx, "UPDATE med_intakes SET created_at = now() - interval '2 minutes' WHERE user_id = $1", userID); err != nil {
+		t.Fatal(err)
 	}
 
 	if _, err := b.takeMed(ctx, q, usr, a.ID, med.ID, now.Add(-5*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 
-	b.markRelief(ctx, q, userID, a.ID, now)
-
-	intakes, err := q.ListIntakesByAttacks(ctx, []int64{a.ID})
-	if err != nil || len(intakes) != 2 {
-		t.Fatalf("intakes %d, err %v", len(intakes), err)
+	all, err := q.ListIntakesByAttacks(ctx, []int64{a.ID})
+	if err != nil || len(all) != 2 {
+		t.Fatalf("intakes %d, err %v", len(all), err)
 	}
 
-	for _, i := range intakes {
-		old := now.Sub(i.TakenAt) > reliefWindow
-		if old != (i.Relief == nil) || !old && *i.Relief != "full" {
-			t.Errorf("intake at %v: relief %v", i.TakenAt, i.Relief)
-		}
+	// «Помогло?» спросим только о свежем приёме; сам бот ответ не записывает.
+	pending, err := reliefPending(ctx, q, a.ID, now)
+	if err != nil || len(pending) != 1 || now.Sub(pending[0].TakenAt) > reliefWindow {
+		t.Fatalf("relief pending %+v, err %v", pending, err)
+	}
+
+	// «Новый» приступ: прежний больше не идёт, конец неизвестен, и вопрос «прошло?» о нём неактуален.
+	err = b.inTx(ctx, func(q *db.Queries) error {
+		_, err := b.ensureAttack(ctx, q, usr, 4, started.Add(10*time.Minute))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if old, _ := q.GetAttack(ctx, db.GetAttackParams{ID: a.ID, UserID: userID}); !old.EndUnknown || old.EndedAt != nil {
+		t.Fatalf("old attack must be released: %+v", old)
+	}
+
+	if err := b.attackCheck(ctx, db.Reminder{UserID: userID, AttackID: &a.ID}, nil); !errors.Is(err, errSkip) {
+		t.Fatalf("attack check for a released attack: %v", err)
 	}
 }

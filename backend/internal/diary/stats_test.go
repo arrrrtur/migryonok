@@ -42,14 +42,14 @@ func TestComputeStats(t *testing.T) {
 		Today: date("2026-11-30"),
 		First: date("2026-08-01"),
 		Attacks: []StatAttack{
-			{date("2026-11-03"), 3, []string{"Стресс"}},
-			{date("2026-11-10"), 5, []string{"Стресс", "Недосып"}},
-			{date("2026-11-10"), 4, []string{"Стресс"}}, // второй приступ в тот же день
-			{date("2026-11-12"), 5, nil},
-			{date("2026-11-20"), 6, []string{"Недосып"}},
-			{date("2026-11-25"), 7, []string{"Стресс"}},
-			{date("2026-11-28"), 4, nil},
-			{date("2026-10-05"), 8, []string{"Погода"}}, // прошлый период
+			{date("2026-11-03"), date("2026-11-03"), 3, []string{"Стресс"}},
+			{date("2026-11-10"), date("2026-11-10"), 5, []string{"Стресс", "Недосып"}},
+			{date("2026-11-10"), date("2026-11-10"), 4, []string{"Стресс"}}, // второй приступ в тот же день
+			{date("2026-11-12"), date("2026-11-12"), 5, nil},
+			{date("2026-11-20"), date("2026-11-20"), 6, []string{"Недосып"}},
+			{date("2026-11-25"), date("2026-11-25"), 7, []string{"Стресс"}},
+			{date("2026-11-28"), date("2026-11-28"), 4, nil},
+			{date("2026-10-05"), date("2026-10-05"), 8, []string{"Погода"}}, // прошлый период
 		},
 		Intakes: []StatIntake{
 			{date("2026-11-10"), "Ибупрофен 400 мг", new("full")},
@@ -77,7 +77,7 @@ func TestComputeStats(t *testing.T) {
 		t.Fatalf("triggers: %+v", s.TopTriggers)
 	}
 
-	if len(s.Effectiveness) != 1 || s.Effectiveness[0] != (Effect{"Ибупрофен 400 мг", 3, 4}) {
+	if len(s.Effectiveness) != 1 || s.Effectiveness[0] != (Effect{Medication: "Ибупрофен 400 мг", Helped: 3, Partial: 1, Total: 4}) {
 		t.Fatalf("effects: %+v", s.Effectiveness)
 	}
 
@@ -135,4 +135,40 @@ func pad(d int) string {
 	}
 
 	return string(rune('0'+d/10)) + string(rune('0'+d%10))
+}
+
+// Среднее делится только на срок дневника; приступ на несколько дней — несколько дней боли.
+func TestStatsAverageAndSpans(t *testing.T) {
+	today := date("2026-11-30")
+	attack := func(first, last string) StatAttack {
+		return StatAttack{Date: date(first), Last: date(last), Intensity: 5, Triggers: []string{"Стресс"}}
+	}
+
+	tests := []struct {
+		name     string
+		first    string
+		period   string
+		attacks  []StatAttack
+		want     float64
+		covered  int
+		averaged bool
+	}{
+		{"две недели, год", "2026-11-17", "1y", []StatAttack{attack("2026-11-18", "2026-11-23")}, 6, 14, false},
+		{"первый день", "2026-11-30", "1m", []StatAttack{attack("2026-11-30", "2026-11-30")}, 1, 1, false},
+		{"46 дней, три месяца", "2026-10-16", "3m", []StatAttack{attack("2026-10-20", "2026-10-24"), attack("2026-11-01", "2026-11-04")}, 6, 46, true},
+		{"три дня подряд", "2026-01-01", "1m", []StatAttack{attack("2026-11-10", "2026-11-12")}, 3, 31, true},
+		{"начался до периода", "2026-01-01", "1m", []StatAttack{attack("2026-10-29", "2026-11-01")}, 2, 31, true},
+		{"идёт: не дальше сегодня", "2026-01-01", "1m", []StatAttack{attack("2026-11-29", "2026-12-02")}, 2, 31, true},
+	}
+	for _, tt := range tests {
+		s, err := ComputeStats(StatsInput{Today: today, First: date(tt.first), Attacks: tt.attacks}, tt.period)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if s.PainDaysPerMonth != tt.want || s.CoveredDays != tt.covered || s.Averaged != tt.averaged {
+			t.Errorf("%s: %v за %d дн., averaged %v; want %v, %d, %v",
+				tt.name, s.PainDaysPerMonth, s.CoveredDays, s.Averaged, tt.want, tt.covered, tt.averaged)
+		}
+	}
 }

@@ -84,6 +84,32 @@ services:
     mem_limit: 32m
     logging: *logging
 
+  # Ежедневная зашифрованная копия базы вне сервера. Включается строкой COMPOSE_PROFILES=backup в .env
+  # (см. deploy/README.md), без неё не запускается. На сервере только открытый ключ.
+  backup:
+    image: ghcr.io/arrrrtur/migryonok-backup:${IMAGE_TAG:-latest}
+    profiles: [backup]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: migryonok
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: migryonok
+      TZ: UTC
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      BACKUP_S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:-}
+      BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}
+      BACKUP_HOUR: ${BACKUP_HOUR:-22}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
+    mem_limit: 128m
+    logging: *logging
+
 volumes:
   pgdata:
   caddy_data:

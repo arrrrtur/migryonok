@@ -75,35 +75,30 @@ func (s *Server) getMidas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pains, err := q.PainDays(ctx, db.PainDaysParams{UserID: u.ID, FromDate: cur[0], ToDate: cur[1]})
+	d, err := loadDays(ctx, q, u.ID, cur[0], cur[1], today)
 	if err != nil {
-		s.fail(w, r, "midas pain days", err)
+		s.fail(w, r, "midas days", err)
 		return
 	}
 
-	logs, err := q.DayLogs(ctx, db.DayLogsParams{UserID: u.ID, FromDate: cur[0], ToDate: cur[1]})
-	if err != nil {
-		s.fail(w, r, "midas day logs", err)
-		return
-	}
-
-	var d diary.Days
-	for _, p := range pains {
-		d.Pains = append(d.Pains, diary.DayPain{Date: p.LocalDate, Intensity: int(p.Intensity)})
-	}
-
-	for _, l := range logs {
-		d.Logs = append(d.Logs, diary.DayLog{Date: l.LocalDate, HadHeadache: l.HadHeadache})
-	}
-
-	impact, err := q.CountImpactDays(ctx, db.CountImpactDaysParams{UserID: u.ID, FromDate: cur[0], ToDate: cur[1]})
+	spans, err := q.ImpactSpans(ctx, db.ImpactSpansParams{UserID: u.ID, FromDate: cur[0], ToDate: cur[1]})
 	if err != nil {
 		s.fail(w, r, "midas impact days", err)
 		return
 	}
 
-	out.Hint.PainDays = len(d.PainByDay())
-	out.Hint.ImpactDays = int(impact)
+	impact := map[diary.Date]bool{}
+
+	for _, x := range spans {
+		for _, day := range diary.SpanDays(x.FirstDate, x.LastDate, today) {
+			if !day.Before(cur[0]) && !day.After(cur[1]) {
+				impact[day] = true
+			}
+		}
+	}
+
+	out.Hint.PainDays = diary.Summarize(d, cur[0], cur[1]).PainDays
+	out.Hint.ImpactDays = len(impact)
 	out.Hint.From, out.Hint.To = cur[0].Format(time.DateOnly), cur[1].Format(time.DateOnly)
 
 	writeJSON(w, http.StatusOK, out)

@@ -2,18 +2,18 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
-import { keys, useMedications } from '../api/hooks';
+import { keys, useMe, useMedications } from '../api/hooks';
 import type { MedKind, MedReminderInput, Medication } from '../api/types';
 import { Card, Label, Query, SingleChips, Toggle } from '../components/ui';
 import { useToast } from '../components/useToast';
 import { t } from '../i18n/ru';
 import { INTERVAL_PRESETS, MAX_INTERVAL, MIN_INTERVAL, nextDose } from '../lib/course';
-import { dayMonth, now } from '../lib/time';
+import { dayMonth, nowIn } from '../lib/time';
 import { useBackButton, useMainButton } from '../telegram/buttons';
 import { haptic } from '../telegram/init';
 
-const KINDS: MedKind[] = ['triptan', 'nsaid', 'analgesic', 'other', 'preventive'];
-const defaultLimit = (k: MedKind) => (k === 'preventive' ? null : k === 'triptan' ? 10 : 15);
+const KINDS: MedKind[] = ['triptan', 'combination', 'nsaid', 'analgesic', 'other', 'preventive'];
+const defaultLimit = (k: MedKind) => (k === 'preventive' ? null : k === 'triptan' || k === 'combination' ? 10 : 15);
 const DEFAULT_INTERVAL = 28;
 
 type Mode = 'daily' | 'interval';
@@ -115,7 +115,7 @@ function PreventiveFields({ p, set, today }: {
   );
 }
 
-function Form({ med }: { med: Medication | null }) {
+function Form({ med, tz }: { med: Medication | null; tz: string }) {
   const nav = useNavigate();
   const qc = useQueryClient();
   const [toast, showToast] = useToast();
@@ -123,7 +123,7 @@ function Form({ med }: { med: Medication | null }) {
   const [dose, setDose] = useState(med?.dose ?? '');
   const [kind, setKind] = useState<MedKind>(med?.kind ?? 'nsaid');
   const [limit, setLimit] = useState<number | null>(med ? med.monthly_limit_days : 15);
-  const today = now().toISODate()!;
+  const today = nowIn(tz).toISODate()!;
   const [prev, setPrev] = useState(() => preventiveState(med, today));
   const [saving, setSaving] = useState(false);
 
@@ -211,10 +211,11 @@ export function KitEdit() {
   const { id } = useParams();
   const nav = useNavigate();
   const q = useMedications();
+  const tz = useMe().data?.tz ?? 'UTC';
   useBackButton(() => nav(-1));
-  if (id === 'new') return <Form med={null} />;
+  if (id === 'new') return <Form med={null} tz={tz} />;
   const med = q.data?.find((m) => m.id === Number(id));
-  if (med) return <Form key={med.id} med={med} />;
+  if (med) return <Form key={med.id} med={med} tz={tz} />;
   return (
     <main className="screen">
       <Query q={q}>{() => <p className="hint">{t.common.loadError}</p>}</Query>

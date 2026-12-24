@@ -53,33 +53,37 @@ func TestSummarizeMockup(t *testing.T) {
 }
 
 func TestStreaks(t *testing.T) {
-	pain := mockupNovember().PainByDay()
-	since := date("2026-10-01")
+	d := mockupNovember()
+	// Отметки «без боли»: 5–8, 13 и 29 ноября; 10–11 — без данных.
+	for _, day := range []string{"2026-11-05", "2026-11-06", "2026-11-07", "2026-11-08", "2026-11-13", "2026-11-29"} {
+		d.Logs = append(d.Logs, DayLog{Date: date(day)})
+	}
+
+	pain, free := d.PainByDay(), d.PainFreeDays()
 
 	tests := []struct {
+		name       string
 		today      string
 		streak     int
 		bestStreak int
 	}{
-		{"2026-11-29", 1, 4}, // 28-го приступ; лучшая — 5–8 ноября
-		{"2026-11-28", 0, 4},
-		{"2026-11-08", 4, 4},
-		{"2026-11-02", 33, 2}, // с 1 октября приступов не было
+		{"вчера была боль", "2026-11-29", 1, 4},
+		{"сегодня боль", "2026-11-28", 0, 4},
+		{"четыре отметки подряд", "2026-11-08", 4, 4},
+		{"сегодня ещё нет ответа", "2026-11-30", 1, 4},
+		{"сегодня боль после серии", "2026-11-09", 0, 4},
+		{"вчера без данных", "2026-11-11", 0, 4},
+		{"нет данных вообще", "2026-10-20", 0, 0},
 	}
 	for _, tt := range tests {
 		today := date(tt.today)
-		if got := Streak(pain, today, since); got != tt.streak {
-			t.Errorf("%s streak = %d, want %d", tt.today, got, tt.streak)
+		if got := Streak(free, pain, today); got != tt.streak {
+			t.Errorf("%s: streak = %d, want %d", tt.name, got, tt.streak)
 		}
 
-		if got := BestStreak(pain, today, since); got != tt.bestStreak {
-			t.Errorf("%s best = %d, want %d", tt.today, got, tt.bestStreak)
+		if got := BestStreak(free, today); got != tt.bestStreak {
+			t.Errorf("%s: best = %d, want %d", tt.name, got, tt.bestStreak)
 		}
-	}
-
-	// Новый пользователь: серия не длиннее срока с регистрации.
-	if got := Streak(map[Date]int{}, date("2026-11-29"), date("2026-11-27")); got != 3 {
-		t.Errorf("new user streak = %d, want 3", got)
 	}
 }
 
@@ -159,14 +163,5 @@ func TestDayLogs(t *testing.T) {
 	s := Summarize(d, date("2026-11-01"), date("2026-11-30"))
 	if s.PainDays != 2 || *s.AvgIntensity != 5 {
 		t.Fatalf("summary with logs: %+v", s)
-	}
-}
-
-func TestIsActive(t *testing.T) {
-	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
-	ended := now
-
-	if !IsActive(now.Add(-2*time.Hour), nil, now) || IsActive(now.Add(-73*time.Hour), nil, now) || IsActive(now, &ended, now) {
-		t.Fatal("IsActive")
 	}
 }

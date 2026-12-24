@@ -3,7 +3,8 @@ import { DateTime } from 'luxon';
 
 vi.mock('../telegram/cloud', () => ({ cloudGet: async () => null, cloudSet: () => false, cloudDelete: () => {} }));
 
-const { draftSummary, newClientId, parseDraft } = await import('./draft');
+const { draftSummary, parseDraft } = await import('./draft');
+const { newClientId } = await import('./id');
 const { setFixedNow } = await import('./time');
 
 const form = {

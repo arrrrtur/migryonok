@@ -13,22 +13,50 @@ import (
 )
 
 const advanceReminder = `-- name: AdvanceReminder :exec
-UPDATE reminders
-SET next_fire_at = $1,
-    last_sent_at = COALESCE($2, last_sent_at),
-    updated_at   = now()
-WHERE id = $3
+UPDATE reminders SET next_fire_at = $1, updated_at = now() WHERE id = $2
 `
 
 type AdvanceReminderParams struct {
-	NextFireAt time.Time  `json:"next_fire_at"`
-	LastSentAt *time.Time `json:"last_sent_at"`
-	ID         int64      `json:"id"`
+	NextFireAt time.Time `json:"next_fire_at"`
+	ID         int64     `json:"id"`
 }
 
-// После отправки (или пропуска из-за опоздания) записывает следующий запуск.
+// Следующий запуск регулярного напоминания.
 func (q *Queries) AdvanceReminder(ctx context.Context, arg AdvanceReminderParams) error {
-	_, err := q.db.Exec(ctx, advanceReminder, arg.NextFireAt, arg.LastSentAt, arg.ID)
+	_, err := q.db.Exec(ctx, advanceReminder, arg.NextFireAt, arg.ID)
+	return err
+}
+
+const claimSend = `-- name: ClaimSend :execrows
+UPDATE reminder_sends SET status = 'sending', attempts = attempts + 1, updated_at = now()
+WHERE id = $1 AND status = 'pending'
+`
+
+// Перед обращением к Bot API. 0 строк — срабатывание уже взял другой воркер.
+func (q *Queries) ClaimSend(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.Exec(ctx, claimSend, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const cleanupOneShotReminders = `-- name: CleanupOneShotReminders :exec
+DELETE FROM reminders WHERE local_time IS NULL AND NOT enabled AND next_fire_at < $1
+`
+
+// Сработавшие и отменённые разовые напоминания.
+func (q *Queries) CleanupOneShotReminders(ctx context.Context, before time.Time) error {
+	_, err := q.db.Exec(ctx, cleanupOneShotReminders, before)
+	return err
+}
+
+const cleanupReminderSends = `-- name: CleanupReminderSends :exec
+DELETE FROM reminder_sends WHERE fire_at < $1 AND status NOT IN ('pending')
+`
+
+func (q *Queries) CleanupReminderSends(ctx context.Context, before time.Time) error {
+	_, err := q.db.Exec(ctx, cleanupReminderSends, before)
 	return err
 }
 
@@ -158,16 +186,6 @@ func (q *Queries) DisableReminder(ctx context.Context, id int64) error {
 	return err
 }
 
-const disableUserReminders = `-- name: DisableUserReminders :exec
-UPDATE reminders SET enabled = false, updated_at = now() WHERE user_id = $1
-`
-
-// Пользователь заблокировал бота (403): выключаем все напоминания.
-func (q *Queries) DisableUserReminders(ctx context.Context, userID int64) error {
-	_, err := q.db.Exec(ctx, disableUserReminders, userID)
-	return err
-}
-
 const disableUserRemindersOfKind = `-- name: DisableUserRemindersOfKind :exec
 UPDATE reminders SET enabled = false, updated_at = now()
 WHERE user_id = $1 AND kind = $2 AND enabled
@@ -181,6 +199,30 @@ type DisableUserRemindersOfKindParams struct {
 // Например, выключить напоминание перед приёмом при смене или удалении даты.
 func (q *Queries) DisableUserRemindersOfKind(ctx context.Context, arg DisableUserRemindersOfKindParams) error {
 	_, err := q.db.Exec(ctx, disableUserRemindersOfKind, arg.UserID, arg.Kind)
+	return err
+}
+
+const dropUserSends = `-- name: DropUserSends :exec
+UPDATE reminder_sends SET status = 'blocked', updated_at = now() WHERE user_id = $1 AND status = 'pending'
+`
+
+// Пользователь заблокировал бота: остальные его сообщения из журнала не отправляются.
+func (q *Queries) DropUserSends(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, dropUserSends, userID)
+	return err
+}
+
+const finishSend = `-- name: FinishSend :exec
+UPDATE reminder_sends SET status = $1, updated_at = now() WHERE id = $2
+`
+
+type FinishSendParams struct {
+	Status string `json:"status"`
+	ID     int64  `json:"id"`
+}
+
+func (q *Queries) FinishSend(ctx context.Context, arg FinishSendParams) error {
+	_, err := q.db.Exec(ctx, finishSend, arg.Status, arg.ID)
 	return err
 }
 
@@ -377,11 +419,12 @@ func (q *Queries) ListUserRecurringReminders(ctx context.Context, userID int64) 
 }
 
 const lockDueReminders = `-- name: LockDueReminders :many
-SELECT id, user_id, kind, local_time, days_mask, tz, medication_id, med_intake_id, next_fire_at, last_sent_at, enabled, created_at, updated_at, attack_id, interval_days, last_dose_on, due_on FROM reminders
-WHERE enabled AND next_fire_at <= $1
-ORDER BY next_fire_at
+SELECT r.id, r.user_id, r.kind, r.local_time, r.days_mask, r.tz, r.medication_id, r.med_intake_id, r.next_fire_at, r.last_sent_at, r.enabled, r.created_at, r.updated_at, r.attack_id, r.interval_days, r.last_dose_on, r.due_on FROM reminders r
+JOIN users u ON u.id = r.user_id
+WHERE r.enabled AND r.next_fire_at <= $1 AND u.bot_blocked_at IS NULL
+ORDER BY r.next_fire_at
 LIMIT $2
-FOR UPDATE SKIP LOCKED
+FOR UPDATE OF r SKIP LOCKED
 `
 
 type LockDueRemindersParams struct {
@@ -389,8 +432,8 @@ type LockDueRemindersParams struct {
 	BatchSize int32     `json:"batch_size"`
 }
 
-// Берёт напоминания, которые пора отправить. Вызывать внутри транзакции:
-// SKIP LOCKED позволяет запускать несколько воркеров без дублей.
+// Берёт напоминания, которые пора отправить. Вызывать внутри транзакции: SKIP LOCKED позволяет
+// запускать несколько воркеров без дублей. Заблокировавшим бота не пишем.
 func (q *Queries) LockDueReminders(ctx context.Context, arg LockDueRemindersParams) ([]Reminder, error) {
 	rows, err := q.db.Query(ctx, lockDueReminders, arg.Now, arg.BatchSize)
 	if err != nil {
@@ -464,6 +507,110 @@ func (q *Queries) LockMedicationReminder(ctx context.Context, arg LockMedication
 		&i.DueOn,
 	)
 	return i, err
+}
+
+const logReminderSend = `-- name: LogReminderSend :exec
+INSERT INTO reminder_sends (reminder_id, user_id, fire_at) VALUES ($1, $2, $3)
+ON CONFLICT (reminder_id, fire_at) DO NOTHING
+`
+
+type LogReminderSendParams struct {
+	ReminderID int64     `json:"reminder_id"`
+	UserID     int64     `json:"user_id"`
+	FireAt     time.Time `json:"fire_at"`
+}
+
+// Одно срабатывание — одна строка журнала.
+func (q *Queries) LogReminderSend(ctx context.Context, arg LogReminderSendParams) error {
+	_, err := q.db.Exec(ctx, logReminderSend, arg.ReminderID, arg.UserID, arg.FireAt)
+	return err
+}
+
+const markReminderSent = `-- name: MarkReminderSent :exec
+UPDATE reminders SET last_sent_at = $1::timestamptz, updated_at = now() WHERE id = $2
+`
+
+type MarkReminderSentParams struct {
+	SentAt time.Time `json:"sent_at"`
+	ID     int64     `json:"id"`
+}
+
+func (q *Queries) MarkReminderSent(ctx context.Context, arg MarkReminderSentParams) error {
+	_, err := q.db.Exec(ctx, markReminderSent, arg.SentAt, arg.ID)
+	return err
+}
+
+const moveIntakeFollowup = `-- name: MoveIntakeFollowup :execrows
+UPDATE reminders SET next_fire_at = $1, updated_at = now()
+WHERE med_intake_id = $2 AND kind = 'med_followup' AND enabled
+`
+
+type MoveIntakeFollowupParams struct {
+	NextFireAt  time.Time `json:"next_fire_at"`
+	MedIntakeID *int64    `json:"med_intake_id"`
+}
+
+// Время приёма исправили: вопрос «помогло?», который ещё не задан, переносится.
+func (q *Queries) MoveIntakeFollowup(ctx context.Context, arg MoveIntakeFollowupParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveIntakeFollowup, arg.NextFireAt, arg.MedIntakeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const pendingSends = `-- name: PendingSends :many
+SELECT s.id, s.fire_at, r.id, r.user_id, r.kind, r.local_time, r.days_mask, r.tz, r.medication_id, r.med_intake_id, r.next_fire_at, r.last_sent_at, r.enabled, r.created_at, r.updated_at, r.attack_id, r.interval_days, r.last_dose_on, r.due_on FROM reminder_sends s
+JOIN reminders r ON r.id = s.reminder_id
+WHERE s.status = 'pending'
+ORDER BY s.fire_at, s.id
+LIMIT $1
+`
+
+type PendingSendsRow struct {
+	ID       int64     `json:"id"`
+	FireAt   time.Time `json:"fire_at"`
+	Reminder Reminder  `json:"reminder"`
+}
+
+func (q *Queries) PendingSends(ctx context.Context, batchSize int32) ([]PendingSendsRow, error) {
+	rows, err := q.db.Query(ctx, pendingSends, batchSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PendingSendsRow{}
+	for rows.Next() {
+		var i PendingSendsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FireAt,
+			&i.Reminder.ID,
+			&i.Reminder.UserID,
+			&i.Reminder.Kind,
+			&i.Reminder.LocalTime,
+			&i.Reminder.DaysMask,
+			&i.Reminder.Tz,
+			&i.Reminder.MedicationID,
+			&i.Reminder.MedIntakeID,
+			&i.Reminder.NextFireAt,
+			&i.Reminder.LastSentAt,
+			&i.Reminder.Enabled,
+			&i.Reminder.CreatedAt,
+			&i.Reminder.UpdatedAt,
+			&i.Reminder.AttackID,
+			&i.Reminder.IntervalDays,
+			&i.Reminder.LastDoseOn,
+			&i.Reminder.DueOn,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const retimeReminder = `-- name: RetimeReminder :exec

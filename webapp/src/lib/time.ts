@@ -59,33 +59,6 @@ export function tzOptions(current: string, at = now()): { value: string; label: 
     .map(({ value, label }) => ({ value, label }));
 }
 
-export interface UtcPreview {
-  local: string;
-  offset: string;
-  utc: string;
-  /** −1 — предыдущий день по UTC, +1 — следующий, 0 — тот же. */
-  dayShift: -1 | 0 | 1;
-}
-
-/**
- * Живой расчёт «Придёт в 15:00 по вашему времени (UTC+3). Отправка в 12:00 UTC» для ближайшего
- * дня. Источник правды на сервере (reminders.NextFireAt); здесь только подсказка.
- */
-export function utcPreview(localTime: string, tz: string, at = now()): UtcPreview {
-  const [h, m] = localTime.split(':').map(Number);
-  const local = at.setZone(tz).set({ hour: h, minute: m, second: 0, millisecond: 0 });
-  const utc = local.toUTC();
-  const dayShift = Math.sign(
-    DateTime.fromISO(utc.toISODate()!).diff(DateTime.fromISO(local.toISODate()!), 'days').days,
-  ) as -1 | 0 | 1;
-  return {
-    local: hhmm(local),
-    offset: formatOffset(local.offset),
-    utc: hhmm(utc),
-    dayShift,
-  };
-}
-
 /** «пт, 27 нояб.» */
 export function shortDay(date: string): string {
   const d = DateTime.fromISO(date);

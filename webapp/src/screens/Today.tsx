@@ -11,7 +11,8 @@ import { Card, Query } from '../components/ui';
 import { t } from '../i18n/ru';
 import { attackDetails, attackTitle } from '../lib/attackText';
 import { clearDraft, draftSummary, useDraft, type Draft } from '../lib/draft';
-import { useOutbox, type OutboxItem } from '../lib/outbox';
+import { newClientId } from '../lib/id';
+import { dropFromOutbox, useOutbox, type OutboxItem } from '../lib/outbox';
 import { painVar } from '../lib/pain';
 import { scheduleUndo, useHiddenAttacks, usePendingUndo } from '../lib/undo';
 import { formatDuration, hhmm, inTz, now, nowIn, shortDay } from '../lib/time';
@@ -26,9 +27,13 @@ function greeting(hour: number, name: string) {
 /** Сколько секунд тигрёнок обнимает таблетку после приёма с главной. */
 const PILL_MOOD_MS = 3200;
 
-function Hero({ d, me, pill }: { d: TodayData; me: Me; pill: boolean }) {
+function Hero({ d, me, pill, onMarkFree }: { d: TodayData; me: Me; pill: boolean; onMarkFree: () => Promise<void> }) {
   const local = nowIn(me.tz);
   const a = d.active_attack;
+  const [marking, setMarking] = useState(false);
+  const painToday = !!a || d.week.some((w) => w.date === local.toISODate() && w.had_pain);
+  // Серии нет и за сегодня ничего не известно: вместо «0 дней» — вопрос о дне.
+  const ask = d.streak === 0 && !painToday;
   return (
     <Card className="hero">
       {a ? (
@@ -40,11 +45,21 @@ function Hero({ d, me, pill }: { d: TodayData; me: Me; pill: boolean }) {
         <Mascot state={d.streak > 0 ? 'happy' : 'calm'} className="ring" />
       )}
       <div>
-        <p className="h">{t.today.streak(d.streak)}</p>
+        <p className="h">{ask ? t.today.howToday : d.streak === 0 ? t.today.painToday : t.today.streak(d.streak)}</p>
         <p className="hint muted-p">
+          {ask && t.today.howTodayHint + ' '}
           {d.best_streak_month > 0 && t.today.bestStreak(t.monthsIn[local.month - 1], d.best_streak_month) + ' '}
           {greeting(local.hour, me.first_name)}
         </p>
+        {ask && (
+          <button type="button" className="btn ghost" disabled={marking} onClick={async () => {
+            setMarking(true);
+            await onMarkFree();
+            setMarking(false);
+          }}>
+            {t.today.markToday}
+          </button>
+        )}
       </div>
     </Card>
   );
@@ -107,7 +122,9 @@ function PillSheet({ a, tz, meds, onClose, onTaken }: {
   );
 }
 
-function Active({ a, tz, meds, onTook }: { a: Attack; tz: string; meds: Medication[]; onTook: (m: Medication) => void }) {
+function Active({ a, tz, meds, onTook, onError }: {
+  a: Attack; tz: string; meds: Medication[]; onTook: (m: Medication) => void; onError: () => void;
+}) {
   const nav = useNavigate();
   const qc = useQueryClient();
   const [, tick] = useState(0);
@@ -117,10 +134,16 @@ function Active({ a, tz, meds, onTook }: { a: Attack; tz: string; meds: Medicati
     const id = setInterval(() => tick((n) => n + 1), 60_000);
     return () => clearInterval(id);
   }, []);
+  // Ключ приёма живёт до успеха: повтор после потерянного ответа не запишет вторую таблетку.
+  const takeKey = useRef(newClientId());
   const end = async () => {
-    await api.updateAttack(a.id, { end: true });
-    haptic.success();
-    await invalidateDiary(qc);
+    try {
+      await api.updateAttack(a.id, { end: true });
+      haptic.success();
+      await invalidateDiary(qc);
+    } catch {
+      onError();
+    }
   };
   const pain = painMeds(meds);
   const openSheet = () => {
@@ -128,7 +151,13 @@ function Active({ a, tz, meds, onTook }: { a: Attack; tz: string; meds: Medicati
     else setSheet(true);
   };
   const take = async (m: Medication) => {
-    await api.addIntake(a.id, { medication_id: m.id });
+    try {
+      await api.addIntake(a.id, { medication_id: m.id, client_id: takeKey.current });
+    } catch {
+      onError();
+      return;
+    }
+    takeKey.current = newClientId();
     haptic.success();
     setSheet(false);
     onTook(m);
@@ -183,9 +212,9 @@ function Week({ d, tz }: { d: TodayData; tz: string }) {
           return (
             <div key={w.date}>
               {t.weekdaysShort[i]}
-              <b className={`${v != null ? 'p' : ''} ${w.date === todayStr ? 'today' : ''}`}
+              <b className={`${v != null ? 'p' : w.had_pain ? 'u' : ''} ${w.date === todayStr ? 'today' : ''}`}
                 style={v != null ? { background: painVar(v) } : undefined}
-                aria-label={`${t.weekdaysShort[i]} ${day}${v != null ? `, ${v}` : ''}`}>
+                aria-label={`${t.weekdaysShort[i]} ${day}${v != null ? `, ${v}` : w.had_pain ? `, ${t.today.hadPain}` : ''}`}>
                 {day}
               </b>
             </div>
@@ -257,15 +286,40 @@ function DraftCard({ d, tz, meds }: { d: Draft; tz: string; meds: Medication[] }
   );
 }
 
+/** «Запись не принята»: сервер отклонил запись из очереди, данные остались на телефоне. */
+function RejectedCard({ item, tz }: { item: OutboxItem; tz: string }) {
+  const nav = useNavigate();
+  return (
+    <Card className="drafted">
+      <Mascot pain={item.body.intensity} still className="mini-t" />
+      <div className="grow">
+        <p className="h">{t.rejected.title}</p>
+        <p className="hint drafted-text">{t.rejected.text(whenOf(item, tz))}</p>
+        <div className="row drafted-actions">
+          <button type="button" className="btn grow" onClick={() => nav(`/record?outbox=${item.client_id}`)}>{t.rejected.fix}</button>
+          <button type="button" className="btn ghost grow" onClick={() => {
+            haptic.selection();
+            scheduleUndo({
+              key: `outbox:${item.client_id}`, text: t.undo.recordDeleted, commit: () => dropFromOutbox(item.client_id),
+            });
+          }}>
+            {t.common.delete}
+          </button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+/** Когда начался приступ записи из очереди: «в 14:20» или «4 дек. в 14:20». */
+function whenOf(item: OutboxItem, tz: string) {
+  const at = inTz(item.body.started_at ?? item.queued_at, tz);
+  return at.hasSame(nowIn(tz), 'day') ? `в ${hhmm(at)}` : `${at.day} ${t.monthsShort[at.month - 1]}. в ${hhmm(at)}`;
+}
+
 /** «Нет сети»: записи ждут отправки в очереди на телефоне. */
 function OfflineCard({ items, tz }: { items: OutboxItem[]; tz: string }) {
-  let text = t.offline.many(items.length);
-  if (items.length === 1) {
-    const at = inTz(items[0].body.started_at ?? items[0].queued_at, tz);
-    const today = nowIn(tz);
-    const when = at.hasSame(today, 'day') ? `в ${hhmm(at)}` : `${at.day} ${t.monthsShort[at.month - 1]}. в ${hhmm(at)}`;
-    text = t.offline.one(when);
-  }
+  const text = items.length === 1 ? t.offline.one(whenOf(items[0], tz)) : t.offline.many(items.length);
   return (
     <Card className="drafted">
       <span className="sync" aria-hidden="true" />
@@ -302,8 +356,10 @@ export function Today() {
   const meds = useMedications();
   const [toast, showToast] = useToast();
   const draft = useDraft();
-  const outbox = useOutbox();
   const pending = usePendingUndo();
+  const outbox = useOutbox();
+  const waiting = outbox.filter((i) => !i.rejected);
+  const rejected = outbox.filter((i) => i.rejected && pending?.key !== `outbox:${i.client_id}`);
   const hidden = useHiddenAttacks();
   const [pill, setPill] = useState(false);
   const pillTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -317,6 +373,15 @@ export function Today() {
     if (pillTimer.current) clearTimeout(pillTimer.current);
     pillTimer.current = setTimeout(() => setPill(false), PILL_MOOD_MS);
   };
+  const markFree = async () => {
+    try {
+      await api.setPainFree(nowIn(me.data?.tz ?? 'utc').toISODate()!, true);
+      haptic.success();
+      await invalidateDiary();
+    } catch {
+      showToast(t.common.saveError);
+    }
+  };
   return (
     <main className="screen with-tabs">
       <Query q={today}>
@@ -325,11 +390,13 @@ export function Today() {
             {me.data && draft && pending?.key !== 'draft' && (
               <DraftCard d={draft} tz={me.data.tz} meds={meds.data ?? []} />
             )}
-            {me.data && outbox.length > 0 && <OfflineCard items={outbox} tz={me.data.tz} />}
+            {me.data && rejected.map((i) => <RejectedCard key={i.client_id} item={i} tz={me.data!.tz} />)}
+            {me.data && waiting.length > 0 && <OfflineCard items={waiting} tz={me.data.tz} />}
             {me.data && <TzPrompt me={me.data} />}
-            {me.data && <Hero d={d} me={me.data} pill={pill} />}
+            {me.data && <Hero d={d} me={me.data} pill={pill} onMarkFree={markFree} />}
             {d.active_attack && !hidden.has(d.active_attack.id) && me.data && (
-              <Active a={d.active_attack} tz={me.data.tz} meds={meds.data ?? []} onTook={onTook} />
+              <Active a={d.active_attack} tz={me.data.tz} meds={meds.data ?? []} onTook={onTook}
+                onError={() => showToast(t.common.saveError)} />
             )}
             <button type="button" className="big" onClick={() => nav('/record')}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">

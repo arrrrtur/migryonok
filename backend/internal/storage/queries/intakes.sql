@@ -1,8 +1,21 @@
 -- name: CreateIntake :one
-INSERT INTO med_intakes (user_id, medication_id, attack_id, taken_at, tz, local_date, dose, qty)
-SELECT @user_id, m.id, sqlc.narg('attack_id'), @taken_at, @tz, @local_date, m.default_dose, @qty
+-- С client_id, который у пользователя уже есть, строка не вставляется: pgx.ErrNoRows, приём —
+-- GetIntakeByClientID. Тот же ответ, если лекарства нет в аптечке.
+INSERT INTO med_intakes (user_id, medication_id, attack_id, taken_at, tz, local_date, dose, qty, client_id)
+SELECT @user_id, m.id, sqlc.narg('attack_id'), @taken_at, @tz, @local_date, m.default_dose, @qty, sqlc.narg('client_id')
 FROM medications m WHERE m.id = @medication_id AND m.user_id = @user_id
+ON CONFLICT (user_id, client_id) WHERE client_id IS NOT NULL DO NOTHING
 RETURNING *;
+
+-- name: GetIntakeByClientID :one
+SELECT * FROM med_intakes WHERE user_id = @user_id AND client_id = @client_id;
+
+-- name: RecentSameIntake :one
+-- Приём того же лекарства в том же приступе, записанный за последнюю минуту: повторное нажатие кнопки в чате.
+SELECT * FROM med_intakes
+WHERE user_id = @user_id AND medication_id = @medication_id AND attack_id IS NOT DISTINCT FROM sqlc.narg('attack_id')
+  AND local_date = @local_date AND created_at >= now() - interval '1 minute'
+ORDER BY id DESC LIMIT 1;
 
 -- name: ListIntakesByAttacks :many
 SELECT i.*, m.name AS medication_name, m.class AS medication_kind
@@ -16,10 +29,15 @@ FROM med_intakes i JOIN medications m ON m.id = i.medication_id
 WHERE i.id = @id AND i.user_id = @user_id;
 
 -- name: UpdateIntake :exec
-UPDATE med_intakes SET qty = @qty, relief = sqlc.narg('relief') WHERE id = @id AND user_id = @user_id;
+UPDATE med_intakes
+SET qty = @qty, relief = sqlc.narg('relief'), taken_at = @taken_at, local_date = @local_date
+WHERE id = @id AND user_id = @user_id;
 
--- name: DeleteIntake :execrows
-DELETE FROM med_intakes WHERE id = @id AND user_id = @user_id;
+-- name: SetIntakeRelief :execrows
+UPDATE med_intakes SET relief = @relief WHERE id = @id AND user_id = @user_id;
+
+-- name: DeleteIntake :one
+DELETE FROM med_intakes WHERE id = @id AND user_id = @user_id RETURNING attack_id;
 
 -- name: LastIntake :one
 -- Последний приём обезболивающего: для кнопки «Принял …» в тихом режиме.

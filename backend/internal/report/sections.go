@@ -63,8 +63,14 @@ func Sections(d Data) []Section {
 
 	if len(d.Stats.Effectiveness) > 0 {
 		s := Section{Title: "Эффект лекарств (ответ «помогло?» через 2 часа)"}
+
 		for _, e := range d.Stats.Effectiveness {
-			s.Lines = append(s.Lines, fmt.Sprintf("%s — помог %d из %d", e.Medication, e.Helped, e.Total))
+			line := fmt.Sprintf("%s — помог %d из %d", e.Medication, e.Helped, e.Total)
+			if e.Partial > 0 {
+				line += fmt.Sprintf(", частично %d", e.Partial)
+			}
+
+			s.Lines = append(s.Lines, line)
 		}
 
 		out = append(out, s)
@@ -75,8 +81,13 @@ func Sections(d Data) []Section {
 
 func summarySection(d Data) Section {
 	s := d.Stats
+
 	sec := Section{Title: "Итоги периода"}
-	sec.Lines = append(sec.Lines, "Дней с болью в месяц (в среднем): "+num(s.PainDaysPerMonth))
+	if s.Averaged {
+		sec.Lines = append(sec.Lines, "Дней с болью в месяц (в среднем): "+num(s.PainDaysPerMonth))
+	} else {
+		sec.Lines = append(sec.Lines, fmt.Sprintf("Дней с болью: %s за %d дн. дневника", num(s.PainDaysPerMonth), s.CoveredDays))
+	}
 
 	if s.PainDaysPerMonthPre != nil {
 		sec.Lines = append(sec.Lines, "  за предыдущий такой же период: "+num(*s.PainDaysPerMonthPre))

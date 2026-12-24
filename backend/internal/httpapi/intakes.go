@@ -7,9 +7,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/arrrrtur/migryonok/backend/internal/diary"
+	"github.com/arrrrtur/migryonok/backend/internal/journal"
 	"github.com/arrrrtur/migryonok/backend/internal/storage/db"
 )
 
@@ -27,15 +26,16 @@ func (s *Server) createIntake(ctx context.Context, q *db.Queries, u db.User, att
 	now := s.Now().UTC()
 	taken := or(in.TakenAt, now).UTC()
 
-	i, err := q.CreateIntake(ctx, db.CreateIntakeParams{
-		UserID: u.ID, MedicationID: in.MedicationID, AttackID: attackID, TakenAt: taken, Tz: u.Tz,
-		LocalDate: diary.LocalDate(taken, loadLocation(u.Tz)), Qty: or(in.Qty, 1),
+	clientID, _ := parseClientID(or(in.ClientID, "")) // формат проверен в validate
+
+	i, existed, err := journal.Take(ctx, q, u.ID, u.Tz, journal.Intake{
+		MedicationID: in.MedicationID, AttackID: attackID, TakenAt: taken, Qty: or(in.Qty, 1), ClientID: clientID,
 	})
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, journal.ErrUnknownMedication) {
 		return i, errUnknownMedication
 	}
 
-	if err != nil {
+	if err != nil || existed {
 		return i, err
 	}
 
@@ -75,8 +75,8 @@ func (s *Server) postIntake(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if in.Qty != nil && (*in.Qty < 1 || *in.Qty > maxQty) {
-		writeError(w, http.StatusUnprocessableEntity, "bad qty")
+	if err := in.validate(s.Now().UTC()); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
 
@@ -111,7 +111,7 @@ func (s *Server) postIntake(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, intakeRowJSON(row))
 }
 
-// patchIntake меняет количество или ответ «помогло?» (тогда вопрос из бота больше не нужен).
+// patchIntake меняет количество, время приёма или ответ «помогло?» (тогда вопрос из бота больше не нужен).
 func (s *Server) patchIntake(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(w, r)
 	if !ok {
@@ -119,8 +119,9 @@ func (s *Server) patchIntake(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var in struct {
-		Qty    *int16  `json:"qty"`
-		Relief *string `json:"relief"`
+		Qty     *int16     `json:"qty"`
+		Relief  *string    `json:"relief"`
+		TakenAt *time.Time `json:"taken_at"`
 	}
 
 	raw, ok := decodeWithKeys(w, r, &in)
@@ -130,6 +131,12 @@ func (s *Server) patchIntake(w http.ResponseWriter, r *http.Request) {
 
 	if in.Qty != nil && (*in.Qty < 1 || *in.Qty > maxQty) || in.Relief != nil && !slices.Contains(reliefValues, *in.Relief) {
 		writeError(w, http.StatusUnprocessableEntity, "bad qty or relief")
+		return
+	}
+
+	now := s.Now().UTC()
+	if in.TakenAt != nil && in.TakenAt.After(now.Add(clockSkew)) {
+		writeError(w, http.StatusUnprocessableEntity, "taken_at in the future")
 		return
 	}
 
@@ -149,8 +156,19 @@ func (s *Server) patchIntake(w http.ResponseWriter, r *http.Request) {
 			relief = in.Relief
 		}
 
-		if err := q.UpdateIntake(ctx, db.UpdateIntakeParams{ID: id, UserID: uid, Qty: or(in.Qty, cur.Qty), Relief: relief}); err != nil {
+		taken := or(in.TakenAt, cur.TakenAt).UTC()
+
+		if err := q.UpdateIntake(ctx, db.UpdateIntakeParams{
+			ID: id, UserID: uid, Qty: or(in.Qty, cur.Qty), Relief: relief,
+			TakenAt: taken, LocalDate: diary.LocalDate(taken, loadLocation(cur.Tz)),
+		}); err != nil {
 			return err
+		}
+
+		if !taken.Equal(cur.TakenAt) {
+			if err := moveIntake(ctx, q, cur, taken.Add(FollowupDelay), now); err != nil {
+				return err
+			}
 		}
 
 		if relief != nil {
@@ -170,20 +188,41 @@ func (s *Server) patchIntake(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, intakeRowJSON(row))
 }
 
+// moveIntake — последствия правки времени приёма: ещё не заданный вопрос «помогло?» переносится на
+// fire (или отменяется, если этот момент прошёл), дни приступа с неизвестным концом пересчитываются.
+func moveIntake(ctx context.Context, q *db.Queries, i db.GetIntakeRow, fire, now time.Time) error {
+	var err error
+	if fire.After(now) {
+		_, err = q.MoveIntakeFollowup(ctx, db.MoveIntakeFollowupParams{MedIntakeID: &i.ID, NextFireAt: fire})
+	} else {
+		err = q.DisableIntakeFollowup(ctx, &i.ID)
+	}
+
+	if err != nil || i.AttackID == nil {
+		return err
+	}
+
+	return q.RefreshUnknownSpan(ctx, *i.AttackID)
+}
+
 func (s *Server) deleteIntake(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(w, r)
 	if !ok {
 		return
 	}
 
-	n, err := db.New(s.Pool).DeleteIntake(r.Context(), db.DeleteIntakeParams{ID: id, UserID: userID(r.Context())})
+	ctx := r.Context()
+
+	err := s.inTx(ctx, func(q *db.Queries) error {
+		attackID, err := q.DeleteIntake(ctx, db.DeleteIntakeParams{ID: id, UserID: userID(ctx)})
+		if err != nil || attackID == nil {
+			return err
+		}
+
+		return q.RefreshUnknownSpan(ctx, *attackID)
+	})
 	if err != nil {
 		s.fail(w, r, "delete intake", err)
-		return
-	}
-
-	if n == 0 {
-		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
 
@@ -232,7 +271,7 @@ func (s *Server) postRest(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 
-		if a.EndedAt != nil {
+		if journal.Over(a) {
 			return badInput{"attack is over"}
 		}
 

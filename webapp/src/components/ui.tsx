@@ -156,14 +156,17 @@ export function EmptyState({ text, children }: { text: string; children?: ReactN
   );
 }
 
-/** Обёртка для запроса: скелетон, ошибка с «Повторить» или содержимое. */
+/**
+ * Обёртка для запроса: скелетон, ошибка с «Повторить» или содержимое. Уже загруженные данные
+ * остаются на экране, даже если фоновое обновление не удалось.
+ */
 export function Query<T>({
   q, children,
 }: {
   q: { data: T | undefined; isPending: boolean; isError: boolean; refetch: () => unknown };
   children: (data: T) => ReactNode;
 }) {
+  if (q.data !== undefined) return <>{children(q.data)}</>;
   if (q.isError) return <ErrorState onRetry={() => void q.refetch()} />;
-  if (q.isPending || q.data === undefined) return <ScreenSkeleton />;
-  return <>{children(q.data)}</>;
+  return <ScreenSkeleton />;
 }

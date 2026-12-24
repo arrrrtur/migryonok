@@ -8,6 +8,7 @@
 | `backend` | API + бот + планировщик (`ghcr.io/arrrrtur/migryonok-backend`) |
 | `web` | Caddy: HTTPS от Let's Encrypt, `/api/*`, `/telegram/*`, `/healthz` → backend, остальное — статика Mini App с SPA fallback (`ghcr.io/arrrrtur/migryonok-web`) |
 | `duckdns` | раз в 5 минут обновляет IP в DuckDNS |
+| `backup` | раз в сутки кладёт зашифрованную копию базы в S3-хранилище; выключен, пока не настроен (`ghcr.io/arrrrtur/migryonok-backup`) |
 
 Логи контейнеров ограничены: 3 файла по 10 MB на сервис.
 
@@ -25,7 +26,8 @@ Workflow [Release](../.github/workflows/release.yml) по тегу `v*`:
 2. собирает образы backend и web и кладёт в GHCR с тегами `v0.1.0` и `latest`;
 3. создаёт GitHub Release, changelog собирается из Conventional Commits ([scripts/changelog.sh](../scripts/changelog.sh));
    теги вида `v1.0.0-rc.1` помечаются как pre-release;
-4. по SSH копирует на сервер `docker-compose.yml`, `deploy.sh`, `.env.example` и запускает `deploy.sh v0.1.0`;
+4. по SSH копирует на сервер `docker-compose.yml`, `deploy.sh`, `.env.example` и запускает `deploy.sh v0.1.0`:
+   он сначала сохраняет дамп базы в `~/migryonok/backups` и без него новую версию не запускает;
 5. проверяет, что `https://<DOMAIN>/healthz` отвечает.
 
 Версии — [SemVer](https://semver.org/lang/ru/): `fix` → patch, `feat` → minor, `!` → major
@@ -151,6 +153,40 @@ ssh -N -L 5433:127.0.0.1:5432 -i ~/.ssh/migryonok_deploy deploy@<IP>
 ```
 
 Это прод: правьте данные осторожно, схему — только миграциями.
+
+## Резервные копии
+
+**Перед каждым обновлением** `deploy.sh` сохраняет дамп в `~/migryonok/backups` (последние пять). Он спасает от
+неудачной миграции, но не от потери сервера. Вернуть базу из него (записи, сделанные после дампа, пропадут):
+
+```sh
+cd ~/migryonok && docker compose stop backend
+docker compose exec postgres dropdb -U migryonok --force migryonok
+docker compose exec postgres createdb -U migryonok migryonok
+docker compose exec -T postgres pg_restore -U migryonok -d migryonok --exit-on-error < backups/<файл>.dump
+./deploy.sh <прежний тег>
+```
+
+**Каждый день вне сервера** — сервис `backup`. Настраивается один раз:
+
+1. На своём компьютере создайте ключ: `age-keygen -o migryonok-backup.key` (пакет `age`). Файл с закрытым ключом
+   храните в менеджере паролей: без него копии не расшифровать никому. На сервер идёт только строка `age1…`.
+2. Создайте закрытый бакет в любом S3-совместимом хранилище, лучше не у того провайдера, где сервер, и ключ
+   доступа только к этому бакету.
+3. В `~/migryonok/.env` раскомментируйте `COMPOSE_PROFILES=backup`, заполните `BACKUP_*` (образец — `.env.example`)
+   и выполните `docker compose up -d`. Первая копия делается сразу, дальше в `BACKUP_HOUR` по UTC.
+4. Проверьте: `docker compose logs backup` — строка «копия загружена» с размером.
+
+Копии старше `BACKUP_KEEP_DAYS` дней удаляются, но только после того, как загрузилась новая.
+
+**Проверка восстановления** — раз в пару месяцев, на своём компьютере (нужны `docker` и `age`). Скачайте копию
+из бакета и запустите:
+
+```sh
+deploy/backup/restore-check.sh migryonok-<дата>.dump.age migryonok-backup.key
+```
+
+Скрипт восстановит её во временную базу и покажет число пользователей и приступов.
 
 ## Переезд на другой сервер
 

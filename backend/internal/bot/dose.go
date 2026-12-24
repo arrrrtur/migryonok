@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/arrrrtur/migryonok/backend/internal/diary"
+	"github.com/arrrrtur/migryonok/backend/internal/journal"
 	"github.com/arrrrtur/migryonok/backend/internal/reminders"
 	"github.com/arrrrtur/migryonok/backend/internal/storage/db"
 )
@@ -135,8 +136,8 @@ func (b *Bot) applyDose(ctx context.Context, usr db.User, medID int64, action st
 			at = reminders.At(day, lt, loc)
 		}
 
-		if _, err := q.CreateIntake(ctx, db.CreateIntakeParams{
-			UserID: usr.ID, MedicationID: medID, TakenAt: at, Tz: rem.Tz, LocalDate: day, Qty: 1,
+		if _, _, err := journal.Take(ctx, q, usr.ID, rem.Tz, journal.Intake{
+			MedicationID: medID, TakenAt: at, Qty: 1, Tap: true,
 		}); err != nil {
 			return "", err
 		}

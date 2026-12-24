@@ -60,16 +60,16 @@ export function Root() {
   return (
     <div className="app">
       <FakeBackButton />
-      {me.isError ? (
+      {me.data ? (
+        <Outlet />
+      ) : me.isError ? (
         <div className="screen">
           <ErrorState onRetry={() => void me.refetch()} />
         </div>
-      ) : me.isPending ? (
+      ) : (
         <div className="screen">
           <ScreenSkeleton />
         </div>
-      ) : (
-        <Outlet />
       )}
       <UndoBar />
       <FakeMainButton />

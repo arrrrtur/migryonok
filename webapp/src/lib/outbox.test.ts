@@ -10,13 +10,13 @@ vi.stubGlobal('localStorage', {
 });
 
 const { ApiError } = await import('../api/client');
-const { enqueue, flushOutbox, isRetryable, outboxItems, resetOutbox } = await import('./outbox');
+const { dropFromOutbox, enqueue, flushOutbox, isRetryable, outboxItems, clearOutbox } = await import('./outbox');
 type Attack = import('../api/types').Attack;
 
 const body = (id: string) => ({ intensity: 6, client_id: id, started_at: '2026-12-04T11:20:00Z' });
 
 beforeEach(() => {
-  resetOutbox();
+  clearOutbox();
   mem.clear();
 });
 
@@ -61,12 +61,19 @@ describe('очередь', () => {
     expect(outboxItems().map((i) => i.client_id)).toEqual(['b']);
   });
 
-  it('убирает запись, которую сервер отклонил, и идёт дальше', async () => {
+  it('запись, которую сервер отклонил, остаётся и не держит остальные', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     enqueue(body('bad'));
     enqueue(body('ok'));
     const send = vi.fn().mockRejectedValueOnce(new ApiError(422, 'bad')).mockResolvedValueOnce({});
     expect(await flushOutbox(send)).toBe(1);
+    expect(outboxItems()).toMatchObject([{ client_id: 'bad', rejected: true }]);
+    // Сама повторно не уходит, исправленная — снова в очереди.
+    expect(await flushOutbox(send)).toBe(0);
+    expect(send).toHaveBeenCalledTimes(2);
+    enqueue(body('bad'));
+    expect(outboxItems()[0].rejected).toBeUndefined();
+    dropFromOutbox('bad');
     expect(outboxItems()).toEqual([]);
   });
 

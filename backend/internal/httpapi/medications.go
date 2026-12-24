@@ -17,16 +17,19 @@ import (
 
 // Типы лекарств. В БД колонка называется class.
 const (
-	medTriptan    = "triptan"
-	medNSAID      = "nsaid"
-	medAnalgesic  = "analgesic"
-	medPreventive = "preventive"
-	medOther      = "other"
+	medTriptan     = "triptan"
+	medCombination = "combination"
+	medNSAID       = "nsaid"
+	medAnalgesic   = "analgesic"
+	medPreventive  = "preventive"
+	medOther       = "other"
 )
 
-var medKinds = map[string]bool{medTriptan: true, medNSAID: true, medAnalgesic: true, medPreventive: true, medOther: true}
+var medKinds = map[string]bool{
+	medTriptan: true, medCombination: true, medNSAID: true, medAnalgesic: true, medPreventive: true, medOther: true,
+}
 
-// Лимиты дней в месяц по умолчанию (AAFP 2020): триптаны 10, остальные обезболивающие 15.
+// Лимиты дней в месяц по умолчанию (AAFP 2020): триптаны и комбинированные 10, остальные 15.
 const (
 	triptanLimitDays   = 10
 	analgesicLimitDays = 15
@@ -38,7 +41,7 @@ func defaultLimit(kind string) *int16 {
 	switch kind {
 	case medPreventive:
 		return nil
-	case medTriptan:
+	case medTriptan, medCombination:
 		v = triptanLimitDays
 	default:
 		v = analgesicLimitDays

@@ -34,7 +34,9 @@ func (s *Server) statsInput(ctx context.Context, q *db.Queries, u db.User, perio
 	}
 
 	for _, a := range attacks {
-		in.Attacks = append(in.Attacks, diary.StatAttack{Date: a.LocalDate, Intensity: int(a.Intensity), Triggers: a.Triggers})
+		in.Attacks = append(in.Attacks, diary.StatAttack{
+			Date: a.FirstDate, Last: a.LastDate, Intensity: int(a.Intensity), Triggers: a.Triggers,
+		})
 	}
 
 	intakes, err := q.StatIntakes(ctx, db.StatIntakesParams{UserID: u.ID, FromDate: from, ToDate: in.Today})
@@ -51,7 +53,8 @@ func (s *Server) statsInput(ctx context.Context, q *db.Queries, u db.User, perio
 		in.Intakes = append(in.Intakes, diary.StatIntake{Date: i.LocalDate, Medication: name, Relief: i.Relief})
 	}
 
-	// Подсказке о хронической боли нужны три полных месяца до текущего.
+	// Подсказке о хронической боли нужны три полных месяца до текущего: берём только недостающие дни,
+	// приступ на границе уже учтён выше.
 	chronicFrom := diary.MonthStart(in.Today).AddDate(0, -3, 0)
 	if chronicFrom.Before(from) {
 		more, err := q.PainDays(ctx, db.PainDaysParams{UserID: u.ID, FromDate: chronicFrom, ToDate: from.AddDate(0, 0, -1)})
@@ -60,7 +63,9 @@ func (s *Server) statsInput(ctx context.Context, q *db.Queries, u db.User, perio
 		}
 
 		for _, p := range more {
-			in.Attacks = append(in.Attacks, diary.StatAttack{Date: p.LocalDate, Intensity: int(p.Intensity)})
+			if p.LastDate.Before(from) {
+				in.Attacks = append(in.Attacks, diary.StatAttack{Date: p.FirstDate, Last: p.LastDate, Intensity: int(p.Intensity)})
+			}
 		}
 
 		from = chronicFrom

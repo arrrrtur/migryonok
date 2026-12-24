@@ -3,6 +3,10 @@ package bot
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
 	"time"
 
 	tgbot "github.com/go-telegram/bot"
@@ -10,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/arrrrtur/migryonok/backend/internal/diary"
+	"github.com/arrrrtur/migryonok/backend/internal/journal"
 	"github.com/arrrrtur/migryonok/backend/internal/reminders"
 	"github.com/arrrrtur/migryonok/backend/internal/storage/db"
 )
@@ -78,24 +83,34 @@ func (b *Bot) SendReminder(ctx context.Context, r db.Reminder) error {
 		p.Text = "Напоминание от Мигрёнка"
 	}
 
-	if errors.Is(err, errSkip) {
-		return nil
-	}
-
 	if err != nil {
-		return err
+		return err // в том числе errSkip: сообщение неактуально
 	}
 
 	_, err = b.api.SendMessage(ctx, p)
-	if errors.Is(err, tgbot.ErrorForbidden) {
-		return reminders.ErrRecipientBlocked
-	}
 
-	if err == nil && afterSend != nil {
+	switch {
+	case errors.Is(err, tgbot.ErrorForbidden):
+		return reminders.ErrRecipientBlocked
+	case err != nil && maybeDelivered(err):
+		return fmt.Errorf("%w: %w", reminders.ErrUncertain, err)
+	case err == nil && afterSend != nil:
 		afterSend(ctx)
 	}
 
 	return err
+}
+
+// maybeDelivered — запрос мог дойти до Bot API, хотя ответа нет: обрыв или таймаут после соединения.
+// Отказ с ответом Telegram и ошибка соединения означают, что сообщение точно не отправлено.
+func maybeDelivered(err error) bool {
+	if op, ok := errors.AsType[*net.OpError](err); ok && op.Op == "dial" {
+		return false
+	}
+
+	_, transport := errors.AsType[*url.Error](err)
+
+	return transport || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 // checkin — «Как голова сегодня?» за дату срабатывания в зоне напоминания. Если перед ней
@@ -131,7 +146,7 @@ func (b *Bot) dayAttack(ctx context.Context, userID int64, day time.Time) (db.At
 		return db.Attack{}, false, err
 	}
 
-	return as[0], true, nil
+	return as[0].Attack, true, nil
 }
 
 // todayRows — кнопки ответа «Не болит / Немного / Сильно» за day и «Записать подробно».
@@ -223,8 +238,7 @@ func (b *Bot) onCheckinNone(ctx context.Context, cq *models.CallbackQuery, q *db
 
 // streak — дней без боли подряд на сегодня (как на главной Mini App).
 func (b *Bot) streak(ctx context.Context, q *db.Queries, u db.User) int {
-	loc := loadLocation(u.Tz)
-	today := diary.LocalDate(time.Now(), loc)
+	today := diary.LocalDate(time.Now(), loadLocation(u.Tz))
 
 	pains, err := q.PainDays(ctx, db.PainDaysParams{UserID: u.ID, FromDate: today.AddDate(0, 0, -historyDays), ToDate: today})
 	if err != nil {
@@ -235,14 +249,14 @@ func (b *Bot) streak(ctx context.Context, q *db.Queries, u db.User) int {
 
 	var d diary.Days
 	for _, p := range pains {
-		d.Pains = append(d.Pains, diary.DayPain{Date: p.LocalDate, Intensity: int(p.Intensity)})
+		d.AddAttack(p.FirstDate, p.LastDate, today, int(p.Intensity))
 	}
 
 	for _, l := range logs {
 		d.Logs = append(d.Logs, diary.DayLog{Date: l.LocalDate, HadHeadache: l.HadHeadache})
 	}
 
-	return diary.Streak(d.PainByDay(), today, diary.LocalDate(u.CreatedAt, loc))
+	return diary.Streak(d.PainFreeDays(), d.PainByDay(), today)
 }
 
 // followup — «Вы приняли … Помогло?» через 2 часа после приёма.
@@ -262,14 +276,19 @@ func (b *Bot) followup(ctx context.Context, r db.Reminder, p *tgbot.SendMessageP
 
 	p.Text = followupText(i.MedicationName, i.Dose, i.TakenAt.In(loadLocation(r.Tz)))
 
-	var row []models.InlineKeyboardButton
-	for _, v := range []string{"full", "partial", "none"} {
-		row = append(row, models.InlineKeyboardButton{Text: reliefAnswers[v], CallbackData: reliefPrefix + itoa(i.ID) + ":" + v})
-	}
-
-	p.ReplyMarkup = keyboard(row)
+	p.ReplyMarkup = reliefKeyboard(i.ID)
 
 	return nil
+}
+
+// reliefKeyboard — ответы на «Помогло?» о приёме.
+func reliefKeyboard(intakeID int64) models.ReplyMarkup {
+	var row []models.InlineKeyboardButton
+	for _, v := range []string{"full", "partial", "none"} {
+		row = append(row, models.InlineKeyboardButton{Text: reliefAnswers[v], CallbackData: reliefPrefix + itoa(intakeID) + ":" + v})
+	}
+
+	return keyboard(row)
 }
 
 func (b *Bot) onRelief(ctx context.Context, api *tgbot.Bot, u *models.Update) {
@@ -285,7 +304,7 @@ func (b *Bot) onRelief(ctx context.Context, api *tgbot.Bot, u *models.Update) {
 
 	i, err := q.GetIntake(ctx, db.GetIntakeParams{ID: id, UserID: cq.From.ID})
 	if err == nil {
-		err = q.UpdateIntake(ctx, db.UpdateIntakeParams{ID: id, UserID: cq.From.ID, Qty: i.Qty, Relief: &relief})
+		_, err = q.SetIntakeRelief(ctx, db.SetIntakeReliefParams{ID: id, UserID: cq.From.ID, Relief: &relief})
 	}
 
 	if err == nil {
@@ -325,7 +344,7 @@ func (b *Bot) weekly(ctx context.Context, r db.Reminder, p *tgbot.SendMessagePar
 
 	var d diary.Days
 	for _, x := range pains {
-		d.Pains = append(d.Pains, diary.DayPain{Date: x.LocalDate, Intensity: int(x.Intensity)})
+		d.AddAttack(x.FirstDate, x.LastDate, today, int(x.Intensity))
 	}
 
 	for _, x := range intakes {
@@ -385,11 +404,12 @@ func (b *Bot) onPreventiveTaken(ctx context.Context, api *tgbot.Bot, u *models.U
 		return
 	}
 
-	now := time.Now().UTC()
+	err = b.inTx(ctx, func(q *db.Queries) error {
+		_, _, err := journal.Take(ctx, q, usr.ID, usr.Tz, journal.Intake{
+			MedicationID: id, TakenAt: time.Now().UTC(), Qty: 1, Tap: true,
+		})
 
-	_, err = q.CreateIntake(ctx, db.CreateIntakeParams{
-		UserID: usr.ID, MedicationID: id, TakenAt: now, Tz: usr.Tz,
-		LocalDate: diary.LocalDate(now, loadLocation(usr.Tz)), Qty: 1,
+		return err
 	})
 	if err != nil {
 		b.log.Error("preventive intake", "err", err)

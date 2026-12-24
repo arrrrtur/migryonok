@@ -139,8 +139,9 @@ function Content({ s }: { s: Stats }) {
       {s.courses?.map((c, i) => <CourseCard key={c.medication_id} c={c} i={i} />)}
       <div className="kpi">
         <Card>
-          <small>{t.dynamics.painDays}</small>
+          <small>{s.averaged ? t.dynamics.painDays : t.dynamics.painDaysRaw}</small>
           <b>{fmt(s.pain_days_per_month)}</b>
+          {!s.averaged && <span className="hint">{t.dynamics.covered(s.covered_days)}</span>}
           <Delta cur={s.pain_days_per_month} prev={s.pain_days_per_month_prev} period={s.period} />
         </Card>
         <Card>
@@ -182,9 +183,9 @@ function Content({ s }: { s: Stats }) {
                 {s.effectiveness.map((e) => (
                   <div key={e.medication} className="eff">
                     <span>{e.medication}</span>
-                    <span className="hint num">{t.dynamics.helped(e.helped, e.total)}</span>
+                    <span className="hint num">{t.dynamics.helped(e.helped, e.total, e.partial)}</span>
                     <div className="mt" aria-hidden="true">
-                      {Array.from({ length: e.total }, (_, i) => <i key={i} className={i < e.helped ? 'y' : ''} />)}
+                      {Array.from({ length: e.total }, (_, i) => <i key={i} className={i < e.helped ? 'y' : i < e.helped + e.partial ? 'half' : ''} />)}
                     </div>
                   </div>
                 ))}

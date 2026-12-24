@@ -82,9 +82,15 @@ export const t = {
 
   today: {
     streak: (n: number) =>
-      n === 0 ? 'Сегодня уже была боль' : `Без боли ${n} ${plural(n, 'день', 'дня', 'дней')} подряд`,
+      n === 0 ? 'Серия начнётся с первого дня без боли' : `Без боли ${n} ${plural(n, 'день', 'дня', 'дней')} подряд`,
     bestStreak: (month: string, n: number) => `Лучшая серия в ${month} — ${t.days(n)}.`,
     greeting: (name: string) => (name ? `Берегите себя, ${name}!` : 'Берегите себя!'),
+    painToday: 'Сегодня уже была боль',
+    howToday: 'Как прошёл день?',
+    howTodayHint: 'Отмечайте дни без боли, и здесь появится серия.',
+    markToday: 'Сегодня не болело',
+    hadPain: 'болела, сила не записана',
+    endUnknown: 'конец не отмечен',
     hurtsNow: 'Болит сейчас',
     week: 'Эта неделя',
     pillDays: 'Дни с таблетками',
@@ -120,6 +126,16 @@ export const t = {
     today: 'Сегодня',
     yesterday: 'Вчера',
     intensity: (n: number) => `сила ${n}`,
+    askTitle: 'Есть незаконченная запись',
+    askHint: 'Если начать новую, прежняя удалится.',
+    askResume: 'Дописать прежнюю',
+    askNew: 'Начать новую',
+  },
+
+  rejected: {
+    title: 'Запись не принята',
+    text: (when: string) => `Приступ ${when} остался на телефоне: в нём ошибка. Проверьте время начала, конца и приёмов.`,
+    fix: 'Исправить',
   },
 
   offline: {
@@ -134,6 +150,7 @@ export const t = {
     action: 'Отменить',
     attackDeleted: 'Приступ удалён',
     draftDeleted: 'Черновик удалён',
+    recordDeleted: 'Запись удалена',
   },
 
   record: {
@@ -213,12 +230,20 @@ export const t = {
     stillHint: 'Запись останется открытой, пока вы не отметите конец',
     endedAt: (time: string) => `Закончилось в ${time}`,
     startedAt: 'Когда началось',
+    ended: 'Закончился',
+    endHint: 'Можно не указывать. Для «4–72 ч» без конца запишу один день',
+    wasFor: (d: string) => `Длился ${d}`,
+    endBeforeStart: 'Конец раньше начала',
+    endInFuture: 'Это время ещё не наступило',
+    anotherIntake: '+ Ещё приём',
+    intakeN: (name: string, n: number) => (n > 1 ? `${name}, приём ${n}` : name),
     meds: 'Лекарства',
     addMed: 'Добавить лекарство',
     medFromKit: 'из аптечки',
     noMeds: 'Аптечка пуста. Добавьте лекарство, чтобы выбирать его касанием',
     less: 'Меньше',
     more: 'Больше',
+    otherOngoing: 'Уже идёт другой приступ. Сначала отметьте, что он прошёл',
     takenAt: 'Время приёма',
     note: 'Заметка',
     notePlaceholder: 'Например: сидел до трёх ночи над проектом',
@@ -312,6 +337,7 @@ export const t = {
     overDone: 'Отметил конец приступа',
     exit: 'Выйти из тихого режима',
     noAttack: 'Нет идущего приступа',
+    saveError: 'Не удалось сохранить. Проверьте связь и нажмите ещё раз',
   },
 
   checkin: {
@@ -368,6 +394,8 @@ export const t = {
   dynamics: {
     periods: { '1m': 'Месяц', '3m': '3 месяца', '1y': 'Год' },
     painDays: 'Дней с болью в месяц',
+    painDaysRaw: 'Дней с болью',
+    covered: (n: number) => `за ${n} ${plural(n, 'день', 'дня', 'дней')} дневника`,
     avg: 'Средняя сила',
     deltaPrev: { '1m': 'к прошлому месяцу', '3m': 'к прошлым 3 мес.', '1y': 'к прошлому году' },
     same: 'как раньше',
@@ -377,7 +405,8 @@ export const t = {
     triggersEmpty: 'Отмечайте, что было до приступа, и здесь появятся частые совпадения',
     effect: 'Что помогает',
     effectEmpty: 'После приёма бот спросит, помогло ли. Ответы соберутся здесь',
-    helped: (y: number, n: number) => `помог ${y} из ${n}`,
+    helped: (y: number, n: number, partial: number) =>
+      `помог ${y} из ${n}${partial ? `, частично ${partial}` : ''}`,
     report: 'Отчёт для врача (PDF)',
     reportSent: 'Отчёт отправлен в чат с ботом',
     reportWait: 'Отчёт уже отправлен, загляните в чат с ботом',
@@ -511,7 +540,10 @@ export const t = {
     fewer: 'Меньше',
     more: 'Больше',
     remind: 'Напоминать о приёме',
-    kinds: { triptan: 'триптан', nsaid: 'НПВП', analgesic: 'анальгетик', other: 'другое', preventive: 'профилактика' },
+    kinds: {
+      triptan: 'триптан', combination: 'комбинированное', nsaid: 'НПВП', analgesic: 'анальгетик', other: 'другое',
+      preventive: 'профилактика',
+    },
     editTitle: 'Лекарство',
     newTitle: 'Новое лекарство',
     name: 'Название',
@@ -519,7 +551,7 @@ export const t = {
     dosePlaceholder: '50 мг',
     kind: 'Тип',
     limit: 'Лимит дней в месяц',
-    limitHint: 'Для триптанов обычно 10, для простых обезболивающих 15',
+    limitHint: 'Для триптанов и комбинированных (с кофеином, кодеином) обычно 10, для простых обезболивающих 15',
     remindTime: 'Время напоминания',
     archive: 'В архив',
     unarchive: 'Вернуть из архива',
@@ -533,15 +565,10 @@ export const t = {
     tz: 'Часовой пояс',
     days: 'Дни',
     off: 'Ежедневный вопрос выключен',
-    preview: (local: string, offset: string, utc: string, shift: string) =>
-      `Придёт в ${local} по вашему времени (${offset}). Отправка в ${utc} UTC${shift}.`,
-    prevDay: ' предыдущего дня',
-    nextDay: ' следующего дня',
+    preview: (local: string, offset: string) => `Придёт в ${local} по вашему времени (${offset})`,
     other: 'Другие напоминания',
     medEffect: 'Помогло ли лекарство',
     medEffectHint: 'через 2 ч после приёма',
-    pressure: 'Прогноз давления',
-    pressureHint: 'накануне, если ожидается скачок',
     weekly: 'Итоги недели',
     weeklyHint: 'воскресенье, 20:00',
     factors: 'Сон и стресс',

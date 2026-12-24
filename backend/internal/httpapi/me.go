@@ -14,9 +14,10 @@ type meResponse struct {
 	Onboarded bool   `json:"onboarded"`
 	// DeviceTz отличается от Tz — фронт спрашивает «Похоже, вы в другом
 	// часовом поясе. Присылать напоминания по местному времени?».
-	DeviceTz    string `json:"device_tz,omitempty"`
-	TzMismatch  bool   `json:"tz_mismatch"`
-	WriteAccess bool   `json:"write_access"`
+	DeviceTz   string `json:"device_tz,omitempty"`
+	TzMismatch bool   `json:"tz_mismatch"`
+	// WriteAccess — бот может писать: разрешение есть и бот не заблокирован.
+	WriteAccess bool `json:"write_access"`
 	// TrackCycle — включено отслеживание цикла (по умолчанию выключено).
 	TrackCycle bool `json:"track_cycle"`
 }
@@ -29,7 +30,7 @@ func toMe(u db.User, deviceTZ string) meResponse {
 		Onboarded:   u.Onboarded,
 		DeviceTz:    deviceTZ,
 		TzMismatch:  deviceTZ != "" && deviceTZ != u.Tz,
-		WriteAccess: u.WriteAccess,
+		WriteAccess: u.WriteAccess && u.BotBlockedAt == nil,
 		TrackCycle:  u.TrackCycle,
 	}
 }
@@ -83,8 +84,9 @@ func (s *Server) getMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Telegram сообщает в initData, что пользователь уже разрешил боту писать.
-	if tg.AllowsWrite && !u.WriteAccess {
+	// Telegram сообщает в initData, что пользователь уже разрешил боту писать. Блокировку бота это не
+	// отменяет: её снимают разблокировка, сообщение боту или requestWriteAccess.
+	if tg.AllowsWrite && !u.WriteAccess && u.BotBlockedAt == nil {
 		if err := q.SetUserWriteAccess(r.Context(), db.SetUserWriteAccessParams{ID: u.ID, WriteAccess: true}); err != nil {
 			s.fail(w, r, "write access", err)
 			return

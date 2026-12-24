@@ -393,6 +393,11 @@ textarea.field {
   margin: 0 0 14px;
 }
 
+.state .btn + .btn,
+.state .btn + p {
+  margin-top: 10px;
+}
+
 .toast {
   position: fixed;
   left: 50%;
@@ -1174,6 +1179,13 @@ button.med {
   background: var(--mg-quiet-button-done);
 }
 
+.qerr {
+  margin: 0;
+  font-size: 16px;
+  color: var(--mg-quiet-button-ink);
+  text-align: center;
+}
+
 /* ---------- главная ---------- */
 .hero {
   display: flex;
@@ -1210,6 +1222,12 @@ button.med {
 
 .week b.p {
   color: var(--mg-ink-on-pain);
+}
+
+/* Болела, сила не записана: день с болью без цвета шкалы. */
+.week b.u {
+  background: var(--mg-hint);
+  color: var(--mg-bg);
 }
 
 .week b.today {
@@ -1622,6 +1640,10 @@ button.med {
   background: var(--mg-toggle-on);
 }
 
+.eff .mt i.half {
+  background: linear-gradient(90deg, var(--mg-toggle-on) 50%, var(--mg-separator) 50%);
+}
+
 /* Вкладка с MainButton: место и под навигацию, и под кнопку вне Telegram. */
 .with-main-tabs {
   padding-bottom: 170px;
@@ -1954,4 +1976,17 @@ button.med {
   padding: 10px 4px;
   margin: -10px 0;
   cursor: pointer;
+}
+
+.linkbtn.again {
+  margin: 0 0 6px 46px;
+}
+
+.field-error {
+  color: var(--mg-terracotta);
+  font-size: 13px;
+}
+
+.hero .btn {
+  margin-top: 8px;
 }

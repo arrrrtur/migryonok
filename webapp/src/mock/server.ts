@@ -3,11 +3,12 @@
 import { DateTime } from 'luxon';
 import { ApiError } from '../api/client';
 import type {
-  Attack, AttackInput, AttackPatch, Course, Intake, IntakeInput, Me, Medication, MedicationInput, MedReminderInput,
+  Attack, AttackInput, AttackPatch, Course, DurationBucket, Intake, IntakeInput, Me, Medication, MedicationInput, MedReminderInput,
   OnboardingInput, Period, ReminderPatch, ReminderSettings, Trigger,
 } from '../api/types';
 import { computeCourse, nextDose } from '../lib/course';
 import { computeCalendar, computeStats, computeToday, medDaysThisMonth, painByDay, type DiaryInput } from '../lib/diary';
+import { bucketFor, endFor, isOngoing, lastDate, type End } from '../lib/span';
 import { now, setFixedNow } from '../lib/time';
 import {
   earlierAttacks, MOCK_NOW, MOCK_TZ, mockDayFactors, mockMedications, mockPainFreeDays, mockTriggers, novemberAttacks,
@@ -43,7 +44,6 @@ const reminders: ReminderSettings = {
   daily_checkin: { enabled: true, local_time: '21:00', days_mask: 127 },
   weekly_summary: { enabled: true },
   med_followup: { enabled: true },
-  pressure: { enabled: false },
   checkin_factors: { enabled: true },
   next_checkin_at: null,
 };
@@ -56,6 +56,8 @@ function seed(s: SeedAttack): Attack {
     id: attackId,
     started_at: start.toUTC().toISO()!,
     ended_at: start.plus({ minutes: s.minutes }).toUTC().toISO()!,
+    end_unknown: false,
+    last_date: lastDate(start, { at: start.plus({ minutes: s.minutes }), unknown: false }, MOCK_TZ),
     local_date: s.date,
     tz: MOCK_TZ,
     duration_bucket: s.bucket,
@@ -88,14 +90,17 @@ function seed(s: SeedAttack): Attack {
   };
 }
 
+if (params.get('empty') === '1') mockPainFreeDays.clear();
+// ?short=1 — дневник ведётся две недели: «за 14 дней дневника» вместо среднего за месяц.
+const short = params.get('short') === '1';
 if (params.get('empty') !== '1') {
-  attacks = [...summerAttacks(), ...earlierAttacks(), ...novemberAttacks].map(seed);
+  attacks = [...summerAttacks(), ...earlierAttacks(), ...novemberAttacks]
+    .filter((a) => !short || a.date >= '2026-11-16').map(seed);
 }
 if (params.get('active') === '1') {
   // Идущий приступ: начался в 16:10, как на макете тихого режима.
   const a = seed({ ...novemberAttacks[8], date: '2026-11-29', start: '16:10', intensity: 6, note: '' });
-  a.ended_at = null;
-  a.duration_bucket = 'ongoing';
+  Object.assign(a, { ended_at: null, last_date: null, duration_bucket: 'ongoing' });
   attacks.push(a);
 }
 
@@ -104,7 +109,7 @@ const diary = (): DiaryInput => ({
   medications,
   triggers,
   today: now().setZone(me.tz).toISODate()!,
-  since: '2026-09-01',
+  since: short ? '2026-11-16' : '2026-09-01',
   painFreeDays: mockPainFreeDays,
   dayFactors: mockDayFactors,
   trackCycle: me.track_cycle,
@@ -143,12 +148,16 @@ function makeIntake(attackId: number, p: IntakeInput): Intake {
   };
 }
 
-const BUCKET_MINUTES = { lt1h: 60, '1to4h': 240, '4to72h': 72 * 60, all_day: 24 * 60 } as const;
-
-function endFor(startedAt: string, bucket: Attack['duration_bucket'], ended?: string | null) {
-  if (ended !== undefined) return ended;
-  if (!bucket || bucket === 'ongoing') return null;
-  return DateTime.fromISO(startedAt).plus({ minutes: BUCKET_MINUTES[bucket] }).toUTC().toISO()!;
+/** Поля конца приступа по чипу или явному времени (как journal.NewEnd на backend). */
+function endOf(startedAt: string, bucket: DurationBucket | null, ended?: string | null) {
+  const started = DateTime.fromISO(startedAt);
+  const e: End = ended ? { at: DateTime.fromISO(ended), unknown: false } : endFor(bucket, started, now(), me.tz);
+  return {
+    ended_at: e.at?.toUTC().toISO() ?? null,
+    end_unknown: e.unknown,
+    last_date: lastDate(started, e, me.tz),
+    duration_bucket: ended ? bucketFor(started, e.at!, bucket) : bucket,
+  };
 }
 
 /** client_id → id приступа: повтор POST возвращает уже созданный, как backend. */
@@ -164,10 +173,9 @@ function createAttack(p: AttackInput): Attack {
   const a: Attack = {
     id: attackId,
     started_at: started,
-    ended_at: endFor(started, p.duration_bucket ?? 'ongoing', p.ended_at),
+    ...endOf(started, p.duration_bucket ?? 'ongoing', p.ended_at),
     local_date: DateTime.fromISO(started).setZone(me.tz).toISODate()!,
     tz: me.tz,
-    duration_bucket: p.duration_bucket ?? 'ongoing',
     intensity: p.intensity,
     intensity_log: [],
     zones: p.zones ?? [],
@@ -185,6 +193,10 @@ function createAttack(p: AttackInput): Attack {
     intakes: [],
   };
   a.intakes = (p.intakes ?? []).map((i) => makeIntake(attackId, i));
+  // Идёт не больше одного приступа: прежний получает «конец неизвестен».
+  if (isOngoing(a)) {
+    for (const x of attacks.filter(isOngoing)) Object.assign(x, { end_unknown: true, duration_bucket: null, last_date: x.local_date });
+  }
   attacks.push(a);
   if (p.client_id) byClientId.set(p.client_id, attackId);
   return a;
@@ -194,13 +206,13 @@ function patchAttack(a: Attack, p: AttackPatch): Attack {
   if (p.intensity != null && p.intensity !== a.intensity) {
     a.intensity_log.push({ at: now().toISO()!, intensity: p.intensity });
   }
-  const { end, ...rest } = p;
+  const { end, ended_at: endedAt, duration_bucket: bucket, ...rest } = p;
   Object.assign(a, Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)));
   if (p.started_at) a.local_date = DateTime.fromISO(p.started_at).setZone(a.tz).toISODate()!;
-  if (p.duration_bucket !== undefined && p.ended_at === undefined) {
-    a.ended_at = endFor(a.started_at, p.duration_bucket);
-  }
-  if (end) a.ended_at = now().toISO()!;
+  if (end) Object.assign(a, endOf(a.started_at, null, now().toISO()!));
+  else if (endedAt !== undefined || (bucket !== undefined && bucket !== a.duration_bucket)) {
+    Object.assign(a, endOf(a.started_at, bucket ?? a.duration_bucket, endedAt));
+  } else if (p.started_at) Object.assign(a, endOf(a.started_at, a.duration_bucket, a.ended_at));
   if (!a.symptoms.includes('aura')) Object.assign(a, { aura_types: [], aura_duration: null, aura_timing: null });
   return a;
 }
@@ -209,7 +221,6 @@ function patchReminders(p: ReminderPatch): ReminderSettings {
   if (p.daily_checkin) Object.assign(reminders.daily_checkin, p.daily_checkin);
   if (p.weekly_summary) reminders.weekly_summary = p.weekly_summary;
   if (p.med_followup) reminders.med_followup = p.med_followup;
-  if (p.pressure) reminders.pressure = p.pressure;
   if (p.checkin_factors) reminders.checkin_factors = p.checkin_factors;
   return reminders;
 }
@@ -230,7 +241,7 @@ function newMedication(p: MedicationInput): Medication {
     name: p.name,
     dose: p.dose ?? '',
     kind: p.kind,
-    monthly_limit_days: p.monthly_limit_days ?? (p.kind === 'triptan' ? 10 : p.kind === 'preventive' ? null : 15),
+    monthly_limit_days: p.monthly_limit_days ?? (p.kind === 'triptan' || p.kind === 'combination' ? 10 : p.kind === 'preventive' ? null : 15),
     archived: p.archived ?? false,
     days_this_month: 0,
     last_taken_at: null,
@@ -249,7 +260,7 @@ function putReminder(cur: Medication['reminder'], p: MedReminderInput): Medicati
 /** «Было — стало» по неархивным курсам профилактики. */
 function courses(): Course[] {
   const d = diary();
-  const pain = painByDay(d.attacks);
+  const pain = painByDay(d.attacks, d.today);
   const first = d.attacks.reduce((m, a) => (a.local_date < m ? a.local_date : m), d.today);
   return medications
     .filter((m) => m.kind === 'preventive' && !m.archived && m.course_started_on)
