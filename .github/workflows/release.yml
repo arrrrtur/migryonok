@@ -40,6 +40,9 @@ jobs:
           - name: web
             context: .
             file: deploy/web.Dockerfile
+          - name: backup
+            context: deploy/backup
+            file: deploy/backup/Dockerfile
     steps:
       - uses: actions/checkout@v5
         with:
