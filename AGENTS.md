@@ -28,6 +28,7 @@ make test               # lint + go test + vitest + сборка webapp
 make e2e                # скриншоты экранов (Playwright, ?mock=1)
 make test-integration   # тесты с реальной БД (TEST_DATABASE_URL)
 make sqlc               # после правки SQL в backend/internal/storage/queries
+make api-types          # после правки ответов или тел запросов API
 make specs              # openspec validate --all --strict
 ```
 
@@ -45,6 +46,9 @@ make specs              # openspec validate --all --strict
   `internal/storage/db` (не править руками). Схема меняется только новой миграцией goose.
   Имя миграции — с временной меткой UTC: `YYYYMMDDHHMMSS_<что>.sql` (так делает `goose create`),
   не следующий номер: параллельные ветки не конфликтуют. Старые `00001`–`00005` не переименовывать.
+- **Контракт API.** `webapp/src/api/schema.gen.ts` создаётся из структур сервера (`make api-types`), а
+  `contract.ts` сверяет с ним типы приложения при сборке. Новый ответ или тело — добавить в `apiTypes`
+  (`schema_test.go`) и в `contract.ts`.
 - **Тесты.** Логика времени и подписи покрыта табличными тестами — расширять их при изменениях.
   Тесты с БД пропускаются без `TEST_DATABASE_URL`.
 - **Без сети.** Действия дневника вызываются через `src/api/diary.ts`, не через `api`: без связи они ждут в
