@@ -11,7 +11,7 @@ const (
 	BucketOngoing = "ongoing"
 )
 
-// ActiveWindow — дольше этого приступ не считается идущим: его забыли закрыть.
+// ActiveWindow — столько приступ считается идущим после последней отметки; потом его забыли закрыть.
 const ActiveWindow = 72 * time.Hour
 
 const day = 24 * time.Hour

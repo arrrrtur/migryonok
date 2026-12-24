@@ -15,6 +15,9 @@ import (
 // historyDays — насколько далеко назад смотрим для серии без боли.
 const historyDays = 400
 
+// unfinishedWindow — о приступах старше не спрашиваем, когда они прошли: этого уже не вспомнить.
+const unfinishedWindow = 14 * 24 * time.Hour
+
 type todayResponse struct {
 	Streak          int             `json:"streak"`
 	BestStreakMonth int             `json:"best_streak_month"`
@@ -27,6 +30,8 @@ type todayResponse struct {
 	} `json:"pill_days"`
 	LastAttack   *attackJSON `json:"last_attack"`
 	ActiveAttack *attackJSON `json:"active_attack"`
+	// UnfinishedAttack — недавний приступ, который закрылся без конца: спросить, когда он прошёл.
+	UnfinishedAttack *attackJSON `json:"unfinished_attack"`
 	// Pressure — прогноз давления; источника данных пока нет.
 	Pressure *struct{} `json:"pressure"`
 }
@@ -88,6 +93,24 @@ func pillLimit(meds []db.Medication) int {
 	return limit
 }
 
+// optionalAttack — приступ для ответа; nil, если запрос ничего не нашёл.
+func optionalAttack(ctx context.Context, q *db.Queries, a db.Attack, err error) (*attackJSON, error) {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil //nolint:nilnil // «приступа нет» — обычный ответ, а не ошибка
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	list, err := attacksJSON(ctx, q, []db.Attack{a})
+	if err != nil {
+		return nil, err
+	}
+
+	return &list[0], nil
+}
+
 func (s *Server) getToday(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -129,36 +152,23 @@ func (s *Server) getToday(w http.ResponseWriter, r *http.Request) {
 
 	resp.PillDays.Limit = pillLimit(meds)
 
-	var list []db.Attack
-
 	last, err := q.LastAttack(ctx, u.ID)
-	if err == nil {
-		list = append(list, last)
-	} else if !errors.Is(err, pgx.ErrNoRows) {
+	if resp.LastAttack, err = optionalAttack(ctx, q, last, err); err != nil {
 		s.fail(w, r, "last attack", err)
 		return
 	}
 
 	active, err := q.ActiveAttack(ctx, db.ActiveAttackParams{UserID: u.ID, Since: now.Add(-diary.ActiveWindow)})
-	if err == nil {
-		list = append(list, active)
-	} else if !errors.Is(err, pgx.ErrNoRows) {
+	if resp.ActiveAttack, err = optionalAttack(ctx, q, active, err); err != nil {
 		s.fail(w, r, "active attack", err)
 		return
 	}
 
-	out, err := attacksJSON(ctx, q, list)
-	if err != nil {
-		s.fail(w, r, "attacks json", err)
-		return
-	}
-
-	for i := range out {
-		switch {
-		case i == 0 && last.ID != 0:
-			resp.LastAttack = &out[i]
-		default:
-			resp.ActiveAttack = &out[i]
+	if resp.ActiveAttack == nil {
+		open, err := q.UnfinishedAttack(ctx, db.UnfinishedAttackParams{UserID: u.ID, Since: now.Add(-unfinishedWindow)})
+		if resp.UnfinishedAttack, err = optionalAttack(ctx, q, open, err); err != nil {
+			s.fail(w, r, "unfinished attack", err)
+			return
 		}
 	}
 

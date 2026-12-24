@@ -14,7 +14,7 @@ import (
 func TestMergeAttackDetails(t *testing.T) {
 	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 	withAura := db.Attack{
-		ID: 1, UserID: 2, StartedAt: now, Tz: "Asia/Bishkek", IntensityLog: []byte("[]"),
+		ID: 1, UserID: 2, StartedAt: now, Tz: "Asia/Bishkek",
 		Symptoms: []string{"aura"}, Impact: new("reduced"),
 		AuraTypes: []string{"visual"}, AuraDuration: new("5to60m"), AuraTiming: new("before"),
 	}

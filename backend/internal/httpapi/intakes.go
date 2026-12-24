@@ -66,10 +66,15 @@ func intakeRowJSON(i db.GetIntakeRow) intakeJSON {
 // postIntake — приём лекарства к приступу (тихий режим, редактирование записи).
 func (s *Server) postIntake(w http.ResponseWriter, r *http.Request) {
 	attackID, ok := idParam(w, r)
-	if !ok {
-		return
+	if ok {
+		s.saveIntake(w, r, &attackID)
 	}
+}
 
+// postLooseIntake — приём обезболивающего без приступа.
+func (s *Server) postLooseIntake(w http.ResponseWriter, r *http.Request) { s.saveIntake(w, r, nil) }
+
+func (s *Server) saveIntake(w http.ResponseWriter, r *http.Request, attackID *int64) {
 	var in intakeInput
 	if !decode(w, r, &in) {
 		return
@@ -91,11 +96,13 @@ func (s *Server) postIntake(w http.ResponseWriter, r *http.Request) {
 	var row db.GetIntakeRow
 
 	err = s.inTx(ctx, func(q *db.Queries) error {
-		if _, err := q.GetAttack(ctx, db.GetAttackParams{ID: attackID, UserID: u.ID}); err != nil {
-			return err
+		if attackID != nil {
+			if _, err := q.GetAttack(ctx, db.GetAttackParams{ID: *attackID, UserID: u.ID}); err != nil {
+				return err
+			}
 		}
 
-		i, err := s.createIntake(ctx, q, u, &attackID, in)
+		i, err := s.createIntake(ctx, q, u, attackID, in)
 		if err != nil {
 			return err
 		}

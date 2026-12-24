@@ -36,10 +36,10 @@ type End struct {
 	LastDate *time.Time
 }
 
-// NewEnd сводит конец приступа. У известного конца чип считается по длительности; приступ, который
-// «идёт» дольше diary.ActiveWindow, забыли закрыть — его конец неизвестен.
-func NewEnd(started time.Time, e diary.End, chosen *string, now time.Time, loc *time.Location) End {
-	if e.Ongoing() && now.Sub(started) > diary.ActiveWindow {
+// NewEnd сводит конец приступа. У известного конца чип считается по длительности; если с последней
+// отметки seen прошло больше diary.ActiveWindow, приступ забыли закрыть — его конец неизвестен.
+func NewEnd(started, seen time.Time, e diary.End, chosen *string, now time.Time, loc *time.Location) End {
+	if e.Ongoing() && now.Sub(seen) > diary.ActiveWindow {
 		e.Unknown = true
 	}
 
@@ -61,8 +61,8 @@ func NewEnd(started time.Time, e diary.End, chosen *string, now time.Time, loc *
 
 // ChipEnd — конец по чипу длительности, когда время конца не указано. Чип пользователя сохраняется,
 // даже если приступ обрезан текущим моментом.
-func ChipEnd(started time.Time, bucket *string, now time.Time, loc *time.Location) End {
-	out := NewEnd(started, diary.EndFor(bucket, started, now, loc), bucket, now, loc)
+func ChipEnd(started, seen time.Time, bucket *string, now time.Time, loc *time.Location) End {
+	out := NewEnd(started, seen, diary.EndFor(bucket, started, now, loc), bucket, now, loc)
 	if out.At != nil {
 		out.Bucket = bucket
 	}
@@ -98,9 +98,101 @@ func Start(ctx context.Context, q *db.Queries, p db.CreateAttackParams) (a db.At
 		}
 	}
 
-	a, err = q.CreateAttack(ctx, p)
+	if a, err = q.CreateAttack(ctx, p); err != nil {
+		return a, false, err
+	}
+
+	_, err = q.CreateReading(ctx, db.CreateReadingParams{
+		AttackID: a.ID, At: a.StartedAt, LocalDate: a.LocalDate, Intensity: a.Intensity,
+	})
 
 	return a, false, err
+}
+
+// ErrOutsideAttack — момент замера раньше начала или позже конца приступа.
+var ErrOutsideAttack = errors.New("journal: reading outside the attack")
+
+// readingWindow — замер раньше этого срока после прошлого исправляет его, а не добавляет новый.
+const readingWindow = 5 * time.Minute
+
+// Measure записывает силу боли в момент at и пересчитывает силу приступа. Повтор с тем же clientID
+// ничего не меняет.
+func Measure(ctx context.Context, q *db.Queries, a db.Attack, at time.Time, intensity int16, clientID pgtype.UUID) error {
+	if at.Before(a.StartedAt) || a.EndedAt != nil && !a.EndUnknown && at.After(*a.EndedAt) {
+		return ErrOutsideAttack
+	}
+
+	if clientID.Valid {
+		known, err := q.ReadingExists(ctx, db.ReadingExistsParams{AttackID: a.ID, ClientID: clientID})
+		if err != nil || known {
+			return err
+		}
+	}
+
+	last, err := q.LastReadingBefore(ctx, db.LastReadingBeforeParams{AttackID: a.ID, At: at})
+
+	switch {
+	case err == nil && at.Sub(last.At) < readingWindow:
+		err = q.ReplaceReading(ctx, db.ReplaceReadingParams{ID: last.ID, Intensity: intensity, ClientID: clientID})
+	case err == nil || errors.Is(err, pgx.ErrNoRows):
+		_, err = q.CreateReading(ctx, db.CreateReadingParams{
+			AttackID: a.ID, At: at, LocalDate: diary.LocalDate(at, Location(a.Tz)), Intensity: intensity, ClientID: clientID,
+		})
+	}
+
+	if err != nil {
+		return err
+	}
+
+	if err := q.TouchAttack(ctx, db.TouchAttackParams{ID: a.ID, At: at}); err != nil {
+		return err
+	}
+
+	return refresh(ctx, q, a.ID)
+}
+
+// Update сохраняет правку приступа cur. Вместе с началом двигается первый замер, новая сила становится
+// максимумом замеров.
+func Update(ctx context.Context, q *db.Queries, cur db.Attack, p db.UpdateAttackParams) error {
+	a, err := q.UpdateAttack(ctx, p)
+	if err != nil {
+		return err
+	}
+
+	if !a.StartedAt.Equal(cur.StartedAt) {
+		err := q.MoveFirstReading(ctx, db.MoveFirstReadingParams{
+			AttackID: a.ID, OldStart: cur.StartedAt, NewStart: a.StartedAt, LocalDate: a.LocalDate,
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	if a.Intensity != cur.Intensity {
+		if err := q.SetPeak(ctx, db.SetPeakParams{AttackID: a.ID, Prev: cur.Intensity, Peak: a.Intensity}); err != nil {
+			return err
+		}
+	}
+
+	return refresh(ctx, q, a.ID)
+}
+
+// refresh пересчитывает то, что зависит от замеров: силу приступа и последний день, если конец неизвестен.
+func refresh(ctx context.Context, q *db.Queries, id int64) error {
+	if err := q.RefreshPeak(ctx, id); err != nil {
+		return err
+	}
+
+	return q.RefreshUnknownSpan(ctx, id)
+}
+
+// Seen — последняя отметка, что приступ идёт.
+func Seen(a db.Attack) time.Time {
+	if a.SeenAt != nil {
+		return *a.SeenAt
+	}
+
+	return a.StartedAt
 }
 
 // Finish закрывает идущий приступ моментом at. false — приступ уже закончен, ничего не изменилось.
@@ -109,13 +201,16 @@ func Finish(ctx context.Context, q *db.Queries, a db.Attack, at time.Time) (bool
 		at = a.StartedAt
 	}
 
-	e := NewEnd(a.StartedAt, diary.End{At: &at}, nil, at, Location(a.Tz))
+	e := NewEnd(a.StartedAt, a.StartedAt, diary.End{At: &at}, nil, at, Location(a.Tz))
 
 	n, err := q.EndAttackIfOngoing(ctx, db.EndAttackIfOngoingParams{
 		ID: a.ID, UserID: a.UserID, EndedAt: e.At, DurationBucket: e.Bucket, LastDate: e.LastDate,
 	})
+	if err != nil || n == 0 {
+		return false, err
+	}
 
-	return n > 0, err
+	return true, q.RefreshPeak(ctx, a.ID)
 }
 
 // Over — приступ закончился или его конец неизвестен.
@@ -168,7 +263,9 @@ func Take(ctx context.Context, q *db.Queries, userID int64, tz string, in Intake
 	}
 
 	if err == nil && in.AttackID != nil {
-		err = q.RefreshUnknownSpan(ctx, *in.AttackID)
+		if err = q.TouchAttack(ctx, db.TouchAttackParams{ID: *in.AttackID, At: in.TakenAt}); err == nil {
+			err = q.RefreshUnknownSpan(ctx, *in.AttackID)
+		}
 	}
 
 	return i, false, err

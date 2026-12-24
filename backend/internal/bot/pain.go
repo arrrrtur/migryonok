@@ -159,12 +159,12 @@ func (b *Bot) ensureAttack(ctx context.Context, q *db.Queries, usr db.User, n in
 
 	loc := loadLocation(usr.Tz)
 	now := time.Now().UTC()
-	end := journal.ChipEnd(started, new(diary.BucketOngoing), now, loc)
+	end := journal.ChipEnd(started, started, new(diary.BucketOngoing), now, loc)
 
 	a, _, err = journal.Start(ctx, q, db.CreateAttackParams{
 		UserID: usr.ID, StartedAt: started, Tz: usr.Tz, LocalDate: diary.LocalDate(started, loc),
 		EndUnknown: end.Unknown, LastDate: end.LastDate, Intensity: n, DurationBucket: end.Bucket, Zones: []byte("[]"), Radiates: []string{},
-		Character: []string{}, Symptoms: []string{}, IntensityLog: []byte("[]"), AuraTypes: []string{},
+		Character: []string{}, Symptoms: []string{}, AuraTypes: []string{},
 	})
 	if err != nil || journal.Over(a) {
 		return a, err // уже идёт более поздний приступ: спрашивать «прошло?» не о чем
@@ -401,6 +401,10 @@ func (b *Bot) askRelief(ctx context.Context, q *db.Queries, usr db.User, attackI
 func (b *Bot) stillFromCheck(ctx context.Context, q *db.Queries, usr db.User, a db.Attack) {
 	quiet := keyboard(b.webAppButton("Тихий режим", "quiet"))
 	now := time.Now().UTC()
+
+	if err := q.TouchAttack(ctx, db.TouchAttackParams{ID: a.ID, At: now}); err != nil {
+		b.log.Warn("attack check: touch", "err", err)
+	}
 
 	if now.Sub(a.StartedAt) >= attackCheckMaxAge {
 		b.send(ctx, usr.ID, checkLongReply, quiet)

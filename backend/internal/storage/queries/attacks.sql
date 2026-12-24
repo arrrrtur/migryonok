@@ -3,11 +3,11 @@
 -- pgx.ErrNoRows: приступ уже создан прошлой попыткой (GetAttackByClientID).
 INSERT INTO attacks (
     user_id, started_at, ended_at, tz, local_date, intensity, duration_bucket, zones, side_pattern,
-    radiates, character, symptoms, note, intensity_log, quiet_mode_used, impact, aura_types, aura_duration,
+    radiates, character, symptoms, note, quiet_mode_used, impact, aura_types, aura_duration,
     aura_timing, client_id, end_unknown, last_date
 ) VALUES (
     @user_id, @started_at, sqlc.narg('ended_at'), @tz, @local_date, @intensity, sqlc.narg('duration_bucket'),
-    @zones, sqlc.narg('side_pattern'), @radiates, @character, @symptoms, @note, @intensity_log, @quiet_mode_used,
+    @zones, sqlc.narg('side_pattern'), @radiates, @character, @symptoms, @note, @quiet_mode_used,
     sqlc.narg('impact'), @aura_types, sqlc.narg('aura_duration'), sqlc.narg('aura_timing'), sqlc.narg('client_id'),
     @end_unknown, sqlc.narg('last_date')
 )
@@ -26,10 +26,10 @@ UPDATE attacks
 SET started_at = @started_at, ended_at = sqlc.narg('ended_at'), local_date = @local_date,
     intensity = @intensity, duration_bucket = sqlc.narg('duration_bucket'), zones = @zones,
     side_pattern = sqlc.narg('side_pattern'), radiates = @radiates, character = @character,
-    symptoms = @symptoms, note = @note, intensity_log = @intensity_log,
+    symptoms = @symptoms, note = @note,
     quiet_mode_used = @quiet_mode_used, impact = sqlc.narg('impact'), aura_types = @aura_types,
     aura_duration = sqlc.narg('aura_duration'), aura_timing = sqlc.narg('aura_timing'),
-    end_unknown = @end_unknown, last_date = sqlc.narg('last_date'), updated_at = now()
+    end_unknown = @end_unknown, last_date = sqlc.narg('last_date'), end_dismissed = @end_dismissed, updated_at = now()
 WHERE id = @id AND user_id = @user_id
 RETURNING *;
 
@@ -66,15 +66,15 @@ UPDATE attacks SET ended_at = @ended_at, duration_bucket = @duration_bucket, las
 WHERE id = @id AND user_id = @user_id AND ended_at IS NULL AND NOT end_unknown;
 
 -- name: ActiveAttack :one
--- Идущий приступ для главной: начат не раньше @since (72 ч назад).
+-- Идущий приступ для главной: последняя отметка не раньше @since (72 ч назад).
 SELECT * FROM attacks
-WHERE user_id = @user_id AND ended_at IS NULL AND NOT end_unknown AND started_at >= @since
+WHERE user_id = @user_id AND ended_at IS NULL AND NOT end_unknown AND coalesce(seen_at, started_at) >= @since::timestamptz
 ORDER BY started_at DESC LIMIT 1;
 
 -- name: HasOtherOngoing :one
 SELECT EXISTS (
     SELECT 1 FROM attacks
-    WHERE user_id = @user_id AND id <> @id AND ended_at IS NULL AND NOT end_unknown AND started_at >= @since
+    WHERE user_id = @user_id AND id <> @id AND ended_at IS NULL AND NOT end_unknown
 );
 
 -- name: HasLaterOngoing :one
@@ -86,23 +86,26 @@ SELECT EXISTS (
 
 -- name: ReleaseOngoing :exec
 -- Новый приступ вытесняет идущий: когда тот закончился, неизвестно. Днями боли остаются день начала
--- и дни до последнего приёма лекарства в нём.
+-- и дни до последнего замера или приёма лекарства в нём.
 UPDATE attacks a
 SET end_unknown = true, duration_bucket = NULL, updated_at = now(),
-    last_date = greatest(a.local_date, (SELECT max(i.local_date) FROM med_intakes i WHERE i.attack_id = a.id))
+    last_date = greatest(a.local_date, (SELECT max(i.local_date) FROM med_intakes i WHERE i.attack_id = a.id),
+                         (SELECT max(r.local_date) FROM attack_readings r WHERE r.attack_id = a.id))
 WHERE a.user_id = @user_id AND a.ended_at IS NULL AND NOT a.end_unknown;
 
 -- name: ExpireOngoing :execrows
--- Приступ, открытый с момента раньше @before (72 ч назад), забыли закрыть.
+-- Приступ, в котором ничего не отмечали с момента раньше @before (72 ч назад), забыли закрыть.
 UPDATE attacks a
 SET end_unknown = true, duration_bucket = NULL, updated_at = now(),
-    last_date = greatest(a.local_date, (SELECT max(i.local_date) FROM med_intakes i WHERE i.attack_id = a.id))
-WHERE a.ended_at IS NULL AND NOT a.end_unknown AND a.started_at < @before;
+    last_date = greatest(a.local_date, (SELECT max(i.local_date) FROM med_intakes i WHERE i.attack_id = a.id),
+                         (SELECT max(r.local_date) FROM attack_readings r WHERE r.attack_id = a.id))
+WHERE a.ended_at IS NULL AND NOT a.end_unknown AND coalesce(a.seen_at, a.started_at) < @before::timestamptz;
 
 -- name: RefreshUnknownSpan :exec
--- Приёмы приступа с неизвестным концом изменились: пересчитать последний день боли.
+-- Приёмы или замеры приступа с неизвестным концом изменились: пересчитать последний день боли.
 UPDATE attacks a
-SET last_date = greatest(a.local_date, (SELECT max(i.local_date) FROM med_intakes i WHERE i.attack_id = a.id))
+SET last_date = greatest(a.local_date, (SELECT max(i.local_date) FROM med_intakes i WHERE i.attack_id = a.id),
+                         (SELECT max(r.local_date) FROM attack_readings r WHERE r.attack_id = a.id))
 WHERE a.id = @id AND a.end_unknown;
 
 -- name: PainDays :many
@@ -142,3 +145,15 @@ WHERE a.user_id = @user_id AND s.first_date <= @to_date AND s.last_date >= @from
 SELECT * FROM attacks
 WHERE user_id = @user_id AND started_at = @started_at
 ORDER BY id LIMIT 1;
+
+-- name: UnfinishedAttack :one
+-- Последний приступ, который закрылся без конца сам (забыли или вытеснил новый): главная спросит, когда
+-- он прошёл. Если пользователь выбрал чип «4–72 ч», конец он не указал сознательно.
+SELECT * FROM attacks
+WHERE user_id = @user_id AND end_unknown AND NOT end_dismissed AND duration_bucket IS NULL AND started_at >= @since
+ORDER BY started_at DESC LIMIT 1;
+
+-- name: TouchAttack :exec
+-- Отметка, что приступ ещё идёт: от неё считаются 72 часа.
+UPDATE attacks SET seen_at = greatest(coalesce(seen_at, started_at), @at::timestamptz)
+WHERE id = @id AND ended_at IS NULL AND NOT end_unknown;

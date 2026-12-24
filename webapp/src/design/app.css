@@ -1251,22 +1251,112 @@ button.med {
   background: var(--mg-pill-bar);
 }
 
-.active .row .btn {
-  min-height: var(--mg-touch);
-  padding: 10px;
+/* Идущий приступ занимает главную: крупная цифра силы, действия, линия боли. */
+.stack {
+  display: grid;
+  gap: 10px;
 }
 
-/* Три кнопки в ряд: «Тихий режим», «Принял таблетку», «Закончился» — подпись может уйти на 2 строки. */
-.active .actions {
-  margin-top: 10px;
+.stack > p {
+  margin: 0;
+}
+
+.sheet > .stack {
+  margin-top: 12px;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 8px;
-  align-items: stretch;
 }
 
-.active .actions .btn {
-  padding: 8px 6px;
+.pair .btn,
+.live-details .btn {
+  min-height: var(--mg-touch);
   line-height: 1.2;
-  font-size: 15px;
+}
+
+.pair .wide {
+  grid-column: 1 / -1;
+}
+
+.card > .pair,
+.card > .hint + .row {
+  margin-top: 12px;
+}
+
+.btn.two-line span {
+  display: block;
+  margin-top: 2px;
+  font: var(--mg-type-label);
+}
+
+.live {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.live p {
+  margin: 0;
+}
+
+.live .live-now {
+  font: 800 64px/1.1 var(--mg-font-display);
+}
+
+.live .live-word {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.live-actions,
+.btn.loose {
+  margin-bottom: var(--mg-space-gap);
+}
+
+.live-details {
+  margin-top: 14px;
+}
+
+.curve {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+}
+
+.curve text {
+  font-size: 13px;
+  fill: var(--mg-hint);
+}
+
+.curve .grid {
+  stroke: var(--mg-separator);
+}
+
+.curve .dose {
+  stroke: var(--mg-text);
+  stroke-opacity: 0.5;
+  stroke-dasharray: 3 4;
+}
+
+.curve polyline {
+  fill: none;
+  stroke: var(--mg-tiger-deep);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.curve circle {
+  fill: var(--mg-tiger-deep);
+  stroke: var(--mg-bg);
+  stroke-width: 2;
+}
+
+.curve-key {
+  margin: 4px 0 0;
 }
 
 /* Принятая в приступе таблетка. */

@@ -36,6 +36,18 @@ type Attack struct {
 	ClientID       pgtype.UUID `json:"client_id"`
 	EndUnknown     bool        `json:"end_unknown"`
 	LastDate       *time.Time  `json:"last_date"`
+	SeenAt         *time.Time  `json:"seen_at"`
+	EndDismissed   bool        `json:"end_dismissed"`
+}
+
+type AttackReading struct {
+	ID        int64       `json:"id"`
+	AttackID  int64       `json:"attack_id"`
+	At        time.Time   `json:"at"`
+	LocalDate time.Time   `json:"local_date"`
+	Intensity int16       `json:"intensity"`
+	ClientID  pgtype.UUID `json:"client_id"`
+	CreatedAt time.Time   `json:"created_at"`
 }
 
 type AttackSpan struct {

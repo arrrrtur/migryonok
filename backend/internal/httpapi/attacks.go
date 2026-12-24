@@ -34,25 +34,29 @@ type attackJSON struct {
 	// EndUnknown — приступ не идёт, но точный конец неизвестен: EndedAt тогда показывать нельзя.
 	EndUnknown bool `json:"end_unknown"`
 	// LastDate — последний день боли; null, пока приступ идёт.
-	LastDate       *string                `json:"last_date"`
-	LocalDate      string                 `json:"local_date"`
-	Tz             string                 `json:"tz"`
-	DurationBucket *string                `json:"duration_bucket"`
-	Intensity      int16                  `json:"intensity"`
-	IntensityLog   []diary.IntensityPoint `json:"intensity_log"`
-	Zones          []diary.Zone           `json:"zones"`
-	SidePattern    *string                `json:"side_pattern"`
-	Radiates       []string               `json:"radiates"`
-	Character      []string               `json:"character"`
-	Symptoms       []string               `json:"symptoms"`
-	Impact         *string                `json:"impact"`
-	AuraTypes      []string               `json:"aura_types"`
-	AuraDuration   *string                `json:"aura_duration"`
-	AuraTiming     *string                `json:"aura_timing"`
-	TriggerIDs     []int64                `json:"trigger_ids"`
-	Note           string                 `json:"note"`
-	QuietModeUsed  bool                   `json:"quiet_mode_used"`
-	Intakes        []intakeJSON           `json:"intakes"`
+	LastDate       *string `json:"last_date"`
+	LocalDate      string  `json:"local_date"`
+	Tz             string  `json:"tz"`
+	DurationBucket *string `json:"duration_bucket"`
+	// Intensity — максимум замеров.
+	Intensity int16 `json:"intensity"`
+	// Readings — замеры боли от начала до конца приступа.
+	Readings []diary.Reading `json:"readings"`
+	// SeenAt — последняя отметка, что болит: начало, замер, приём, «Ещё болит» в чате.
+	SeenAt        time.Time    `json:"seen_at"`
+	Zones         []diary.Zone `json:"zones"`
+	SidePattern   *string      `json:"side_pattern"`
+	Radiates      []string     `json:"radiates"`
+	Character     []string     `json:"character"`
+	Symptoms      []string     `json:"symptoms"`
+	Impact        *string      `json:"impact"`
+	AuraTypes     []string     `json:"aura_types"`
+	AuraDuration  *string      `json:"aura_duration"`
+	AuraTiming    *string      `json:"aura_timing"`
+	TriggerIDs    []int64      `json:"trigger_ids"`
+	Note          string       `json:"note"`
+	QuietModeUsed bool         `json:"quiet_mode_used"`
+	Intakes       []intakeJSON `json:"intakes"`
 }
 
 // attackInput — тело POST и PATCH. В PATCH отсутствующее поле не меняется, явный null в
@@ -80,6 +84,8 @@ type attackInput struct {
 	ClientID *string `json:"client_id"`
 	// End — закончить приступ сейчас (только PATCH).
 	End bool `json:"end"`
+	// EndDismissed — «Не помню» на вопрос, когда прошёл приступ (только PATCH).
+	EndDismissed *bool `json:"end_dismissed"`
 }
 
 type intakeInput struct {
@@ -256,6 +262,16 @@ func attacksJSON(ctx context.Context, q *db.Queries, list []db.Attack) ([]attack
 		}
 	}
 
+	points, err := q.ListReadings(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	readings := map[int64][]diary.Reading{}
+	for _, p := range points {
+		readings[p.AttackID] = append(readings[p.AttackID], diary.Reading{At: p.At, Intensity: int(p.Intensity)})
+	}
+
 	out := make([]attackJSON, 0, len(list))
 
 	for _, a := range list {
@@ -266,13 +282,9 @@ func attacksJSON(ctx context.Context, q *db.Queries, list []db.Attack) ([]attack
 			Radiates: nonNil(a.Radiates), Character: nonNil(a.Character), Symptoms: nonNil(a.Symptoms),
 			Impact: a.Impact, AuraTypes: nonNil(a.AuraTypes), AuraDuration: a.AuraDuration, AuraTiming: a.AuraTiming,
 			TriggerIDs: nonNil(byAttack[a.ID]), Note: a.Note, QuietModeUsed: a.QuietModeUsed,
-			Intakes: nonNil(intakesBy[a.ID]),
+			Intakes: nonNil(intakesBy[a.ID]), Readings: nonNil(readings[a.ID]), SeenAt: journal.Seen(a),
 		}
 		if err := json.Unmarshal(a.Zones, &j.Zones); err != nil {
-			return nil, err
-		}
-
-		if err := json.Unmarshal(a.IntensityLog, &j.IntensityLog); err != nil {
 			return nil, err
 		}
 
@@ -321,14 +333,14 @@ func (s *Server) postAttack(w http.ResponseWriter, r *http.Request) {
 	loc := loadLocation(u.Tz)
 	started := or(in.StartedAt, now).UTC()
 
-	end := journal.ChipEnd(started, in.DurationBucket, now, loc)
+	end := journal.ChipEnd(started, started, in.DurationBucket, now, loc)
 	if in.EndedAt != nil {
 		if in.EndedAt.Before(started) {
 			writeError(w, http.StatusUnprocessableEntity, "ended_at before started_at")
 			return
 		}
 
-		end = journal.NewEnd(started, diary.End{At: new(in.EndedAt.UTC())}, in.DurationBucket, now, loc)
+		end = journal.NewEnd(started, started, diary.End{At: new(in.EndedAt.UTC())}, in.DurationBucket, now, loc)
 	}
 
 	zones, _ := json.Marshal(nonNil(or(in.Zones, nil)))
@@ -348,7 +360,7 @@ func (s *Server) postAttack(w http.ResponseWriter, r *http.Request) {
 			Tz: u.Tz, LocalDate: diary.LocalDate(started, loc), Intensity: *in.Intensity, DurationBucket: end.Bucket, Zones: zones, SidePattern: in.SidePattern,
 			Radiates: nonNil(or(in.Radiates, nil)), Character: nonNil(or(in.Character, nil)),
 			Symptoms: symptoms, Note: strings.TrimSpace(or(in.Note, "")),
-			IntensityLog: []byte("[]"), QuietModeUsed: or(in.QuietModeUsed, false), Impact: in.Impact,
+			QuietModeUsed: or(in.QuietModeUsed, false), Impact: in.Impact,
 			AuraTypes: aura.Types, AuraDuration: aura.Duration, AuraTiming: aura.Timing, ClientID: clientID,
 		})
 		if err != nil || existed { // повтор: триггеры и приёмы созданы вместе с приступом
@@ -402,7 +414,7 @@ func (s *Server) getAttack(w http.ResponseWriter, r *http.Request) {
 }
 
 // patchAttack частично обновляет приступ. Явный null в ended_at, duration_bucket и side_pattern
-// очищает поле; смена силы пишется в intensity_log.
+// очищает поле; смена силы меняет максимум замеров (journal.Update).
 func (s *Server) patchAttack(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(w, r)
 	if !ok {
@@ -447,15 +459,11 @@ func (s *Server) patchAttack(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 
-		if err := checkReopen(ctx, q, cur, p, now); err != nil {
+		if err := checkReopen(ctx, q, cur, p); err != nil {
 			return err
 		}
 
-		if _, err = q.UpdateAttack(ctx, p); err != nil {
-			return err
-		}
-
-		if err := q.RefreshUnknownSpan(ctx, id); err != nil {
+		if err := journal.Update(ctx, q, cur, p); err != nil {
 			return err
 		}
 
@@ -512,12 +520,12 @@ func (b badInput) Error() string { return b.msg }
 var errOtherOngoing = errors.New("httpapi: another attack is ongoing")
 
 // checkReopen не даёт завершённому приступу снова стать идущим, пока идёт другой.
-func checkReopen(ctx context.Context, q *db.Queries, cur db.Attack, p db.UpdateAttackParams, now time.Time) error {
+func checkReopen(ctx context.Context, q *db.Queries, cur db.Attack, p db.UpdateAttackParams) error {
 	if !journal.Over(cur) || p.EndedAt != nil || p.EndUnknown {
 		return nil
 	}
 
-	other, err := q.HasOtherOngoing(ctx, db.HasOtherOngoingParams{UserID: cur.UserID, ID: cur.ID, Since: now.Add(-diary.ActiveWindow)})
+	other, err := q.HasOtherOngoing(ctx, db.HasOtherOngoingParams{UserID: cur.UserID, ID: cur.ID})
 	if err == nil && other {
 		err = errOtherOngoing
 	}
@@ -529,6 +537,7 @@ func checkReopen(ctx context.Context, q *db.Queries, cur db.Attack, p db.UpdateA
 // меняет: старые версии приложения присылают его при любой правке. started — новое начало.
 func mergeEnd(cur db.Attack, in attackInput, has func(string) bool, started, now time.Time) journal.End {
 	loc := loadLocation(cur.Tz)
+	seen := latest(started, journal.Seen(cur))
 	chosen := cur.DurationBucket
 
 	if has("duration_bucket") && in.DurationBucket != nil {
@@ -545,16 +554,25 @@ func mergeEnd(cur db.Attack, in attackInput, has func(string) bool, started, now
 			at = started
 		}
 
-		return journal.NewEnd(started, diary.End{At: &at}, nil, now, loc)
+		return journal.NewEnd(started, seen, diary.End{At: &at}, nil, now, loc)
 	case in.EndedAt != nil:
-		return journal.NewEnd(started, diary.End{At: new(in.EndedAt.UTC())}, chosen, now, loc)
+		return journal.NewEnd(started, seen, diary.End{At: new(in.EndedAt.UTC())}, chosen, now, loc)
 	case has("ended_at") && (!cur.EndUnknown || !sameChip && !noChip):
-		return journal.ChipEnd(started, chosen, now, loc)
+		return journal.ChipEnd(started, seen, chosen, now, loc)
 	case sameChip || noChip:
-		return journal.NewEnd(started, diary.End{At: cur.EndedAt, Unknown: cur.EndUnknown}, chosen, now, loc)
+		return journal.NewEnd(started, seen, diary.End{At: cur.EndedAt, Unknown: cur.EndUnknown}, chosen, now, loc)
 	default:
-		return journal.ChipEnd(started, chosen, now, loc)
+		return journal.ChipEnd(started, seen, chosen, now, loc)
 	}
+}
+
+// latest — более поздний из двух моментов.
+func latest(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+
+	return a
 }
 
 // mergeAttack накладывает частичный PATCH на текущую запись.
@@ -563,7 +581,7 @@ func mergeAttack(cur db.Attack, in attackInput, raw map[string]json.RawMessage, 
 		ID: cur.ID, UserID: cur.UserID, StartedAt: cur.StartedAt, EndedAt: cur.EndedAt, LocalDate: cur.LocalDate,
 		Intensity: cur.Intensity, DurationBucket: cur.DurationBucket, Zones: cur.Zones, SidePattern: cur.SidePattern,
 		Radiates: cur.Radiates, Character: cur.Character, Symptoms: cur.Symptoms, Note: cur.Note,
-		IntensityLog: cur.IntensityLog, QuietModeUsed: cur.QuietModeUsed, Impact: cur.Impact,
+		QuietModeUsed: cur.QuietModeUsed, Impact: cur.Impact,
 		AuraTypes: cur.AuraTypes, AuraDuration: cur.AuraDuration, AuraTiming: cur.AuraTiming,
 	}
 	has := func(k string) bool { _, ok := raw[k]; return ok }
@@ -580,16 +598,8 @@ func mergeAttack(cur db.Attack, in attackInput, raw map[string]json.RawMessage, 
 
 	p.EndedAt, p.EndUnknown, p.DurationBucket, p.LastDate = end.At, end.Unknown, end.Bucket, end.LastDate
 
-	if in.Intensity != nil && *in.Intensity != cur.Intensity {
-		var log []diary.IntensityPoint
-		if err := json.Unmarshal(cur.IntensityLog, &log); err != nil {
-			return p, err
-		}
-
-		log = append(log, diary.IntensityPoint{At: now, Intensity: int(*in.Intensity)})
-		p.IntensityLog, _ = json.Marshal(log)
-		p.Intensity = *in.Intensity
-	}
+	p.Intensity = or(in.Intensity, p.Intensity)
+	p.EndDismissed = or(in.EndDismissed, cur.EndDismissed)
 
 	if in.Zones != nil {
 		p.Zones, _ = json.Marshal(*in.Zones)

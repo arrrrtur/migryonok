@@ -88,3 +88,7 @@ export function dayMonth(date: string): string {
   const d = DateTime.fromISO(date);
   return `${d.day} ${t.monthsGen[d.month - 1]}`;
 }
+
+/** Момент относительно сегодня: «16:10» или «28 нояб. в 16:10». */
+export const dayTime = (dt: DateTime) =>
+  dt.hasSame(now().setZone(dt.zone), 'day') ? hhmm(dt) : `${dt.day} ${t.monthsShort[dt.month - 1]}. в ${hhmm(dt)}`;

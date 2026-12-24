@@ -121,6 +121,12 @@ export interface IntakeInput {
   client_id?: string;
 }
 
+/** Сила боли в момент at. */
+export interface Reading {
+  at: string;
+  intensity: number;
+}
+
 export interface Attack {
   id: number;
   started_at: string;
@@ -132,8 +138,12 @@ export interface Attack {
   local_date: string;
   tz: string;
   duration_bucket: DurationBucket | null;
+  /** Максимум замеров. */
   intensity: number;
-  intensity_log: { at: string; intensity: number }[];
+  /** Замеры боли по времени; первый — начало приступа. */
+  readings: Reading[];
+  /** Последняя отметка, что болит: начало, замер, приём, «Ещё болит» в чате. */
+  seen_at: string;
   zones: Zone[];
   side_pattern: SidePattern | null;
   radiates: Radiate[];
@@ -175,7 +185,16 @@ export interface AttackInput {
 export type AttackPatch = Partial<Omit<AttackInput, 'intakes'>> & {
   /** true — закончить приступ сейчас (ended_at = now). */
   end?: boolean;
+  /** «Не помню» на вопрос, когда прошёл приступ: больше не спрашивать. */
+  end_dismissed?: boolean;
 };
+
+export interface ReadingInput {
+  intensity: number;
+  /** По умолчанию сейчас. */
+  at?: string;
+  client_id: string;
+}
 
 /** Мягкое предупреждение о частоте обезболивающих. */
 export interface PillWarning {
@@ -193,6 +212,8 @@ export interface Today {
   pill_days: { count: number; limit: number; warning?: PillWarning | null };
   last_attack: Attack | null;
   active_attack: Attack | null;
+  /** Недавний приступ, который закрылся без конца: спросить, когда он прошёл. */
+  unfinished_attack?: Attack | null;
   /** Прогноз давления; null — данных нет. */
   pressure: { from: number; to: number; when: string; matches: number; total: number } | null;
 }

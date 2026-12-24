@@ -5,19 +5,21 @@ import { api } from '../api/client';
 import { invalidateDiary, keys, useMe, useMedications, useToday, useTriggers } from '../api/hooks';
 import type { Attack, Me, Medication, Today as TodayData, Trigger } from '../api/types';
 import { Mascot } from '../components/Mascot';
-import { PillIcon } from '../components/PillIcon';
-import { Sheet } from '../components/Sheet';
+import { PillSheet } from '../components/PillSheet';
 import { Card, Query } from '../components/ui';
+import { Unfinished } from '../components/Unfinished';
 import { t } from '../i18n/ru';
 import { attackDetails, attackTitle } from '../lib/attackText';
 import { clearDraft, draftSummary, useDraft, type Draft } from '../lib/draft';
 import { newClientId } from '../lib/id';
 import { dropFromOutbox, useOutbox, type OutboxItem } from '../lib/outbox';
+import { painMeds } from '../lib/meds';
 import { painVar } from '../lib/pain';
 import { scheduleUndo, useHiddenAttacks, usePendingUndo } from '../lib/undo';
-import { formatDuration, hhmm, inTz, now, nowIn, shortDay } from '../lib/time';
+import { hhmm, inTz, nowIn, shortDay } from '../lib/time';
 import { haptic } from '../telegram/init';
 import { useToast } from '../components/useToast';
+import { Live } from './Live';
 
 function greeting(hour: number, name: string) {
   const g = hour >= 5 && hour < 11 ? 'Доброе утро' : hour < 17 && hour >= 11 ? 'Хорошего дня' : hour >= 17 && hour < 23 ? 'Хорошего вечера' : 'Доброй ночи';
@@ -29,21 +31,13 @@ const PILL_MOOD_MS = 3200;
 
 function Hero({ d, me, pill, onMarkFree }: { d: TodayData; me: Me; pill: boolean; onMarkFree: () => Promise<void> }) {
   const local = nowIn(me.tz);
-  const a = d.active_attack;
   const [marking, setMarking] = useState(false);
-  const painToday = !!a || d.week.some((w) => w.date === local.toISODate() && w.had_pain);
+  const painToday = d.week.some((w) => w.date === local.toISODate() && w.had_pain);
   // Серии нет и за сегодня ничего не известно: вместо «0 дней» — вопрос о дне.
   const ask = d.streak === 0 && !painToday;
   return (
     <Card className="hero">
-      {a ? (
-        // Идёт приступ: тигрёнок как на шкале боли — на круге цвета боли, с той же позой.
-        <div className="ring face-ring" style={{ ['--face-bg' as string]: painVar(pill ? 0 : a.intensity) }} aria-hidden="true">
-          <Mascot state={pill ? 'pill' : 'calm'} pain={pill ? undefined : a.intensity} />
-        </div>
-      ) : (
-        <Mascot state={d.streak > 0 ? 'happy' : 'calm'} className="ring" />
-      )}
+      <Mascot state={pill ? 'pill' : d.streak > 0 ? 'happy' : 'calm'} className="ring" />
       <div>
         <p className="h">{ask ? t.today.howToday : d.streak === 0 ? t.today.painToday : t.today.streak(d.streak)}</p>
         <p className="hint muted-p">
@@ -61,136 +55,6 @@ function Hero({ d, me, pill, onMarkFree }: { d: TodayData; me: Me; pill: boolean
           </button>
         )}
       </div>
-    </Card>
-  );
-}
-
-/** Обезболивающие для шторки: без архива и профилактики. */
-function painMeds(meds: Medication[]) {
-  return meds.filter((m) => !m.archived && m.kind !== 'preventive');
-}
-
-function lastTaken(m: Medication, a: Attack, tz: string) {
-  const mine = a.intakes.filter((i) => i.medication_id === m.id).map((i) => hhmm(inTz(i.taken_at, tz)));
-  if (mine.length) return t.today.takenToday(mine.join(', '));
-  if (!m.last_taken_at) return null;
-  const at = inTz(m.last_taken_at, tz);
-  const today = nowIn(tz).startOf('day');
-  if (at >= today) return t.today.takenToday(hhmm(at));
-  if (at >= today.minus({ days: 1 })) return t.today.takenYesterday(hhmm(at));
-  return t.today.takenOn(`${at.day} ${t.monthsShort[at.month - 1]}.`);
-}
-
-function PillSheet({ a, tz, meds, onClose, onTaken }: {
-  a: Attack; tz: string; meds: Medication[]; onClose: () => void; onTaken: (m: Medication) => Promise<void>;
-}) {
-  const nav = useNavigate();
-  const [busy, setBusy] = useState(false);
-  return (
-    <Sheet title={t.today.pillSheet} onClose={onClose}>
-      <p className="hint sheet-hint">{t.today.pillSheetHint(hhmm(nowIn(tz)))}</p>
-      <div>
-        {meds.map((m, i) => {
-          const limit = m.monthly_limit_days;
-          return (
-            <button key={m.id} type="button" className="med" disabled={busy} onClick={async () => {
-              setBusy(true);
-              try {
-                await onTaken(m);
-              } finally {
-                setBusy(false);
-              }
-            }}>
-              <PillIcon index={i} />
-              <div className="grow">
-                {m.name}
-                <div className="hint">{[m.dose, lastTaken(m, a, tz)].filter(Boolean).join(' · ')}</div>
-              </div>
-              {limit != null && <span className="hint num">{t.kit.daysOf(m.days_this_month, limit)}</span>}
-              {limit != null && (
-                <div className="usage" aria-hidden="true">
-                  <i style={{ width: `${Math.min(100, (m.days_this_month / limit) * 100)}%`, background: `var(--mg-pill-${i % 5})` }} />
-                </div>
-              )}
-            </button>
-          );
-        })}
-      </div>
-      <button type="button" className="btn link sheet-link" onClick={() => nav('/kit/new')}>{t.today.addToKit}</button>
-      <button type="button" className="btn ghost" onClick={onClose}>{t.common.cancel}</button>
-    </Sheet>
-  );
-}
-
-function Active({ a, tz, meds, onTook, onError }: {
-  a: Attack; tz: string; meds: Medication[]; onTook: (m: Medication) => void; onError: () => void;
-}) {
-  const nav = useNavigate();
-  const qc = useQueryClient();
-  const [, tick] = useState(0);
-  const [sheet, setSheet] = useState(false);
-  const closeSheet = useCallback(() => setSheet(false), []);
-  useEffect(() => {
-    const id = setInterval(() => tick((n) => n + 1), 60_000);
-    return () => clearInterval(id);
-  }, []);
-  // Ключ приёма живёт до успеха: повтор после потерянного ответа не запишет вторую таблетку.
-  const takeKey = useRef(newClientId());
-  const end = async () => {
-    try {
-      await api.updateAttack(a.id, { end: true });
-      haptic.success();
-      await invalidateDiary(qc);
-    } catch {
-      onError();
-    }
-  };
-  const pain = painMeds(meds);
-  const openSheet = () => {
-    if (pain.length === 0) nav('/kit/new');
-    else setSheet(true);
-  };
-  const take = async (m: Medication) => {
-    try {
-      await api.addIntake(a.id, { medication_id: m.id, client_id: takeKey.current });
-    } catch {
-      onError();
-      return;
-    }
-    takeKey.current = newClientId();
-    haptic.success();
-    setSheet(false);
-    onTook(m);
-    await invalidateDiary(qc);
-  };
-  return (
-    <Card className="active">
-      <div className="row">
-        <span className="dot" style={{ background: painVar(a.intensity) }}>{a.intensity}</span>
-        <div className="grow">
-          <b>{t.today.active}</b>
-          <div className="hint">{t.today.activeFor(formatDuration(now().diff(inTz(a.started_at, tz)).toMillis()))}</div>
-        </div>
-      </div>
-      {a.intakes.map((i) => {
-        const at = inTz(i.taken_at, tz);
-        const idx = pain.findIndex((m) => m.id === i.medication_id);
-        return (
-          <div key={i.id} className="taken">
-            <PillIcon index={Math.max(0, idx)} />
-            <div className="grow">
-              {t.today.takenLine(i.medication_name, i.dose, hhmm(at))}
-              {now().diff(at).as('hours') < 2 && <div className="hint">{t.today.askAt(hhmm(at.plus({ hours: 2 })))}</div>}
-            </div>
-          </div>
-        );
-      })}
-      <div className="row actions">
-        <button type="button" className="btn ghost grow" onClick={() => nav(`/quiet/${a.id}`)}>{t.today.openQuiet}</button>
-        <button type="button" className="btn ghost grow" onClick={openSheet}>{t.today.tookPill}</button>
-        <button type="button" className="btn ghost grow" onClick={() => void end()}>{t.today.finished}</button>
-      </div>
-      {sheet && <PillSheet a={a} tz={tz} meds={pain} onClose={closeSheet} onTaken={take} />}
     </Card>
   );
 }
@@ -366,12 +230,42 @@ export function Today() {
   useEffect(() => () => {
     if (pillTimer.current) clearTimeout(pillTimer.current);
   }, []);
-  const onTook = (m: Medication) => {
-    const at = nowIn(me.data?.tz ?? 'utc');
-    showToast(t.today.tookToast(m.name, hhmm(at), hhmm(at.plus({ hours: 2 }))));
+  const hugPill = () => {
     setPill(true);
     if (pillTimer.current) clearTimeout(pillTimer.current);
     pillTimer.current = setTimeout(() => setPill(false), PILL_MOOD_MS);
+  };
+  const onTook = (m: Medication) => {
+    const at = nowIn(me.data?.tz ?? 'utc');
+    showToast(t.today.tookToast(m.name, hhmm(at), hhmm(at.plus({ hours: 2 }))));
+    hugPill();
+  };
+
+  // Лекарство без приступа. Ключ приёма живёт до успеха: повтор не запишет вторую таблетку.
+  const [sheet, setSheet] = useState(false);
+  const closeSheet = useCallback(() => setSheet(false), []);
+  const looseKey = useRef(newClientId());
+  const openPills = () => {
+    if (painMeds(meds.data ?? []).length === 0) nav('/kit/new');
+    else setSheet(true);
+  };
+  const takeLoose = async (m: Medication) => {
+    const fail = () => showToast(t.common.saveError);
+    try {
+      const i = await api.addLooseIntake({ medication_id: m.id, client_id: looseKey.current });
+      looseKey.current = newClientId();
+      haptic.success();
+      setSheet(false);
+      hugPill();
+      // Приём уже записан: если приложение закроют, он останется. «Отменить» его удаляет.
+      scheduleUndo({
+        key: `intake:${i.id}`, text: t.undo.tookLoose(m.name, hhmm(inTz(i.taken_at, me.data!.tz))), commit: () => {},
+        undo: () => void api.deleteIntake(i.id).then(() => invalidateDiary(), fail),
+      });
+      await invalidateDiary();
+    } catch {
+      fail();
+    }
   };
   const markFree = async () => {
     try {
@@ -385,7 +279,9 @@ export function Today() {
   return (
     <main className="screen with-tabs">
       <Query q={today}>
-        {(d) => (
+        {(d) => {
+          const live = d.active_attack && !hidden.has(d.active_attack.id) ? d.active_attack : null;
+          return (
           <>
             {me.data && draft && pending?.key !== 'draft' && (
               <DraftCard d={draft} tz={me.data.tz} meds={meds.data ?? []} />
@@ -393,25 +289,35 @@ export function Today() {
             {me.data && rejected.map((i) => <RejectedCard key={i.client_id} item={i} tz={me.data!.tz} />)}
             {me.data && waiting.length > 0 && <OfflineCard items={waiting} tz={me.data.tz} />}
             {me.data && <TzPrompt me={me.data} />}
-            {me.data && <Hero d={d} me={me.data} pill={pill} onMarkFree={markFree} />}
-            {d.active_attack && !hidden.has(d.active_attack.id) && me.data && (
-              <Active a={d.active_attack} tz={me.data.tz} meds={meds.data ?? []} onTook={onTook}
-                onError={() => showToast(t.common.saveError)} />
+            {me.data && live && (
+              <Live a={live} tz={me.data.tz} meds={meds.data ?? []} pill={pill} onTook={onTook} notify={showToast} />
             )}
-            <button type="button" className="big" onClick={() => nav('/record')}>
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-              {t.today.hurtsNow}
-            </button>
-            {me.data && <Week d={d} tz={me.data.tz} />}
-            {me.data && <Pills d={d} tz={me.data.tz} />}
-            {!(d.last_attack && hidden.has(d.last_attack.id)) && (
-              <Last a={d.last_attack} triggers={triggers.data ?? []} />
+            {me.data && !live && (
+              <>
+                {d.unfinished_attack && !hidden.has(d.unfinished_attack.id) && (
+                  <Unfinished key={d.unfinished_attack.id} a={d.unfinished_attack} tz={me.data.tz}
+                    onError={() => showToast(t.common.saveError)} />
+                )}
+                <Hero d={d} me={me.data} pill={pill} onMarkFree={markFree} />
+                <button type="button" className="big" onClick={() => nav('/record')}>
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                  {t.today.hurtsNow}
+                </button>
+                <button type="button" className="btn ghost loose" onClick={openPills}>{t.today.tookMed}</button>
+                <Week d={d} tz={me.data.tz} />
+                <Pills d={d} tz={me.data.tz} />
+                {!(d.last_attack && hidden.has(d.last_attack.id)) && (
+                  <Last a={d.last_attack} triggers={triggers.data ?? []} />
+                )}
+                {sheet && <PillSheet a={null} tz={me.data.tz} meds={painMeds(meds.data ?? [])} onClose={closeSheet} onTaken={takeLoose} />}
+              </>
             )}
             {toast}
           </>
-        )}
+          );
+        }}
       </Query>
     </main>
   );

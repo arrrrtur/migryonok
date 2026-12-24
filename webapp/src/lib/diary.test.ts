@@ -12,7 +12,7 @@ function toAttack(s: (typeof novemberAttacks)[number], i: number): Attack {
   return {
     id: i, started_at: start.toUTC().toISO()!, ended_at: start.plus({ minutes: s.minutes }).toUTC().toISO()!,
     end_unknown: false, last_date: s.date,
-    local_date: s.date, tz: MOCK_TZ, duration_bucket: s.bucket, intensity: s.intensity, intensity_log: [],
+    local_date: s.date, tz: MOCK_TZ, duration_bucket: s.bucket, intensity: s.intensity, readings: [], seen_at: start.toUTC().toISO()!,
     zones: [], side_pattern: null, radiates: [], character: s.character, symptoms: [], trigger_ids: s.triggers,
     impact: null, aura_types: [], aura_duration: null, aura_timing: null,
     note: '', quiet_mode_used: false,
