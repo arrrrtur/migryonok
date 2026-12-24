@@ -548,7 +548,7 @@ func mergeEnd(cur db.Attack, in attackInput, has func(string) bool, started, now
 		return journal.NewEnd(started, diary.End{At: &at}, nil, now, loc)
 	case in.EndedAt != nil:
 		return journal.NewEnd(started, diary.End{At: new(in.EndedAt.UTC())}, chosen, now, loc)
-	case has("ended_at") && !(cur.EndUnknown && (sameChip || noChip)):
+	case has("ended_at") && (!cur.EndUnknown || !sameChip && !noChip):
 		return journal.ChipEnd(started, chosen, now, loc)
 	case sameChip || noChip:
 		return journal.NewEnd(started, diary.End{At: cur.EndedAt, Unknown: cur.EndUnknown}, chosen, now, loc)
