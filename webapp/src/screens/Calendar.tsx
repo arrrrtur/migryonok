@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { DateTime } from 'luxon';
-import { api } from '../api/client';
+import { diary } from '../api/diary';
 import { useCalendar, useDiaryMutation, useMe, useTriggers } from '../api/hooks';
 import type { CalendarDay, CalendarMonth, Trigger } from '../api/types';
 import { Mascot } from '../components/Mascot';
@@ -36,7 +36,7 @@ function dayLabel(date: string) {
 function EmptyDayCard({ day, today }: { day: CalendarDay; today: string }) {
   const nav = useNavigate();
   const [toast, showToast] = useToast();
-  const mark = useDiaryMutation((on: boolean) => api.setPainFree(day.date, on));
+  const mark = useDiaryMutation((on: boolean) => diary.setPainFree(day.date, on));
   const factors = dayFactorsText(day);
   const state = dayState(day, today);
   const add = () => nav(`/record?date=${day.date}`);
@@ -99,7 +99,7 @@ function DayCard({ day: full, today, triggers }: { day: CalendarDay; today: stri
 /** «Месячные начались <день>»: ставит или снимает отметку на выбранный день (не позже сегодня). */
 function CycleCard({ day, today }: { day: CalendarDay; today: string }) {
   const [toast, showToast] = useToast();
-  const mark = useDiaryMutation((on: boolean) => api.setCycleStart(day.date, on));
+  const mark = useDiaryMutation((on: boolean) => diary.setCycleStart(day.date, on));
   const label = dayLabel(day.date);
   const on = day.cycle_start;
   return (

@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { api } from '../api/client';
-import { invalidateDiary, useAttack, useMe, useMedications, useToday } from '../api/hooks';
+import { diary } from '../api/diary';
+import { refreshDiary, useAttack, useMe, useMedications, useToday } from '../api/hooks';
 import type { Attack, Medication } from '../api/types';
 import { Mascot } from '../components/Mascot';
 import { PainSlider } from '../components/PainSlider';
@@ -11,6 +12,7 @@ import { quiet } from '../design/tokens';
 import { t } from '../i18n/ru';
 import { newClientId } from '../lib/id';
 import { currentPain } from '../lib/readings';
+import { serverId } from '../lib/outbox';
 import { isOngoing } from '../lib/span';
 import { formatDuration, hhmm, inTz, now } from '../lib/time';
 import { useBackButton } from '../telegram/buttons';
@@ -43,9 +45,8 @@ function QuietScreen({ initial, tz, med }: { initial: Attack | null; tz: string;
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [error, setError] = useState(false);
   const creating = useRef<Promise<Attack> | null>(null);
-  // client_id приступа и приёма: повтор после потерянного ответа не создаёт вторую запись.
+  // client_id приступа: повтор после потерянного ответа не создаёт вторую запись.
   const attackKey = useRef(newClientId());
-  const tookKey = useRef(newClientId());
   const tookAt = useRef(0);
   const busy = useRef(false);
 
@@ -60,20 +61,20 @@ function QuietScreen({ initial, tz, med }: { initial: Attack | null; tz: string;
       setVerticalSwipe(true);
       clearInterval(id);
       if (pending.current) clearTimeout(pending.current);
-      void invalidateDiary();
+      void refreshDiary();
     };
   }, []);
 
   // Открытый приступ отмечаем как «был тихий режим».
   useEffect(() => {
     // Отметка необязательна: без сети просто не ставится.
-    if (initial && !initial.quiet_mode_used) api.updateAttack(initial.id, { quiet_mode_used: true }).catch(() => {});
+    if (initial && initial.id > 0 && !initial.quiet_mode_used) api.updateAttack(initial.id, { quiet_mode_used: true }).catch(() => {});
   }, [initial]);
 
   /** Текущий приступ; если его нет — создаём с выбранной силой. */
   const ensure = async (): Promise<Attack> => {
     if (attack) return attack;
-    creating.current ??= api.createAttack({
+    creating.current ??= diary.createAttack({
       intensity: value, quiet_mode_used: true, duration_bucket: 'ongoing', client_id: attackKey.current,
     });
     try {
@@ -110,7 +111,7 @@ function QuietScreen({ initial, tz, med }: { initial: Attack | null; tz: string;
       void (async () => {
         try {
           const a = await ensure();
-          if (currentPain(a) !== v) setAttack(await api.addReading(a.id, { intensity: v, client_id: newClientId() }));
+          if (currentPain(a) !== v) setAttack(await diary.addReading(a, v));
           setError(false);
         } catch {
           setError(true);
@@ -126,8 +127,7 @@ function QuietScreen({ initial, tz, med }: { initial: Attack | null; tz: string;
     }
     if (Date.now() - tookAt.current < SECOND_PILL_MS) return; // дрогнула рука, а не вторая таблетка
     const a = await ensure();
-    const i = await api.addIntake(a.id, { medication_id: med.id, client_id: tookKey.current });
-    tookKey.current = newClientId();
+    const i = await diary.addIntake(a.id, med.id);
     tookAt.current = Date.now();
     const at = inTz(i.taken_at, tz);
     haptic.success();
@@ -136,7 +136,10 @@ function QuietScreen({ initial, tz, med }: { initial: Attack | null; tz: string;
 
   const rest = () => act(async () => {
     const a = await ensure();
-    const r = await api.restReminder(a.id);
+    const id = serverId(a.id);
+    // Напоминание присылает сервер: пока приступ не ушёл, просить некого.
+    if (id < 0) throw new Error('quiet: attack is not on the server yet');
+    const r = await api.restReminder(id);
     haptic.success();
     setRestText(t.quiet.restDone(hhmm(inTz(r.fire_at, tz))));
   });
@@ -152,9 +155,9 @@ function QuietScreen({ initial, tz, med }: { initial: Attack | null; tz: string;
     if (pending.current) {
       clearTimeout(pending.current);
       pending.current = null;
-      if (currentPain(a) !== value) await api.addReading(a.id, { intensity: value, client_id: newClientId() });
+      if (currentPain(a) !== value) await diary.addReading(a, value);
     }
-    await api.updateAttack(a.id, { end: true });
+    await diary.updateAttack(a, { end: true });
     haptic.success();
     setOver(true);
     setTimeout(() => nav('/', { replace: true }), 1200);

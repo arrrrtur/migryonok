@@ -6,6 +6,7 @@ import { Card, Label, Query, Toggle } from '../components/ui';
 import { useToast } from '../components/useToast';
 import { t } from '../i18n/ru';
 import { clearDraft } from '../lib/draft';
+import { clearCache } from '../lib/offlineCache';
 import { clearOutbox } from '../lib/outbox';
 import { tzOptions } from '../lib/time';
 import { dropUndo } from '../lib/undo';
@@ -61,6 +62,7 @@ export function Settings() {
       clearOutbox();
       clearDraft();
       qc.clear();
+      clearCache();
       showToast(t.settings.deleted);
       nav('/onboarding', { replace: true });
     } catch {

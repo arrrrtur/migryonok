@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
-import { api } from '../api/client';
-import { invalidateDiary, useMe } from '../api/hooks';
+import { flushDiary } from '../api/diary';
+import { useKeepToday, useMe } from '../api/hooks';
 import { ErrorState, ScreenSkeleton } from '../components/ui';
 import { UndoBar } from '../components/UndoBar';
 import { deleteAttackNow } from '../lib/deleteAttack';
@@ -13,6 +13,20 @@ import { startScreen } from '../telegram/init';
 
 let startHandled = false;
 
+/** Части приложения, которые грузятся отдельно, забираем заранее: без сети они уже на устройстве. */
+function usePreload(ready: boolean) {
+  useEffect(() => {
+    if (!ready) return;
+    const timer = setTimeout(() => {
+      void import('../components/Head3D').catch(() => {});
+      void import('../screens/Dynamics').catch(() => {});
+    }, PRELOAD_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [ready]);
+}
+/** После запуска сначала грузится то, что на экране. */
+const PRELOAD_DELAY_MS = 3000;
+
 /**
  * Корень приложения: профиль (GET /me создаёт пользователя), перенаправление на онбординг
  * и стартовый экран из бота (`?screen=quiet` / start_param).
@@ -23,13 +37,16 @@ export function Root() {
   const loc = useLocation();
   const ready = !!me.data?.onboarded;
 
+  useKeepToday(ready);
+  usePreload(ready);
+
   // Записи не теряются: черновик, очередь без сети и отложенное удаление (UX 3).
   useEffect(() => {
     void loadDraft();
   }, []);
   useEffect(() => {
     if (!ready) return;
-    const stopOutbox = startOutbox(api.createAttack, () => void invalidateDiary());
+    const stopOutbox = startOutbox(() => void flushDiary());
     const stopUndo = startUndo(deleteAttackNow);
     return () => {
       stopOutbox();

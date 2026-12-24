@@ -2098,6 +2098,20 @@ button.med {
   flex: none;
 }
 
+.stale {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 4px;
+  color: var(--mg-hint);
+  font: var(--mg-type-label);
+}
+
+.stale .linkbtn {
+  flex: none;
+}
+
 .sync {
   width: 28px;
   height: 28px;

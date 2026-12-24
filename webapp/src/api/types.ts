@@ -365,3 +365,12 @@ export interface DoctorLinkState {
   /** url — полный адрес или путь /d/<токен>, если сервер не знает свой адрес. */
   link: { url: string; expires_at: string } | null;
 }
+
+/** Ошибка приложения без данных дневника: имя, очищенное сообщение, экран и места в коде. */
+export interface ErrorReport {
+  name: string;
+  message: string;
+  screen: string;
+  version: string;
+  stack: string[];
+}

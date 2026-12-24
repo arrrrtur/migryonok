@@ -31,6 +31,14 @@ const rejectedSeed = {
   }],
 };
 
+/** Замер, который сервер не принял: приступ уже закончен в чате. */
+const rejectedMarkSeed = {
+  'mg.outbox': {
+    ids: {},
+    ops: [{ kind: 'reading', key: '1b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e', at: '2026-11-29T11:20:00Z', attack: 1, intensity: 7, rejected: true }],
+  },
+};
+
 const screens: { name: string; path: string; query?: string; storage?: Record<string, unknown> }[] = [
   { name: 'onboarding', path: '/onboarding', query: 'onboarding=1' },
   { name: 'today', path: '/' },
@@ -40,6 +48,7 @@ const screens: { name: string; path: string; query?: string; storage?: Record<st
   { name: 'today-draft', path: '/', storage: draftSeed },
   { name: 'today-offline', path: '/', query: 'offline=1', storage: outboxSeed },
   { name: 'today-rejected', path: '/', storage: rejectedSeed },
+  { name: 'today-rejected-mark', path: '/', storage: rejectedMarkSeed },
   { name: 'record', path: '/record' },
   { name: 'record-past', path: '/record?date=2026-11-25' },
   { name: 'record-ask-draft', path: '/record', storage: draftSeed },

@@ -5,6 +5,8 @@ import react from '@vitejs/plugin-react';
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  // Версия сборки: по ней приложение понимает, что сохранённые на устройстве данные от другой версии.
+  define: { __APP_VERSION__: JSON.stringify(process.env.APP_VERSION || `dev-${Date.now().toString(36)}`) },
   server: {
     host: true,
     // Telegram открывает Mini App только по HTTPS: локально используйте туннель

@@ -2,6 +2,8 @@
 import type { ReactNode } from 'react';
 import { t } from '../i18n/ru';
 import { sessionExpired } from '../api/client';
+import { useMe } from '../api/hooks';
+import { hhmm, inTz, nowIn } from '../lib/time';
 import { closeApp, haptic } from '../telegram/init';
 import { Mascot } from './Mascot';
 
@@ -146,6 +148,27 @@ export function ErrorState({ onRetry, text = t.common.loadError }: { onRetry: ()
   );
 }
 
+/** «Нет связи. Данные на 14:20»: сервер не ответил, на экране сохранённое. */
+function StaleNote({ at, onRetry }: { at: number; onRetry: () => void }) {
+  const tz = useMe().data?.tz ?? 'utc';
+  if (sessionExpired) {
+    return (
+      <div className="stale" role="status">
+        <span>{t.offline.expired}</span>
+        <button type="button" className="linkbtn" onClick={closeApp}>{t.common.close}</button>
+      </div>
+    );
+  }
+  const d = inTz(new Date(at).toISOString(), tz);
+  const when = d.hasSame(nowIn(tz), 'day') ? hhmm(d) : `${d.day} ${t.monthsShort[d.month - 1]}., ${hhmm(d)}`;
+  return (
+    <div className="stale" role="status">
+      <span>{at > 0 ? t.offline.stale(when) : t.offline.title}</span>
+      <button type="button" className="linkbtn" onClick={onRetry}>{t.offline.refresh}</button>
+    </div>
+  );
+}
+
 export function EmptyState({ text, children }: { text: string; children?: ReactNode }) {
   return (
     <Card className="state">
@@ -161,12 +184,21 @@ export function EmptyState({ text, children }: { text: string; children?: ReactN
  * остаются на экране, даже если фоновое обновление не удалось.
  */
 export function Query<T>({
-  q, children,
+  q, stale = true, children,
 }: {
-  q: { data: T | undefined; isPending: boolean; isError: boolean; refetch: () => unknown };
+  q: { data: T | undefined; isPending: boolean; isError: boolean; dataUpdatedAt?: number; refetch: () => unknown };
+  /** Показывать, что данные сохранённые: на главной вместо строки бывает карточка очереди. */
+  stale?: boolean;
   children: (data: T) => ReactNode;
 }) {
-  if (q.data !== undefined) return <>{children(q.data)}</>;
+  if (q.data !== undefined) {
+    return (
+      <>
+        {stale && q.isError && <StaleNote at={q.dataUpdatedAt ?? 0} onRetry={() => void q.refetch()} />}
+        {children(q.data)}
+      </>
+    );
+  }
   if (q.isError) return <ErrorState onRetry={() => void q.refetch()} />;
   return <ScreenSkeleton />;
 }

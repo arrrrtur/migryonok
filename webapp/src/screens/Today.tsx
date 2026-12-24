@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { api } from '../api/client';
-import { invalidateDiary, keys, useMe, useMedications, useToday, useTriggers } from '../api/hooks';
+import { api, sessionExpired } from '../api/client';
+import { diary } from '../api/diary';
+import { refreshDiary, keys, useMe, useMedications, useToday, useTriggers } from '../api/hooks';
 import type { Attack, Me, Medication, Today as TodayData, Trigger } from '../api/types';
 import { Mascot } from '../components/Mascot';
 import { PillSheet } from '../components/PillSheet';
@@ -11,8 +12,8 @@ import { Unfinished } from '../components/Unfinished';
 import { t } from '../i18n/ru';
 import { attackDetails, attackTitle } from '../lib/attackText';
 import { clearDraft, draftSummary, useDraft, type Draft } from '../lib/draft';
-import { newClientId } from '../lib/id';
-import { dropFromOutbox, useOutbox, type OutboxItem } from '../lib/outbox';
+import { dropOp, useOutbox, waitingOps, type CreateOp } from '../lib/outbox';
+import type { Op } from '../lib/pending';
 import { painMeds } from '../lib/meds';
 import { painVar } from '../lib/pain';
 import { scheduleUndo, useHiddenAttacks, usePendingUndo } from '../lib/undo';
@@ -151,7 +152,7 @@ function DraftCard({ d, tz, meds }: { d: Draft; tz: string; meds: Medication[] }
 }
 
 /** «Запись не принята»: сервер отклонил запись из очереди, данные остались на телефоне. */
-function RejectedCard({ item, tz }: { item: OutboxItem; tz: string }) {
+function RejectedRecord({ item, tz }: { item: CreateOp; tz: string }) {
   const nav = useNavigate();
   return (
     <Card className="drafted">
@@ -160,11 +161,11 @@ function RejectedCard({ item, tz }: { item: OutboxItem; tz: string }) {
         <p className="h">{t.rejected.title}</p>
         <p className="hint drafted-text">{t.rejected.text(whenOf(item, tz))}</p>
         <div className="row drafted-actions">
-          <button type="button" className="btn grow" onClick={() => nav(`/record?outbox=${item.client_id}`)}>{t.rejected.fix}</button>
+          <button type="button" className="btn grow" onClick={() => nav(`/record?outbox=${item.key}`)}>{t.rejected.fix}</button>
           <button type="button" className="btn ghost grow" onClick={() => {
             haptic.selection();
             scheduleUndo({
-              key: `outbox:${item.client_id}`, text: t.undo.recordDeleted, commit: () => dropFromOutbox(item.client_id),
+              key: `outbox:${item.key}`, text: t.undo.recordDeleted, commit: () => dropOp(item.key),
             });
           }}>
             {t.common.delete}
@@ -176,14 +177,32 @@ function RejectedCard({ item, tz }: { item: OutboxItem; tz: string }) {
 }
 
 /** Когда начался приступ записи из очереди: «в 14:20» или «4 дек. в 14:20». */
-function whenOf(item: OutboxItem, tz: string) {
-  const at = inTz(item.body.started_at ?? item.queued_at, tz);
+function whenOf(item: Op, tz: string) {
+  const at = inTz((item.kind === 'create' && item.body.started_at) || item.at, tz);
   return at.hasSame(nowIn(tz), 'day') ? `в ${hhmm(at)}` : `${at.day} ${t.monthsShort[at.month - 1]}. в ${hhmm(at)}`;
 }
 
-/** «Нет сети»: записи ждут отправки в очереди на телефоне. */
-function OfflineCard({ items, tz }: { items: OutboxItem[]; tz: string }) {
-  const text = items.length === 1 ? t.offline.one(whenOf(items[0], tz)) : t.offline.many(items.length);
+/** «Отметка не принята»: замер, приём или правка, которые сервер отклонил. */
+function RejectedMark({ item, tz }: { item: Op; tz: string }) {
+  return (
+    <Card>
+      <p className="h">{t.rejected.markTitle}</p>
+      <p className="hint muted-p">{t.rejected.mark(t.rejected.what[item.kind], whenOf(item, tz))}</p>
+      <button type="button" className="btn ghost" onClick={() => {
+        haptic.selection();
+        dropOp(item.key);
+      }}>
+        {t.rejected.ok}
+      </button>
+    </Card>
+  );
+}
+
+/** «Нет связи»: действия ждут отправки в очереди на телефоне. */
+function OfflineCard({ items, tz }: { items: Op[]; tz: string }) {
+  const only = items.length === 1 ? items[0] : null;
+  const text = sessionExpired ? t.offline.expired
+    : only?.kind === 'create' ? t.offline.one(whenOf(only, tz)) : t.offline.many(items.length);
   return (
     <Card className="drafted">
       <span className="sync" aria-hidden="true" />
@@ -222,8 +241,8 @@ export function Today() {
   const draft = useDraft();
   const pending = usePendingUndo();
   const outbox = useOutbox();
-  const waiting = outbox.filter((i) => !i.rejected);
-  const rejected = outbox.filter((i) => i.rejected && pending?.key !== `outbox:${i.client_id}`);
+  const waiting = waitingOps(outbox);
+  const rejected = outbox.ops.filter((i) => i.rejected && pending?.key !== `outbox:${i.key}`);
   const hidden = useHiddenAttacks();
   const [pill, setPill] = useState(false);
   const pillTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -241,10 +260,9 @@ export function Today() {
     hugPill();
   };
 
-  // Лекарство без приступа. Ключ приёма живёт до успеха: повтор не запишет вторую таблетку.
+  // Лекарство без приступа.
   const [sheet, setSheet] = useState(false);
   const closeSheet = useCallback(() => setSheet(false), []);
-  const looseKey = useRef(newClientId());
   const openPills = () => {
     if (painMeds(meds.data ?? []).length === 0) nav('/kit/new');
     else setSheet(true);
@@ -252,33 +270,32 @@ export function Today() {
   const takeLoose = async (m: Medication) => {
     const fail = () => showToast(t.common.saveError);
     try {
-      const i = await api.addLooseIntake({ medication_id: m.id, client_id: looseKey.current });
-      looseKey.current = newClientId();
+      const i = await diary.addIntake(null, m.id);
       haptic.success();
       setSheet(false);
       hugPill();
       // Приём уже записан: если приложение закроют, он останется. «Отменить» его удаляет.
       scheduleUndo({
         key: `intake:${i.id}`, text: t.undo.tookLoose(m.name, hhmm(inTz(i.taken_at, me.data!.tz))), commit: () => {},
-        undo: () => void api.deleteIntake(i.id).then(() => invalidateDiary(), fail),
+        undo: () => void diary.deleteIntake(i.id).then(() => refreshDiary(), fail),
       });
-      await invalidateDiary();
+      await refreshDiary();
     } catch {
       fail();
     }
   };
   const markFree = async () => {
     try {
-      await api.setPainFree(nowIn(me.data?.tz ?? 'utc').toISODate()!, true);
+      await diary.setPainFree(nowIn(me.data?.tz ?? 'utc').toISODate()!, true);
       haptic.success();
-      await invalidateDiary();
+      await refreshDiary();
     } catch {
       showToast(t.common.saveError);
     }
   };
   return (
     <main className="screen with-tabs">
-      <Query q={today}>
+      <Query q={today} stale={!waiting.length}>
         {(d) => {
           const live = d.active_attack && !hidden.has(d.active_attack.id) ? d.active_attack : null;
           return (
@@ -286,7 +303,9 @@ export function Today() {
             {me.data && draft && pending?.key !== 'draft' && (
               <DraftCard d={draft} tz={me.data.tz} meds={meds.data ?? []} />
             )}
-            {me.data && rejected.map((i) => <RejectedCard key={i.client_id} item={i} tz={me.data!.tz} />)}
+            {me.data && rejected.map((i) => (i.kind === 'create'
+              ? <RejectedRecord key={i.key} item={i} tz={me.data!.tz} />
+              : <RejectedMark key={i.key} item={i} tz={me.data!.tz} />))}
             {me.data && waiting.length > 0 && <OfflineCard items={waiting} tz={me.data.tz} />}
             {me.data && <TzPrompt me={me.data} />}
             {me.data && live && (
