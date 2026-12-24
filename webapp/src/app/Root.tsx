@@ -69,6 +69,7 @@ export function Root() {
       else if (s === 'calendar') nav('/calendar');
       else if (s === 'kit') nav('/kit'); // «Добавить в аптечку» после «Болит» в чате
       else if (s && /^kit-\d+$/.test(s)) nav(`/kit/${s.slice(4)}`); // «Другая дата» укола из бота
+      else if (s && /^day-\d{4}-\d{2}-\d{2}$/.test(s)) nav(`/record?date=${s.slice(4)}`); // «Добавить подробности» о дне из бота
       else if (s && /^record-\d+$/.test(s)) nav(`/record/${s.slice(7)}`); // «Подробнее в дневнике» из бота
     }
   }, [me.data, loc.pathname, nav]);

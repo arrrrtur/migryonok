@@ -362,7 +362,7 @@ export interface ReminderSettings {
   daily_checkin: DailyReminder;
   weekly_summary: { enabled: boolean };
   med_followup: { enabled: boolean };
-  /** Вопросы о сне и стрессе после «Не болит» в вечернем чек-ине. */
+  /** Вопросы о сне и стрессе после «Не болела» в вечернем чек-ине. */
   checkin_factors: { enabled: boolean };
   /** Следующая отправка чек-ина в UTC (для подсказки), null если выключен. */
   next_checkin_at: string | null;

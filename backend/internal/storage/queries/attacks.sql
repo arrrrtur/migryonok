@@ -160,3 +160,10 @@ ORDER BY started_at DESC LIMIT 1;
 -- Отметка, что приступ ещё идёт: от неё считаются 72 часа.
 UPDATE attacks SET seen_at = greatest(coalesce(seen_at, started_at), @at::timestamptz)
 WHERE id = @id AND ended_at IS NULL AND NOT end_unknown;
+
+-- name: SetAttackCard :one
+-- Запоминает сообщение с карточкой приступа и возвращает прежнее: у него пора убрать кнопки.
+UPDATE attacks a SET card_message_id = @message_id::bigint
+FROM (SELECT o.id, o.card_message_id FROM attacks o WHERE o.id = @id FOR UPDATE) old
+WHERE a.id = old.id
+RETURNING old.card_message_id;

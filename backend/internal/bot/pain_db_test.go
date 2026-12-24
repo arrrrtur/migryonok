@@ -113,9 +113,16 @@ func TestPainInChat(t *testing.T) {
 	}
 
 	// «Помогло?» спросим только о свежем приёме; сам бот ответ не записывает.
-	pending, err := reliefPending(ctx, q, a.ID, now)
-	if err != nil || len(pending) != 1 || now.Sub(pending[0].TakenAt) > reliefWindow {
-		t.Fatalf("relief pending %+v, err %v", pending, err)
+	fresh := 0
+
+	for _, i := range all {
+		if askable(i, now) {
+			fresh++
+		}
+	}
+
+	if fresh != 1 {
+		t.Fatalf("relief pending: %d", fresh)
 	}
 
 	// «Новый» приступ: прежний больше не идёт, конец неизвестен, и вопрос «прошло?» о нём неактуален.
@@ -131,7 +138,7 @@ func TestPainInChat(t *testing.T) {
 		t.Fatalf("old attack must be released: %+v", old)
 	}
 
-	if err := b.attackCheck(ctx, db.Reminder{UserID: userID, AttackID: &a.ID}, nil); !errors.Is(err, errSkip) {
+	if _, err := b.attackQuestion(ctx, db.Reminder{UserID: userID, AttackID: &a.ID}, nil, nil); !errors.Is(err, errSkip) {
 		t.Fatalf("attack check for a released attack: %v", err)
 	}
 }

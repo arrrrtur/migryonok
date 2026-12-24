@@ -39,7 +39,7 @@ func (b *Bot) missedRange(ctx context.Context, userID int64, today time.Time, lo
 }
 
 // missedQuestion — «Кажется, мы не виделись N дней…»; после отправки дни помечаются спрошенными.
-func (b *Bot) missedQuestion(userID int64, from, to time.Time, p *tgbot.SendMessageParams) func(context.Context) {
+func (b *Bot) missedQuestion(userID int64, from, to time.Time, p *tgbot.SendMessageParams) sentHook {
 	p.Text = missedText(from, to)
 
 	var rows [][]models.InlineKeyboardButton
@@ -52,7 +52,7 @@ func (b *Bot) missedQuestion(userID int64, from, to time.Time, p *tgbot.SendMess
 
 	p.ReplyMarkup = keyboard(rows...)
 
-	return func(ctx context.Context) {
+	return func(ctx context.Context, _ int) {
 		err := db.New(b.pool).SetUserMissedAskedThrough(ctx, db.SetUserMissedAskedThroughParams{ID: userID, MissedAskedThrough: to})
 		if err != nil {
 			b.log.Warn("missed days: mark asked", "err", err)
@@ -87,6 +87,6 @@ func (b *Bot) onMissed(ctx context.Context, api *tgbot.Bot, u *models.Update) {
 		cal = b.webAppButton("Открыть календарь", "calendar")
 	}
 
-	rows := append([][]models.InlineKeyboardButton{cal}, b.todayRows(to.AddDate(0, 0, 1))...)
+	rows := append([][]models.InlineKeyboardButton{cal}, todayRows(to.AddDate(0, 0, 1))...)
 	b.editOrSend(ctx, cq, missedReply(answer, n), keyboard(rows...))
 }

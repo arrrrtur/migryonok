@@ -540,6 +540,25 @@ func (q *Queries) MarkReminderSent(ctx context.Context, arg MarkReminderSentPara
 	return err
 }
 
+const moveAttackCheck = `-- name: MoveAttackCheck :execrows
+UPDATE reminders SET next_fire_at = $1, updated_at = now()
+WHERE attack_id = $2 AND kind = 'attack_check' AND enabled
+`
+
+type MoveAttackCheckParams struct {
+	NextFireAt time.Time `json:"next_fire_at"`
+	AttackID   *int64    `json:"attack_id"`
+}
+
+// Человек отметил, что болит: вопрос «Как голова?» отсчитывается от этой отметки.
+func (q *Queries) MoveAttackCheck(ctx context.Context, arg MoveAttackCheckParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveAttackCheck, arg.NextFireAt, arg.AttackID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const moveIntakeFollowup = `-- name: MoveIntakeFollowup :execrows
 UPDATE reminders SET next_fire_at = $1, updated_at = now()
 WHERE med_intake_id = $2 AND kind = 'med_followup' AND enabled

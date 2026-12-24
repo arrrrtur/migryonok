@@ -36,6 +36,8 @@ type Options struct {
 	WebhookSecret string
 	Pool          *pgxpool.Pool
 	Log           *slog.Logger
+
+	telegram []tgbot.Option // тесты подменяют сервер Bot API
 }
 
 func New(o Options) (*Bot, error) {
@@ -46,27 +48,30 @@ func New(o Options) (*Bot, error) {
 		tgbot.WithMiddlewares(b.trackBlock),
 		tgbot.WithCallbackQueryDataHandler(checkinPrefix, tgbot.MatchTypePrefix, b.onCheckin),
 		tgbot.WithCallbackQueryDataHandler(deletePrefix, tgbot.MatchTypePrefix, b.onDeleteConfirm),
-		tgbot.WithCallbackQueryDataHandler(attackEndPrefix, tgbot.MatchTypePrefix, b.onAttackEnd),
+		tgbot.WithCallbackQueryDataHandler(attackEndPrefix, tgbot.MatchTypePrefix, b.onOldCard),
 		tgbot.WithCallbackQueryDataHandler(reliefPrefix, tgbot.MatchTypePrefix, b.onRelief),
 		tgbot.WithCallbackQueryDataHandler(preventivePrefix, tgbot.MatchTypePrefix, b.onPreventiveTaken),
 		tgbot.WithCallbackQueryDataHandler(dosePrefix, tgbot.MatchTypePrefix, b.onDose),
 		tgbot.WithCallbackQueryDataHandler(missedPrefix, tgbot.MatchTypePrefix, b.onMissed),
 		tgbot.WithCallbackQueryDataHandler(factorPrefix, tgbot.MatchTypePrefix, b.onFactor),
 		tgbot.WithCallbackQueryDataHandler(painPrefix, tgbot.MatchTypePrefix, b.onPain),
-		tgbot.WithCallbackQueryDataHandler(painMedPrefix, tgbot.MatchTypePrefix, b.onPainMed),
-		tgbot.WithCallbackQueryDataHandler(checkPrefix, tgbot.MatchTypePrefix, b.onCheck),
+		tgbot.WithCallbackQueryDataHandler(painMedPrefix, tgbot.MatchTypePrefix, b.onOldCard),
+		tgbot.WithCallbackQueryDataHandler(checkPrefix, tgbot.MatchTypePrefix, b.onOldCard),
+		tgbot.WithCallbackQueryDataHandler(cardPrefix, tgbot.MatchTypePrefix, b.onCard),
+		tgbot.WithCallbackQueryDataHandler(habitPrefix, tgbot.MatchTypePrefix, b.onHabit),
 	}
 	if o.WebhookSecret != "" {
 		opts = append(opts, tgbot.WithWebhookSecretToken(o.WebhookSecret))
 	}
 
-	api, err := tgbot.New(o.Token, opts...)
+	api, err := tgbot.New(o.Token, append(opts, o.telegram...)...)
 	if err != nil {
 		return nil, fmt.Errorf("bot: %w", err)
 	}
 
 	api.RegisterHandler(tgbot.HandlerTypeMessageText, "/start", tgbot.MatchTypePrefix, b.onStart)
 	api.RegisterHandler(tgbot.HandlerTypeMessageText, "/delete", tgbot.MatchTypeExact, b.onDelete)
+	api.RegisterHandler(tgbot.HandlerTypeMessageText, "/today", tgbot.MatchTypeExact, b.onToday)
 	b.api = api
 
 	return b, nil
@@ -89,8 +94,8 @@ func (b *Bot) onStart(ctx context.Context, api *tgbot.Bot, u *models.Update) {
 	_, err := api.SendMessage(ctx, &tgbot.SendMessageParams{
 		ChatID: u.Message.Chat.ID,
 		Text: "Привет! Я Мигрёнок, дневник головной боли.\n\n" +
-			"Если болит прямо сейчас, нажмите «🤕 Болит» внизу: силу и лекарство можно отметить здесь же, " +
-			"не открывая экран. Дневник открывается кнопкой «Дневник» слева от поля ввода, а вечером я спрошу, " +
+			"Дневник можно вести прямо здесь. Если болит, нажмите «🤕 Болит» внизу. Сегодняшний день можно отметить командой /today. " +
+			"Весь дневник открывается кнопкой «Дневник» слева от поля ввода, а вечером я спрошу, " +
 			"как прошёл день. Я не ставлю диагнозов и не заменяю врача.",
 		ReplyMarkup: painKeyboard(),
 	})
@@ -129,6 +134,7 @@ func (b *Bot) Setup(ctx context.Context) {
 
 	_, err := b.api.SetMyCommands(ctx, &tgbot.SetMyCommandsParams{Commands: []models.BotCommand{
 		{Command: "start", Description: "Открыть дневник"},
+		{Command: "today", Description: "Отметить сегодняшний день"},
 		{Command: "delete", Description: "Удалить все мои данные"},
 	}})
 	if err != nil {

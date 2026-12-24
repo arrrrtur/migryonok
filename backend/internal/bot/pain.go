@@ -3,7 +3,6 @@ package bot
 import (
 	"context"
 	"errors"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -67,24 +66,37 @@ func (b *Bot) onPainText(ctx context.Context, m *models.Message) {
 
 	started := time.Unix(int64(m.Date), 0).UTC()
 
-	a, err := q.ActiveAttack(ctx, db.ActiveAttackParams{UserID: u.ID, Since: started.Add(-ongoingWindow)})
-	if err == nil {
-		b.send(ctx, m.Chat.ID, painOngoing(a.StartedAt.In(loadLocation(u.Tz)), int(a.Intensity)), keyboard(
-			[]models.InlineKeyboardButton{
-				{Text: "Тот же", CallbackData: painSameData},
-				{Text: "Новый", CallbackData: painNewPrefix + strconv.FormatInt(started.Unix(), 10)},
-			},
-		))
+	c, ongoing, err := activeCard(ctx, q, u, started)
+	if err != nil {
+		b.log.Warn("pain: active attack", "err", err)
+	}
+
+	if ongoing {
+		b.sendCard(ctx, m.Chat.ID, c, painOngoingLead, []models.InlineKeyboardButton{
+			{Text: "Это новый приступ", CallbackData: painNewPrefix + strconv.FormatInt(started.Unix(), 10)},
+		})
 
 		return
 	}
 
-	if !errors.Is(err, pgx.ErrNoRows) {
-		b.log.Warn("pain: active attack", "err", err)
-	}
-
 	b.sendSticker(ctx, m.Chat.ID, moodMedium)
 	b.send(ctx, m.Chat.ID, painAskText, scaleKeyboard(started))
+}
+
+// activeCard — карточка приступа, который идёт в момент now.
+func activeCard(ctx context.Context, q *db.Queries, u db.User, now time.Time) (c card, ongoing bool, err error) {
+	a, err := q.ActiveAttack(ctx, db.ActiveAttackParams{UserID: u.ID, Since: now.Add(-diary.ActiveWindow)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return c, false, nil
+	}
+
+	if err != nil {
+		return c, false, err
+	}
+
+	c, err = loadCard(ctx, q, u, a.ID, time.Now().UTC())
+
+	return c, err == nil, err
 }
 
 // onPain — кнопки силы, «Тот же» и «Новый».
@@ -112,25 +124,23 @@ func (b *Bot) onPain(ctx context.Context, api *tgbot.Bot, u *models.Update) {
 	}
 }
 
-// recordPain создаёт идущий приступ и вопрос «прошло?» через 2 часа, затем спрашивает о лекарстве.
+// recordPain создаёт идущий приступ и вопрос «как голова?» через 2 часа. Сообщение становится карточкой
+// приступа и сразу спрашивает о лекарстве.
 func (b *Bot) recordPain(ctx context.Context, cq *models.CallbackQuery, n int16, started time.Time) {
-	var (
-		a    db.Attack
-		meds []db.Medication
-		usr  db.User
-	)
+	var c card
 
 	err := b.inTx(ctx, func(q *db.Queries) error {
-		var err error
-		if usr, err = q.GetUser(ctx, cq.From.ID); err != nil {
+		usr, err := q.GetUser(ctx, cq.From.ID)
+		if err != nil {
 			return err
 		}
 
-		if a, err = b.ensureAttack(ctx, q, usr, n, started); err != nil {
+		a, err := b.ensureAttack(ctx, q, usr, n, started)
+		if err != nil {
 			return err
 		}
 
-		meds, err = q.ListMedications(ctx, usr.ID)
+		c, err = loadCard(ctx, q, usr, a.ID, time.Now().UTC())
 
 		return err
 	})
@@ -141,8 +151,7 @@ func (b *Bot) recordPain(ctx context.Context, cq *models.CallbackQuery, n int16,
 		return
 	}
 
-	text := painRecorded(a.StartedAt.In(loadLocation(usr.Tz)), int(a.Intensity))
-	b.editOrSend(ctx, cq, text, b.medKeyboard(a.ID, meds))
+	b.showCard(ctx, cq, c, cardMeds)
 }
 
 // ensureAttack — приступ с этим началом; если его ещё нет, создаёт его и вопрос «прошло?».
@@ -177,91 +186,6 @@ func (b *Bot) ensureAttack(ctx context.Context, q *db.Queries, usr db.User, n in
 	return a, err
 }
 
-// medKeyboard — лекарства аптечки (кроме профилактики) по два в ряд и «Без лекарства».
-func (b *Bot) medKeyboard(attackID int64, meds []db.Medication) models.ReplyMarkup {
-	var (
-		rows [][]models.InlineKeyboardButton
-		row  []models.InlineKeyboardButton
-	)
-
-	shown := 0
-
-	for _, m := range meds {
-		if m.Archived || m.Class == medPreventive || shown == maxMedButtons {
-			continue
-		}
-
-		shown++
-
-		row = append(row, models.InlineKeyboardButton{Text: m.Name, CallbackData: painMedData(attackID, m.ID)})
-		if len(row) == 2 {
-			rows = append(rows, row)
-			row = nil
-		}
-	}
-
-	rows = append(rows, row, []models.InlineKeyboardButton{{Text: painNoMed, CallbackData: painMedData(attackID, 0)}})
-	if shown == 0 {
-		rows = append(rows, b.webAppButton("Добавить в аптечку", "kit"))
-	}
-
-	return keyboard(rows...)
-}
-
-// onPainMed — выбор лекарства: приём к приступу, стикер и «через 2 часа спрошу».
-func (b *Bot) onPainMed(ctx context.Context, api *tgbot.Bot, u *models.Update) {
-	cq := u.CallbackQuery
-	_, _ = api.AnswerCallbackQuery(ctx, &tgbot.AnswerCallbackQueryParams{CallbackQueryID: cq.ID})
-
-	attackID, medID, ok := parsePainMed(cq.Data)
-	if !ok {
-		return
-	}
-
-	q := db.New(b.pool)
-
-	usr, err := q.GetUser(ctx, cq.From.ID)
-	if err != nil {
-		b.log.Error("pain med: user", "err", err)
-		return
-	}
-
-	a, err := q.GetAttack(ctx, db.GetAttackParams{ID: attackID, UserID: usr.ID})
-	if err != nil {
-		b.editOrSend(ctx, cq, checkGoneReply, nil)
-		return
-	}
-
-	loc := loadLocation(usr.Tz)
-	now := time.Now().UTC()
-
-	var name string
-
-	err = b.inTx(ctx, func(q *db.Queries) error {
-		var err error
-
-		name, err = b.takeMed(ctx, q, usr, attackID, medID, now)
-
-		return err
-	})
-	if err != nil {
-		b.log.Error("pain med: intake", "err", err)
-		b.editOrSend(ctx, cq, "Не получилось записать лекарство. Отметьте его в дневнике.", nil)
-
-		return
-	}
-
-	b.editOrSend(ctx, cq, painSummary(a.StartedAt.In(loc), int(a.Intensity), name), nil)
-
-	mood := moodSleep
-	if name != "" {
-		mood = moodPill
-	}
-
-	b.sendSticker(ctx, cq.From.ID, mood)
-	b.send(ctx, cq.From.ID, painMedReply(name, now.In(loc)), nil)
-}
-
 // takeMed записывает приём к приступу без вопроса «помогло?»: через 2 часа спросим о приступе.
 // Возвращает название лекарства, пустое — без лекарства.
 func (b *Bot) takeMed(ctx context.Context, q *db.Queries, usr db.User, attackID, medID int64, now time.Time) (string, error) {
@@ -279,156 +203,6 @@ func (b *Bot) takeMed(ctx context.Context, q *db.Queries, usr db.User, attackID,
 	})
 
 	return m.Name, err
-}
-
-// attackCheck — «Прошло 2 часа. Как голова?», если приступ ещё идёт.
-func (b *Bot) attackCheck(ctx context.Context, r db.Reminder, p *tgbot.SendMessageParams) error {
-	if r.AttackID == nil {
-		return errSkip
-	}
-
-	a, err := db.New(b.pool).GetAttack(ctx, db.GetAttackParams{ID: *r.AttackID, UserID: r.UserID})
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && journal.Over(a) {
-		return errSkip
-	}
-
-	if err != nil {
-		return err
-	}
-
-	p.Text = checkText(r.NextFireAt.Sub(a.StartedAt))
-	p.ReplyMarkup = keyboard(
-		[]models.InlineKeyboardButton{
-			{Text: "Прошло", CallbackData: checkData(checkEnd, a.ID)},
-			{Text: "Ещё болит", CallbackData: checkData(checkStill, a.ID)},
-		},
-		b.webAppButton("Подробнее в дневнике", "record-"+itoa(a.ID)),
-	)
-
-	return nil
-}
-
-// onCheck — ответы «Прошло» и «Ещё болит» на вопрос через 2 часа.
-func (b *Bot) onCheck(ctx context.Context, api *tgbot.Bot, u *models.Update) {
-	cq := u.CallbackQuery
-	_, _ = api.AnswerCallbackQuery(ctx, &tgbot.AnswerCallbackQueryParams{CallbackQueryID: cq.ID})
-
-	answer, attackID, ok := parseCheck(cq.Data)
-	if !ok {
-		return
-	}
-
-	q := db.New(b.pool)
-
-	usr, err := q.GetUser(ctx, cq.From.ID)
-	if err != nil {
-		b.log.Error("attack check: user", "err", err)
-		return
-	}
-
-	a, err := q.GetAttack(ctx, db.GetAttackParams{ID: attackID, UserID: usr.ID})
-	if err != nil || journal.Over(a) {
-		b.dropButtons(ctx, cq)
-		b.send(ctx, cq.From.ID, checkGoneReply, nil)
-
-		return
-	}
-
-	b.dropButtons(ctx, cq)
-
-	if answer == checkEnd {
-		b.endFromCheck(ctx, q, usr, a)
-		return
-	}
-
-	b.stillFromCheck(ctx, q, usr, a)
-}
-
-// endFromCheck закрывает приступ и спрашивает «помогло?» о недавних приёмах без ответа.
-func (b *Bot) endFromCheck(ctx context.Context, q *db.Queries, usr db.User, a db.Attack) {
-	now := time.Now().UTC()
-
-	ended, err := journal.Finish(ctx, q, a, now)
-	if err != nil {
-		b.log.Error("attack check: end", "err", err)
-		b.send(ctx, usr.ID, "Не получилось сохранить. Отметьте конец приступа в дневнике.", nil)
-
-		return
-	}
-
-	if !ended {
-		b.send(ctx, usr.ID, checkGoneReply, nil)
-		return
-	}
-
-	b.sendSticker(ctx, usr.ID, moodNoPain)
-	b.send(ctx, usr.ID, checkEndReply(now.In(loadLocation(usr.Tz)), now.Sub(a.StartedAt)), nil)
-	b.askRelief(ctx, q, usr, a.ID, now)
-}
-
-// reliefPending — приёмы приступа без ответа «помогло?», принятые не раньше reliefWindow до now.
-func reliefPending(ctx context.Context, q *db.Queries, attackID int64, now time.Time) ([]db.ListIntakesByAttacksRow, error) {
-	intakes, err := q.ListIntakesByAttacks(ctx, []int64{attackID})
-	if err != nil {
-		return nil, err
-	}
-
-	return slices.DeleteFunc(intakes, func(i db.ListIntakesByAttacksRow) bool {
-		return i.Relief != nil || i.MedicationKind == medPreventive || now.Sub(i.TakenAt) > reliefWindow
-	}), nil
-}
-
-// askRelief задаёт обычный вопрос «Помогло?» о недавних приёмах закончившегося приступа. То, что боль
-// прошла, ещё не значит, что помогло лекарство: эффект записывает только ответ пользователя.
-func (b *Bot) askRelief(ctx context.Context, q *db.Queries, usr db.User, attackID int64, now time.Time) {
-	intakes, err := reliefPending(ctx, q, attackID, now)
-	if err != nil {
-		b.log.Warn("attack check: intakes", "err", err)
-		return
-	}
-
-	for _, i := range intakes {
-		b.send(ctx, usr.ID, followupText(i.MedicationName, i.Dose, i.TakenAt.In(loadLocation(usr.Tz))), reliefKeyboard(i.ID))
-
-		// Вопрос из расписания о том же приёме больше не нужен.
-		if err := q.DisableIntakeFollowup(ctx, &i.ID); err != nil {
-			b.log.Warn("attack check: followup", "err", err)
-		}
-	}
-}
-
-// stillFromCheck — «Ещё болит»: спросить ещё раз через 2 часа, если приступ не слишком долгий.
-func (b *Bot) stillFromCheck(ctx context.Context, q *db.Queries, usr db.User, a db.Attack) {
-	quiet := keyboard(b.webAppButton("Тихий режим", "quiet"))
-	now := time.Now().UTC()
-
-	if err := q.TouchAttack(ctx, db.TouchAttackParams{ID: a.ID, At: now}); err != nil {
-		b.log.Warn("attack check: touch", "err", err)
-	}
-
-	if now.Sub(a.StartedAt) >= attackCheckMaxAge {
-		b.send(ctx, usr.ID, checkLongReply, quiet)
-		return
-	}
-
-	_, err := q.CreateOneShotReminder(ctx, db.CreateOneShotReminderParams{
-		UserID: usr.ID, Kind: kindAttackCheck, Tz: usr.Tz, AttackID: &a.ID, NextFireAt: now.Add(attackCheckDelay),
-	})
-	if err != nil {
-		b.log.Error("attack check: again", "err", err)
-		b.send(ctx, usr.ID, checkLongReply, quiet)
-
-		return
-	}
-
-	b.send(ctx, usr.ID, checkStillReply, quiet)
-}
-
-// dropButtons убирает кнопки у сообщения с вопросом: текст вопроса остаётся в истории.
-func (b *Bot) dropButtons(ctx context.Context, cq *models.CallbackQuery) {
-	if msg := cq.Message.Message; msg != nil {
-		_, _ = b.api.EditMessageReplyMarkup(ctx, &tgbot.EditMessageReplyMarkupParams{ChatID: msg.Chat.ID, MessageID: msg.ID})
-	}
 }
 
 // inTx выполняет fn в транзакции.

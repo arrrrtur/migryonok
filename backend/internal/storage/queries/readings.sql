@@ -37,3 +37,6 @@ SELECT r.attack_id, r.at, r.intensity FROM attack_readings r JOIN attacks a ON a
 WHERE r.attack_id = ANY(@attack_ids::bigint[]) AND r.at >= a.started_at
   AND (a.ended_at IS NULL OR a.end_unknown OR r.at <= a.ended_at)
 ORDER BY r.at, r.id;
+
+-- name: LastReading :one
+SELECT * FROM attack_readings WHERE attack_id = @attack_id ORDER BY at DESC, id DESC LIMIT 1;

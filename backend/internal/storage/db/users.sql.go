@@ -35,7 +35,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id int64) error {
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure, track_cycle, notify_checkin_factors, missed_asked_through, bot_blocked_at, consent_version, consent_at FROM users WHERE id = $1
+SELECT id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure, track_cycle, notify_checkin_factors, missed_asked_through, bot_blocked_at, consent_version, consent_at, checkin_time_offered_on FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
@@ -59,6 +59,7 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 		&i.BotBlockedAt,
 		&i.ConsentVersion,
 		&i.ConsentAt,
+		&i.CheckinTimeOfferedOn,
 	)
 	return i, err
 }
@@ -84,6 +85,20 @@ type SetBotBlockedParams struct {
 
 func (q *Queries) SetBotBlocked(ctx context.Context, arg SetBotBlockedParams) error {
 	_, err := q.db.Exec(ctx, setBotBlocked, arg.BlockedAt, arg.ID)
+	return err
+}
+
+const setCheckinTimeOffered = `-- name: SetCheckinTimeOffered :exec
+UPDATE users SET checkin_time_offered_on = $1::date, updated_at = now() WHERE id = $2
+`
+
+type SetCheckinTimeOfferedParams struct {
+	OfferedOn time.Time `json:"offered_on"`
+	ID        int64     `json:"id"`
+}
+
+func (q *Queries) SetCheckinTimeOffered(ctx context.Context, arg SetCheckinTimeOfferedParams) error {
+	_, err := q.db.Exec(ctx, setCheckinTimeOffered, arg.OfferedOn, arg.ID)
 	return err
 }
 
@@ -210,7 +225,7 @@ SET first_name = EXCLUDED.first_name,
     username   = EXCLUDED.username,
     locale     = EXCLUDED.locale,
     updated_at = now()
-RETURNING id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure, track_cycle, notify_checkin_factors, missed_asked_through, bot_blocked_at, consent_version, consent_at
+RETURNING id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure, track_cycle, notify_checkin_factors, missed_asked_through, bot_blocked_at, consent_version, consent_at, checkin_time_offered_on
 `
 
 type UpsertUserParams struct {
@@ -250,6 +265,7 @@ func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (User, e
 		&i.BotBlockedAt,
 		&i.ConsentVersion,
 		&i.ConsentAt,
+		&i.CheckinTimeOfferedOn,
 	)
 	return i, err
 }

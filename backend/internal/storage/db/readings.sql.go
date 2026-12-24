@@ -40,6 +40,25 @@ func (q *Queries) CreateReading(ctx context.Context, arg CreateReadingParams) (i
 	return result.RowsAffected(), nil
 }
 
+const lastReading = `-- name: LastReading :one
+SELECT id, attack_id, at, local_date, intensity, client_id, created_at FROM attack_readings WHERE attack_id = $1 ORDER BY at DESC, id DESC LIMIT 1
+`
+
+func (q *Queries) LastReading(ctx context.Context, attackID int64) (AttackReading, error) {
+	row := q.db.QueryRow(ctx, lastReading, attackID)
+	var i AttackReading
+	err := row.Scan(
+		&i.ID,
+		&i.AttackID,
+		&i.At,
+		&i.LocalDate,
+		&i.Intensity,
+		&i.ClientID,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const lastReadingBefore = `-- name: LastReadingBefore :one
 SELECT id, attack_id, at, local_date, intensity, client_id, created_at FROM attack_readings WHERE attack_id = $1 AND at <= $2 ORDER BY at DESC, id DESC LIMIT 1
 `

@@ -55,22 +55,25 @@ func keyboard(rows ...[]models.InlineKeyboardButton) models.ReplyMarkup {
 	return &models.InlineKeyboardMarkup{InlineKeyboard: out}
 }
 
+// sentHook — что сделать после успешной отправки сообщения.
+type sentHook func(ctx context.Context, messageID int)
+
 // SendReminder реализует reminders.Sender.
 func (b *Bot) SendReminder(ctx context.Context, r db.Reminder) error {
 	p := &tgbot.SendMessageParams{ChatID: r.UserID}
 
 	var (
 		err       error
-		afterSend func(context.Context) // что сделать после успешной отправки
+		afterSend sentHook
 	)
 
 	switch r.Kind {
-	case "daily_checkin":
+	case kindDailyCheckin:
 		afterSend, err = b.checkin(ctx, r, p)
 	case "med_followup":
 		err = b.followup(ctx, r, p)
 	case "rest_check":
-		err = b.restCheck(ctx, r, p)
+		afterSend, err = b.attackQuestion(ctx, r, p, func(db.Attack) string { return "Прошёл час. Как вы?" })
 	case "weekly_summary":
 		err = b.weekly(ctx, r, p)
 	case "preventive_med":
@@ -78,7 +81,9 @@ func (b *Bot) SendReminder(ctx context.Context, r db.Reminder) error {
 	case "visit_prep":
 		err = b.visitPrep(ctx, r, p)
 	case kindAttackCheck:
-		err = b.attackCheck(ctx, r, p)
+		afterSend, err = b.attackQuestion(ctx, r, p, func(a db.Attack) string {
+			return checkText(r.NextFireAt.Sub(a.StartedAt))
+		})
 	default:
 		p.Text = "Напоминание от Мигрёнка"
 	}
@@ -87,7 +92,7 @@ func (b *Bot) SendReminder(ctx context.Context, r db.Reminder) error {
 		return err // в том числе errSkip: сообщение неактуально
 	}
 
-	_, err = b.api.SendMessage(ctx, p)
+	m, err := b.api.SendMessage(ctx, p)
 
 	switch {
 	case errors.Is(err, tgbot.ErrorForbidden):
@@ -95,7 +100,7 @@ func (b *Bot) SendReminder(ctx context.Context, r db.Reminder) error {
 	case err != nil && maybeDelivered(err):
 		return fmt.Errorf("%w: %w", reminders.ErrUncertain, err)
 	case err == nil && afterSend != nil:
-		afterSend(ctx)
+		afterSend(ctx, m.ID)
 	}
 
 	return err
@@ -111,129 +116,6 @@ func maybeDelivered(err error) bool {
 	_, transport := errors.AsType[*url.Error](err)
 
 	return transport || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.ErrUnexpectedEOF)
-}
-
-// checkin — «Как голова сегодня?» за дату срабатывания в зоне напоминания. Если перед ней
-// 2+ пустых дня, вместо него — вопрос о пропущенных днях (то же одно сообщение в день).
-// Если за день уже записан приступ, спрашивать не о чем: сообщение не отправляется.
-func (b *Bot) checkin(ctx context.Context, r db.Reminder, p *tgbot.SendMessageParams) (func(context.Context), error) {
-	loc := loadLocation(r.Tz)
-	day := diary.LocalDate(r.NextFireAt, loc)
-
-	_, found, err := b.dayAttack(ctx, r.UserID, day)
-	if err != nil {
-		b.log.Warn("checkin: day attack", "err", err) // не знаем — спрашиваем как обычно
-	}
-
-	if found {
-		return nil, errSkip
-	}
-
-	if from, to, ok := b.missedRange(ctx, r.UserID, day, loc); ok {
-		return b.missedQuestion(r.UserID, from, to, p), nil
-	}
-
-	p.Text = "Как голова сегодня?"
-	p.ReplyMarkup = keyboard(b.todayRows(day)...)
-
-	return nil, nil
-}
-
-// dayAttack — первый приступ за локальную дату day.
-func (b *Bot) dayAttack(ctx context.Context, userID int64, day time.Time) (db.Attack, bool, error) {
-	as, err := db.New(b.pool).ListAttacksByDates(ctx, db.ListAttacksByDatesParams{UserID: userID, FromDate: day, ToDate: day})
-	if err != nil || len(as) == 0 {
-		return db.Attack{}, false, err
-	}
-
-	return as[0].Attack, true, nil
-}
-
-// todayRows — кнопки ответа «Не болит / Немного / Сильно» за day и «Записать подробно».
-func (b *Bot) todayRows(day time.Time) [][]models.InlineKeyboardButton {
-	return [][]models.InlineKeyboardButton{
-		{
-			{Text: "Не болит", CallbackData: checkinData(answerNone, day)},
-			{Text: "Немного", CallbackData: checkinData(answerMild, day)},
-			{Text: "Сильно", CallbackData: checkinData(answerStrong, day)},
-		},
-		b.webAppButton("Записать подробно", "record"),
-	}
-}
-
-func (b *Bot) onCheckin(ctx context.Context, api *tgbot.Bot, u *models.Update) {
-	cq := u.CallbackQuery
-	_, _ = api.AnswerCallbackQuery(ctx, &tgbot.AnswerCallbackQueryParams{CallbackQueryID: cq.ID})
-
-	answer, day, ok := parseCheckin(cq.Data)
-	if !ok {
-		return
-	}
-
-	q := db.New(b.pool)
-
-	if answer == answerNone && b.replyPainDay(ctx, cq, q, day) {
-		return
-	}
-
-	err := q.UpsertDayLog(ctx, db.UpsertDayLogParams{UserID: cq.From.ID, LocalDate: day, HadHeadache: answer != answerNone})
-	if err != nil {
-		b.log.Error("checkin", "err", err)
-		b.editOrSend(ctx, cq, "Не получилось записать ответ. Откройте дневник, чтобы отметить день.", nil)
-
-		return
-	}
-
-	if answer == answerNone {
-		b.onCheckinNone(ctx, cq, q, day)
-		return
-	}
-
-	var quiet []models.InlineKeyboardButton
-	if answer == answerStrong {
-		quiet = b.webAppButton("Тихий режим", "quiet")
-	}
-
-	b.editOrSend(ctx, cq, checkinReply(answer, 0), keyboard(b.webAppButton("Записать подробно", "record"), quiet))
-}
-
-// replyPainDay — «Не болит» за день, где уже записан приступ: день не перезаписываем, честно
-// говорим, что приступ есть. false — приступа нет (или его не удалось проверить), ответ обычный.
-func (b *Bot) replyPainDay(ctx context.Context, cq *models.CallbackQuery, q *db.Queries, day time.Time) bool {
-	a, found, err := b.dayAttack(ctx, cq.From.ID, day)
-	if err != nil {
-		b.log.Warn("checkin: day attack", "err", err)
-	}
-
-	if !found {
-		return false
-	}
-
-	tz := a.Tz
-	if u, err := q.GetUser(ctx, cq.From.ID); err == nil {
-		tz = u.Tz
-	}
-
-	b.editOrSend(ctx, cq, checkinPainDay(a.StartedAt.In(loadLocation(tz)), int(a.Intensity)), keyboard(b.webAppButton("Открыть календарь", "calendar")))
-
-	return true
-}
-
-// onCheckinNone — «Не болит»: серия без боли и, если не выключено, вопрос о сне.
-func (b *Bot) onCheckinNone(ctx context.Context, cq *models.CallbackQuery, q *db.Queries, day time.Time) {
-	u, err := q.GetUser(ctx, cq.From.ID)
-	if err != nil {
-		b.editOrSend(ctx, cq, checkinReply(answerNone, 0), nil)
-		return
-	}
-
-	text := checkinReply(answerNone, b.streak(ctx, q, u))
-	if !u.NotifyCheckinFactors {
-		b.editOrSend(ctx, cq, text, nil)
-		return
-	}
-
-	b.editOrSend(ctx, cq, text+"\n\n"+sleepQuestion, sleepKeyboard(day))
 }
 
 // streak — дней без боли подряд на сегодня (как на главной Mini App).

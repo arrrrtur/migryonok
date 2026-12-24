@@ -27,7 +27,7 @@ type remindersJSON struct {
 	WeeklySummary toggleJSON `json:"weekly_summary"`
 	MedFollowup   toggleJSON `json:"med_followup"`
 	Pressure      toggleJSON `json:"pressure"`
-	// CheckinFactors — вопросы о сне и стрессе после «Не болит» в вечернем чек-ине.
+	// CheckinFactors — вопросы о сне и стрессе после «Не болела» в вечернем чек-ине.
 	CheckinFactors toggleJSON `json:"checkin_factors"`
 	// NextCheckinAt — ближайшая отправка вопроса в UTC; nil, если выключен.
 	NextCheckinAt *time.Time `json:"next_checkin_at"`

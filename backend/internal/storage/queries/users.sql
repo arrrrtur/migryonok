@@ -58,3 +58,6 @@ WHERE id = @id AND bot_blocked_at IS NOT NULL;
 -- Согласие со старым текстом не заменяет согласия с новым.
 UPDATE users SET consent_version = @version::smallint, consent_at = @at::timestamptz, updated_at = now()
 WHERE id = @id AND coalesce(consent_version, 0) < @version::smallint;
+
+-- name: SetCheckinTimeOffered :exec
+UPDATE users SET checkin_time_offered_on = @offered_on::date, updated_at = now() WHERE id = @id;
