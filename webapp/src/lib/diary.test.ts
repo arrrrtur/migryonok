@@ -3,7 +3,7 @@ import { DateTime } from 'luxon';
 import type { Attack, Medication } from '../api/types';
 import { earlierAttacks, MOCK_TZ, mockMedications, mockTriggers, novemberAttacks } from '../mock/data';
 import {
-  computeCalendar, computeInsights, computeToday, cycleShare, filled, pillWarning, type DiaryInput,
+  computeCalendar, computeInsights, computeReport, computeToday, cycleShare, filled, pillWarning, type DiaryInput,
 } from './diary';
 
 function toAttack(s: (typeof novemberAttacks)[number], i: number): Attack {
@@ -149,5 +149,58 @@ describe('приступы около начала месячных (−2…+3)'
     expect(computeCalendar(d, '2026-11').days.filter((x) => x.cycle_start).map((x) => x.date)).toEqual(['2026-11-15']);
     // Ноябрь макета: 16-е и 17-е попадают в окно 13–18 ноября.
     expect(computeInsights(d).cycle).toMatchObject({ in_window: 2, starts: 1 });
+  });
+});
+
+describe('отчёт врачу', () => {
+  // Те же примеры, что в backend/internal/diary/report_test.go.
+  const at = (day: string, over: Partial<Attack> = {}): Attack => ({
+    ...toAttack(novemberAttacks[0], 1), id: Number(day.slice(5).replace('-', '')), local_date: day, last_date: day,
+    started_at: `${day}T09:00:00.000Z`, ended_at: `${day}T10:00:00.000Z`, intakes: [], trigger_ids: [], ...over,
+  });
+  const took = (day: string, relief: 'full' | null) => ({
+    id: 1, attack_id: 1, medication_id: 1, medication_name: 'Суматриптан', dose: '', qty: 1, taken_at: `${day}T09:10:00.000Z`, relief,
+  });
+  const d: DiaryInput = {
+    attacks: [
+      at('2026-10-20', { intensity: 8, last_date: '2026-10-21', intakes: [took('2026-10-20', 'full'), took('2026-10-20', null)] }),
+      at('2026-11-05', { intensity: 4 }),
+    ],
+    medications: mockMedications, triggers: mockTriggers, today: '2026-11-29', since: '2026-10-15', painFreeDays: new Set(['2026-11-06']),
+  };
+
+  it('итоги с начала дневника, месяцы и лекарства', () => {
+    const r = computeReport(d, '3m');
+    expect(r).toMatchObject({
+      from: '2026-10-15', to: '2026-11-29', days: 45, filled_days: 4, pain_days: 3, med_days: 1, attacks_count: 2,
+      pain_days_per_month: 2, avg_intensity: 6.7,
+      months: [{ month: '2026-10', pain_days: 2, med_days: 1 }, { month: '2026-11', pain_days: 1, med_days: 0 }],
+      medicines: [{ medication: 'Суматриптан', days: 1, intakes: 2, helped: 1, partial: 0, answered: 1 }],
+    });
+    expect(r.calendar).toHaveLength(46);
+    expect(r.calendar[22]).toEqual({ date: '2026-11-06', state: 'free', intensity: null });
+    expect(r.recent_attacks[0].local_date).toBe('2026-11-05');
+  });
+
+  it('две недели дневника: среднего на месяц нет', () => {
+    const r = computeReport({ ...d, attacks: [], since: '2026-11-16' }, '1y');
+    expect(r.pain_days_per_month).toBeNull();
+    expect(r.calendar).toHaveLength(14);
+  });
+});
+
+describe('порог шкалы обезболивающих', () => {
+  const kit = (kinds: Medication['kind'][]) => kinds.map((kind, i) => ({ ...mockMedications[0], id: i + 1, kind }));
+  const loose = (id: number) => [{
+    tz: MOCK_TZ,
+    intake: { id: 1, attack_id: null, medication_id: id, medication_name: '', dose: '', qty: 1, taken_at: '2026-11-10T09:00:00Z', relief: null },
+  }];
+  it.each([
+    ['приёмов нет, триптан в аптечке', [], 10],
+    ['принят только ибупрофен', loose(1), 15],
+    ['принят триптан', loose(2), 10],
+  ])('%s', (_, l, want) => {
+    const d = { ...input('2026-11-29', kit(['nsaid', 'triptan'])), attacks: [], loose: l };
+    expect(computeToday(d).pill_days.limit).toBe(want);
   });
 });

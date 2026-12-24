@@ -1,6 +1,6 @@
 import { deviceTimezone, isMock, rawInitData } from '../telegram/init';
 import type {
-  Attack, AttackInput, AttackPatch, CalendarMonth, DoctorLinkState, ErrorReport, Insights, Intake, IntakeInput, Me,
+  Attack, AttackInput, AttackPatch, CalendarMonth, DoctorLinkState, DoctorReport, ErrorReport, Insights, Intake, IntakeInput, Me,
   Medication, MedicationInput, MedReminderInput, MidasResult, MidasState, OnboardingInput, Period,
   ReadingInput, Relief, ReminderPatch, ReminderSettings, Today, Trigger, VisitQuestion, VisitState,
 } from './types';
@@ -112,7 +112,10 @@ export const api = {
 
   calendar: (month: string) => request<CalendarMonth>('GET', '/calendar' + q({ month })),
   insights: () => request<Insights>('GET', '/insights'),
+  report: (period: Period) => request<DoctorReport>('GET', '/report' + q({ period })),
   reportPdf: (period: Period) => request<void>('POST', '/reports/pdf', { period }, REPORT_TIMEOUT_MS),
+  /** Таблицы приступов, приёмов и дней в чат с ботом. */
+  reportCsv: (period: Period) => request<void>('POST', '/reports/csv', { period }, REPORT_TIMEOUT_MS),
   /** Ставит или снимает отметку «месячные начались» на локальную дату. */
   setCycleStart: (date: string, on: boolean) => request<void>(on ? 'PUT' : 'DELETE', `/cycle/starts/${date}`),
   setPainFree: (date: string, on: boolean) => request<void>(on ? 'PUT' : 'DELETE', `/days/${date}/pain-free`),
@@ -129,7 +132,7 @@ export const api = {
   clearDoneQuestions: () => request<void>('DELETE', '/visit/questions'),
 
   doctorLink: () => request<DoctorLinkState>('GET', '/doctor-link'),
-  createDoctorLink: () => request<DoctorLinkState>('POST', '/doctor-link'),
+  createDoctorLink: (period: Period) => request<DoctorLinkState>('POST', '/doctor-link', { period }),
   revokeDoctorLink: () => request<void>('DELETE', '/doctor-link'),
 
   /** Ошибка приложения для журнала сервера: без данных дневника (lib/errorLog). */

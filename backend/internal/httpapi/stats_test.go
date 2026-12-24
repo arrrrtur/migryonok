@@ -65,12 +65,12 @@ func TestStatsAndReport(t *testing.T) {
 	// Отчёт: PDF уходит боту, повтор в течение 30 с — 429.
 	c.do(http.MethodPost, "/reports/pdf", map[string]any{"period": "3m"}, http.StatusNoContent, nil)
 
-	if len(c.reports.sent) != 1 || !bytes.HasPrefix(c.reports.sent[0], []byte("%PDF-")) {
+	if len(c.reports.sent) != 1 || !bytes.HasPrefix(c.reports.sent[0][0].Data, []byte("%PDF-")) {
 		t.Fatalf("report not sent: %d", len(c.reports.sent))
 	}
 
 	if dir := os.Getenv("REPORT_OUT"); dir != "" {
-		_ = os.WriteFile(dir+"/report.pdf", c.reports.sent[0], 0o600)
+		_ = os.WriteFile(dir+"/report.pdf", c.reports.sent[0][0].Data, 0o600)
 	}
 
 	c.do(http.MethodPost, "/reports/pdf", map[string]any{"period": "3m"}, http.StatusTooManyRequests, nil)

@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -9,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/arrrrtur/migryonok/backend/internal/diary"
 	"github.com/arrrrtur/migryonok/backend/internal/doctorlink"
 	"github.com/arrrrtur/migryonok/backend/internal/report"
 	"github.com/arrrrtur/migryonok/backend/internal/storage/db"
@@ -16,7 +19,9 @@ import (
 
 type linkJSON struct {
 	// URL — полный адрес, если известен адрес сервиса (WEBAPP_URL), иначе путь /d/<токен>.
+	// Пустой — ключ сервера сменился: ссылка работает, но показать её снова нельзя.
 	URL       string    `json:"url"`
+	Period    string    `json:"period"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
@@ -24,13 +29,15 @@ type linkStateJSON struct {
 	Link *linkJSON `json:"link"`
 }
 
-func (s *Server) linkKey() doctorlink.Key { return doctorlink.DeriveKey(s.BotToken) }
+func (s *Server) linkKeys() doctorlink.Keys { return doctorlink.NewKeys(s.BotToken, s.LinkSecret) }
 
 func (s *Server) linkJSON(l db.DoctorLink) *linkJSON {
-	return &linkJSON{
-		URL:       strings.TrimRight(s.PublicURL, "/") + doctorlink.Path(s.linkKey().Token(l.TokenSalt)),
-		ExpiresAt: l.ExpiresAt,
+	out := &linkJSON{Period: l.Period, ExpiresAt: l.ExpiresAt}
+	if token, ok := s.linkKeys().Token(l.KeyVersion, l.TokenSalt, l.TokenHash); ok {
+		out.URL = strings.TrimRight(s.PublicURL, "/") + doctorlink.Path(token)
 	}
+
+	return out
 }
 
 func (s *Server) getDoctorLink(w http.ResponseWriter, r *http.Request) {
@@ -56,7 +63,27 @@ func (s *Server) postDoctorLink(w http.ResponseWriter, r *http.Request) {
 	uid := userID(ctx)
 	now := s.Now().UTC()
 
-	salt, _, hash, err := s.linkKey().New()
+	var in struct {
+		Period string `json:"period"`
+	}
+	// Приложения, открытые до обновления, присылают пустое тело.
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "bad json")
+		return
+	}
+
+	if in.Period == "" {
+		in.Period = doctorlink.DefaultPeriod
+	}
+
+	if _, _, err := diary.PeriodWindow(now, in.Period); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, badPeriod)
+		return
+	}
+
+	keys := s.linkKeys()
+
+	salt, _, hash, err := keys.New()
 	if err != nil {
 		s.fail(w, r, "doctor link token", err)
 		return
@@ -72,7 +99,7 @@ func (s *Server) postDoctorLink(w http.ResponseWriter, r *http.Request) {
 		var err error
 
 		l, err = q.CreateDoctorLink(ctx, db.CreateDoctorLinkParams{
-			UserID: uid, TokenSalt: salt, TokenHash: hash, Period: doctorlink.Period,
+			UserID: uid, TokenSalt: salt, TokenHash: hash, KeyVersion: keys.Current, Period: in.Period,
 			CreatedAt: now, ExpiresAt: now.Add(doctorlink.TTL),
 		})
 

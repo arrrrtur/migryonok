@@ -6,7 +6,7 @@ import { readLocal, writeLocal } from './store';
 
 const KEY = 'mg.cache';
 /** Ссылку врачу (doctor-link) не храним: по ней отчёт открывается без входа. */
-const KINDS = new Set(['me', 'medications', 'triggers', 'today', 'calendar', 'attack', 'insights', 'reminders', 'midas', 'visit']);
+const KINDS = new Set(['me', 'medications', 'triggers', 'today', 'calendar', 'attack', 'insights', 'report', 'reminders', 'midas', 'visit']);
 /** Обязательные для запуска; остальное — самые свежие, не больше MAX_EXTRA. */
 const CORE = new Set(['me', 'medications', 'triggers', 'today']);
 const MAX_EXTRA = 24;

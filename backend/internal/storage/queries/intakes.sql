@@ -55,3 +55,12 @@ WHERE i.user_id = @user_id AND i.local_date BETWEEN @from_date AND @to_date;
 SELECT i.local_date, m.name, i.dose, i.relief, m.class AS kind
 FROM med_intakes i JOIN medications m ON m.id = i.medication_id
 WHERE i.user_id = @user_id AND i.local_date BETWEEN @from_date AND @to_date;
+
+-- name: ReportIntakes :many
+-- Приёмы периода с названием лекарства и началом приступа: для таблицы врачу.
+SELECT i.taken_at, i.tz, i.local_date, m.name, i.dose, i.qty, m.class AS kind, i.relief, a.started_at AS attack_started_at
+FROM med_intakes i
+JOIN medications m ON m.id = i.medication_id
+LEFT JOIN attacks a ON a.id = i.attack_id
+WHERE i.user_id = @user_id AND i.local_date BETWEEN @from_date AND @to_date
+ORDER BY i.taken_at, i.id;

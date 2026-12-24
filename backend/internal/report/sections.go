@@ -3,6 +3,8 @@ package report
 import (
 	"fmt"
 	"time"
+
+	"github.com/arrrrtur/migryonok/backend/internal/diary"
 )
 
 // Prep — подготовка к приёму: MIDAS, дата приёма и вопросы к врачу.
@@ -34,74 +36,65 @@ type Section struct {
 	Note    string
 }
 
-// Sections — текстовые блоки отчёта до таблицы приступов, в порядке вывода.
-// Пустые блоки пропускаются.
-func Sections(d Data) []Section {
-	out := []Section{summarySection(d)}
+// Number — крупное число итогов с подписью.
+type Number struct {
+	Value string
+	Label string
+	// Note — уточнение под подписью.
+	Note string
+}
 
-	if !d.Prep.Empty() {
-		out = append(out, prepSection(d.Prep))
+// Numbers — четыре главных числа отчёта.
+func Numbers(r diary.Report) []Number {
+	pain := Number{
+		Value: itoa(r.PainDays), Label: plural(r.PainDays, "день с болью", "дня с болью", "дней с болью"),
+	}
+	if r.PainDaysPerMonth != nil {
+		pain.Note = "в среднем " + num(*r.PainDaysPerMonth) + " в месяц"
 	}
 
-	if len(d.PillDays) > 0 {
-		s := Section{Title: "Дни с обезболивающими"}
-		for _, m := range d.PillDays {
-			s.Lines = append(s.Lines, fmt.Sprintf("%s: %d", m.Month, m.Days))
-		}
-
-		out = append(out, s)
+	return []Number{
+		pain,
+		{Value: itoa(r.MedDays), Label: plural(r.MedDays, "день с обезболивающим", "дня с обезболивающим", "дней с обезболивающим")},
+		{Value: itoa(r.Attacks), Label: plural(r.Attacks, "приступ", "приступа", "приступов")},
+		{Value: optNum(r.AvgIntensity), Label: "средний максимум боли из 10"},
 	}
+}
 
-	if len(d.Stats.TopTriggers) > 0 {
-		s := Section{Title: "Чаще всего перед болью"}
-		for _, t := range d.Stats.TopTriggers {
-			s.Lines = append(s.Lines, fmt.Sprintf("%s — %d", t.Title, t.Count))
+// FillLine — «Заполнено 70 из 91 дня».
+func FillLine(r diary.Report) string {
+	return fmt.Sprintf("Заполнено %d из %d %s.", r.Filled, r.Days, plural(r.Days, "дня", "дней", "дней"))
+}
+
+const medsTitle = "Обезболивающие (ответ «помогло?» через 2 часа)"
+
+// MedHead — заголовки таблицы лекарств.
+var MedHead = []string{"Лекарство", "Дней", "Приёмов", "Помогло", "Частично", "Не помогло"}
+
+// MedRows — строки таблицы лекарств.
+func MedRows(r diary.Report) [][]string {
+	out := make([][]string, 0, len(r.Medicines))
+
+	for _, m := range r.Medicines {
+		row := []string{m.Medication, itoa(m.Days), itoa(m.Intakes), "—", "—", "—"}
+		if m.Answered > 0 {
+			row[3], row[4], row[5] = itoa(m.Helped), itoa(m.Partial), itoa(m.Answered-m.Helped-m.Partial)
 		}
 
-		out = append(out, s)
-	}
-
-	if len(d.Stats.Effectiveness) > 0 {
-		s := Section{Title: "Эффект лекарств (ответ «помогло?» через 2 часа)"}
-
-		for _, e := range d.Stats.Effectiveness {
-			line := fmt.Sprintf("%s — помог %d из %d", e.Medication, e.Helped, e.Total)
-			if e.Partial > 0 {
-				line += fmt.Sprintf(", частично %d", e.Partial)
-			}
-
-			s.Lines = append(s.Lines, line)
-		}
-
-		out = append(out, s)
+		out = append(out, row)
 	}
 
 	return out
 }
 
-func summarySection(d Data) Section {
-	s := d.Stats
-
-	sec := Section{Title: "Итоги периода"}
-	if s.Averaged {
-		sec.Lines = append(sec.Lines, "Дней с болью в месяц (в среднем): "+num(s.PainDaysPerMonth))
-	} else {
-		sec.Lines = append(sec.Lines, fmt.Sprintf("Дней с болью: %s за %d дн. дневника", num(s.PainDaysPerMonth), s.CoveredDays))
+// triggersSection — частые триггеры; без строк, если их не отмечали.
+func triggersSection(r diary.Report) Section {
+	s := Section{Title: "Чаще всего перед болью"}
+	for _, t := range r.TopTriggers {
+		s.Lines = append(s.Lines, fmt.Sprintf("%s: %d из %d", t.Title, t.Count, r.Attacks))
 	}
 
-	if s.PainDaysPerMonthPre != nil {
-		sec.Lines = append(sec.Lines, "  за предыдущий такой же период: "+num(*s.PainDaysPerMonthPre))
-	}
-
-	sec.Lines = append(sec.Lines, "Средняя сила боли (0–10): "+optNum(s.AvgIntensity))
-
-	if s.AvgIntensityPrev != nil {
-		sec.Lines = append(sec.Lines, "  за предыдущий такой же период: "+num(*s.AvgIntensityPrev))
-	}
-
-	sec.Lines = append(sec.Lines, fmt.Sprintf("Приступов в отчёте: %d", len(d.Attacks)))
-
-	return sec
+	return s
 }
 
 func prepSection(p Prep) Section {

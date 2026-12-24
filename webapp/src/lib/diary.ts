@@ -2,13 +2,15 @@
 // эта копия логики нужна моковому режиму и покрыта тестами на тех же примерах.
 import { DateTime } from 'luxon';
 import type {
-  Attack, CalendarMonth, CycleShare, DayPart, Fill, InsightMonth, Insights, Intake, Medication, PillWarning, Today, Trigger,
+  Attack, CalendarMonth, CycleShare, DayPart, DoctorReport, Fill, InsightMonth, Insights, Intake, Medication, Period, PillWarning, Today, Trigger,
 } from '../api/types';
 import { isOngoing, spanDays } from './span';
 
 export const TRIPTAN_LIMIT = 10;
 export const ANALGESIC_LIMIT = 15;
 
+/** Лекарства с порогом 10 дней: триптаны и комбинированные. */
+const isStrict = (m: Medication) => m.kind === 'triptan' || m.kind === 'combination';
 const isPainkiller = (m: Medication | undefined) => !!m && m.kind !== 'preventive';
 
 export interface DiaryInput {
@@ -86,7 +88,7 @@ export function pillDays(d: DiaryInput, from: string, to: string) {
     const med = byId.get(intake.medication_id);
     if (!isPainkiller(med)) continue;
     all.add(date);
-    if (med!.kind === 'triptan' || med!.kind === 'combination') strict.add(date);
+    if (isStrict(med!)) strict.add(date);
   }
   return { all, strict };
 }
@@ -128,9 +130,8 @@ export function computeToday(d: DiaryInput): Today {
   });
 
   const pills = pillDays(d, monthStart.toISODate()!, d.today);
-  const limits = d.medications
-    .filter((m) => !m.archived && isPainkiller(m) && m.monthly_limit_days)
-    .map((m) => m.monthly_limit_days!);
+  // Порог — по принятым в этом месяце лекарствам, пока приёмов нет — по аптечке (как на backend).
+  const strictKit = d.medications.some((m) => !m.archived && isStrict(m));
 
   const sorted = [...d.attacks].sort((a, b) => b.started_at.localeCompare(a.started_at));
   const active = sorted.find(isOngoing) ?? null;
@@ -140,7 +141,7 @@ export function computeToday(d: DiaryInput): Today {
     week,
     pill_days: {
       count: pills.all.size,
-      limit: limits.length ? Math.min(...limits) : TRIPTAN_LIMIT,
+      limit: (pills.all.size ? pills.strict.size > 0 : strictKit) ? TRIPTAN_LIMIT : ANALGESIC_LIMIT,
       warning: pillWarning(pills.all.size, pills.strict.size > 0),
     },
     last_attack: sorted[0] ?? null,
@@ -246,6 +247,74 @@ const dayPart = (hour: number): DayPart =>
   hour >= 5 && hour < 12 ? 'morning' : hour >= 12 && hour < 17 ? 'day' : hour >= 17 && hour < 23 ? 'evening' : 'night';
 
 /** Экран «Выводы», как diary.ComputeInsights на backend. */
+const REPORT_MONTHS = { '1m': 1, '3m': 3, '1y': 12 } as const;
+/** Среднее на месяц показываем, только если дневник вёлся дольше месяца. */
+const AVERAGE_FROM_DAYS = 32;
+
+/** Отчёт врачу без подготовки к приёму: она хранится отдельно. */
+export function computeReport(d: DiaryInput, period: Period): Omit<DoctorReport, 'prep'> {
+  const today = DateTime.fromISO(d.today);
+  const start = today.minus({ months: REPORT_MONTHS[period] }).plus({ days: 1 });
+  const from = [start.toISODate()!, firstDay(d)].sort().at(-1)!;
+  const to = d.today;
+  const pain = between(painByDay(d.attacks, d.today), from, to);
+  const values = [...pain.values()];
+  const attacks = d.attacks.filter((a) => spanDays(a, d.today).some((x) => x >= from && x <= to))
+    .sort((a, b) => b.started_at.localeCompare(a.started_at));
+
+  const calendar: DoctorReport['calendar'] = [];
+  const months: DoctorReport['months'] = [];
+  for (let day = from; day <= to; day = shiftDate(day, 1)) {
+    const state = pain.has(day) ? 'pain' : d.painFreeDays?.has(day) ? 'free' : 'none';
+    calendar.push({ date: day, state, intensity: pain.get(day) ?? null });
+    const month = day.slice(0, 7);
+    if (months.at(-1)?.month !== month) {
+      const ends = `${month}-31` < to ? `${month}-31` : to;
+      months.push({ month, pain_days: between(pain, day, ends).size, med_days: pillDays(d, day, ends).all.size });
+    }
+  }
+
+  const covered = calendar.length;
+  const share = covered / (today.diff(start, 'days').days + 1);
+  return {
+    period, from, to, ...filled(d, from, to),
+    pain_days: pain.size, attacks_count: attacks.length, med_days: pillDays(d, from, to).all.size,
+    pain_days_per_month: covered >= AVERAGE_FROM_DAYS ? round1(pain.size / (REPORT_MONTHS[period] * share)) : null,
+    avg_intensity: values.length ? round1(values.reduce((s, v) => s + v, 0) / values.length) : null,
+    calendar, months, medicines: reportMeds(d, from, to), top_triggers: topTriggers(d, attacks),
+    recent_attacks: attacks.slice(0, 5),
+  };
+}
+
+function reportMeds(d: DiaryInput, from: string, to: string): DoctorReport['medicines'] {
+  const kinds = new Map(d.medications.map((m) => [m.id, m]));
+  const by = new Map<string, { m: DoctorReport['medicines'][number]; dates: Set<string> }>();
+  for (const { intake: i, date } of intakesByDate(d)) {
+    if (date < from || date > to || !isPainkiller(kinds.get(i.medication_id))) continue;
+    const medication = `${i.medication_name} ${i.dose}`.trim();
+    const row = by.get(medication)
+      ?? { m: { medication, days: 0, intakes: 0, helped: 0, partial: 0, answered: 0 }, dates: new Set<string>() };
+    const { m } = row;
+    m.intakes++;
+    m.days = row.dates.add(date).size;
+    if (i.relief) m.answered++;
+    if (i.relief === 'full') m.helped++;
+    if (i.relief === 'partial') m.partial++;
+    by.set(medication, row);
+  }
+  return [...by.values()].map((x) => x.m).sort((a, b) => b.intakes - a.intakes);
+}
+
+function topTriggers(d: DiaryInput, attacks: Attack[]) {
+  const count = new Map<number, number>();
+  for (const a of attacks) for (const id of a.trigger_ids) count.set(id, (count.get(id) ?? 0) + 1);
+  const name = new Map(d.triggers.map((x) => [x.id, x.title]));
+  return [...count.entries()]
+    .sort((a, b) => b[1] - a[1] || (name.get(a[0]) ?? '').localeCompare(name.get(b[0]) ?? '', 'ru'))
+    .slice(0, 5)
+    .map(([id, n]) => ({ title: name.get(id) ?? '?', count: n }));
+}
+
 export function computeInsights(d: DiaryInput): Insights {
   const today = DateTime.fromISO(d.today);
   const from = today.minus({ months: 3 }).plus({ days: 1 }).toISODate()!;
@@ -256,14 +325,6 @@ export function computeInsights(d: DiaryInput): Insights {
 
   const day_parts = { morning: 0, day: 0, evening: 0, night: 0 };
   for (const a of recent) day_parts[dayPart(DateTime.fromISO(a.started_at, { zone: a.tz }).hour)]++;
-
-  const tcount = new Map<number, number>();
-  for (const a of recent) for (const id of a.trigger_ids) tcount.set(id, (tcount.get(id) ?? 0) + 1);
-  const tname = new Map(d.triggers.map((x) => [x.id, x.title]));
-  const top = [...tcount.entries()]
-    .sort((a, b) => b[1] - a[1] || (tname.get(a[0]) ?? '').localeCompare(tname.get(b[0]) ?? '', 'ru'))
-    .slice(0, 5)
-    .map(([id, count]) => ({ title: tname.get(id) ?? '?', count }));
 
   const eff = new Map<string, { helped: number; partial: number; total: number }>();
   for (const i of recent.flatMap((a) => a.intakes)) {
@@ -281,7 +342,7 @@ export function computeInsights(d: DiaryInput): Insights {
     months,
     attacks: recent.length,
     day_parts,
-    top_triggers: top,
+    top_triggers: topTriggers(d, recent),
     effectiveness: [...eff.entries()].sort((a, b) => b[1].total - a[1].total).map(([medication, e]) => ({ medication, ...e })),
     chronic_hint: false,
     ...(d.trackCycle ? { cycle: cycleShare(recent.map((a) => a.local_date), d.cycleStarts ?? [], from, d.today) } : {}),

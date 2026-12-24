@@ -15,6 +15,12 @@ var (
 	CharacterNames = map[string]string{
 		"pulsating": "пульсирующая", "pressing": "давящая", "squeezing": "сжимающая", "stabbing": "колющая", "dull": "тупая",
 	}
+	SymptomNames = map[string]string{
+		"nausea": "тошнота", "vomiting": "рвота", "photophobia": "свет раздражает", "phonophobia": "звук раздражает",
+		"worse_on_activity": "хуже от движения", "aura": "аура", "thunderclap": "внезапная сильнейшая боль",
+		"fever": "температура", "weakness": "слабость в руке или ноге", "speech": "нарушение речи",
+	}
+	ImpactNames = map[string]string{"normal": "делам не мешала", "reduced": "дела с трудом", "bedridden": "пришлось лежать"}
 	ReliefNames = map[string]string{"full": "помог", "partial": "частично", "none": "не помог"}
 	monthsNom   = [...]string{"Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"}
 )

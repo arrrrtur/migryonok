@@ -11,18 +11,19 @@ import (
 )
 
 const createDoctorLink = `-- name: CreateDoctorLink :one
-INSERT INTO doctor_links (user_id, token_salt, token_hash, period, created_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, user_id, token_salt, token_hash, period, created_at, expires_at, revoked_at
+INSERT INTO doctor_links (user_id, token_salt, token_hash, key_version, period, created_at, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, user_id, token_salt, token_hash, period, created_at, expires_at, revoked_at, key_version
 `
 
 type CreateDoctorLinkParams struct {
-	UserID    int64     `json:"user_id"`
-	TokenSalt []byte    `json:"token_salt"`
-	TokenHash []byte    `json:"token_hash"`
-	Period    string    `json:"period"`
-	CreatedAt time.Time `json:"created_at"`
-	ExpiresAt time.Time `json:"expires_at"`
+	UserID     int64     `json:"user_id"`
+	TokenSalt  []byte    `json:"token_salt"`
+	TokenHash  []byte    `json:"token_hash"`
+	KeyVersion int16     `json:"key_version"`
+	Period     string    `json:"period"`
+	CreatedAt  time.Time `json:"created_at"`
+	ExpiresAt  time.Time `json:"expires_at"`
 }
 
 func (q *Queries) CreateDoctorLink(ctx context.Context, arg CreateDoctorLinkParams) (DoctorLink, error) {
@@ -30,6 +31,7 @@ func (q *Queries) CreateDoctorLink(ctx context.Context, arg CreateDoctorLinkPara
 		arg.UserID,
 		arg.TokenSalt,
 		arg.TokenHash,
+		arg.KeyVersion,
 		arg.Period,
 		arg.CreatedAt,
 		arg.ExpiresAt,
@@ -44,12 +46,13 @@ func (q *Queries) CreateDoctorLink(ctx context.Context, arg CreateDoctorLinkPara
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.RevokedAt,
+		&i.KeyVersion,
 	)
 	return i, err
 }
 
 const getActiveDoctorLink = `-- name: GetActiveDoctorLink :one
-SELECT id, user_id, token_salt, token_hash, period, created_at, expires_at, revoked_at FROM doctor_links
+SELECT id, user_id, token_salt, token_hash, period, created_at, expires_at, revoked_at, key_version FROM doctor_links
 WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > $2
 ORDER BY id DESC
 LIMIT 1
@@ -72,12 +75,13 @@ func (q *Queries) GetActiveDoctorLink(ctx context.Context, arg GetActiveDoctorLi
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.RevokedAt,
+		&i.KeyVersion,
 	)
 	return i, err
 }
 
 const getDoctorLinkByHash = `-- name: GetDoctorLinkByHash :one
-SELECT id, user_id, token_salt, token_hash, period, created_at, expires_at, revoked_at FROM doctor_links
+SELECT id, user_id, token_salt, token_hash, period, created_at, expires_at, revoked_at, key_version FROM doctor_links
 WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > $2
 `
 
@@ -99,6 +103,7 @@ func (q *Queries) GetDoctorLinkByHash(ctx context.Context, arg GetDoctorLinkByHa
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.RevokedAt,
+		&i.KeyVersion,
 	)
 	return i, err
 }

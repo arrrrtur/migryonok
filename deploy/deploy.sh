@@ -42,6 +42,17 @@ else
   echo "IMAGE_TAG=${tag}" >>.env
 fi
 
+# Секрет ссылок врачу создаём сами при первом обновлении: он не проходит через GitHub, и сервер не
+# нужно настраивать руками. Готовый не меняем: по нему приложение показывает уже выданные ссылки.
+if ! grep -q '^LINK_SECRET=.' .env; then
+  secret=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+  sed -i '/^LINK_SECRET=$/d' .env
+  # Последняя строка без перевода строки склеилась бы с новой.
+  [ -z "$(tail -c1 .env)" ] || echo >>.env
+  echo "LINK_SECRET=${secret}" >>.env
+  echo "создан LINK_SECRET"
+fi
+
 docker compose pull --quiet
 docker compose up -d --remove-orphans
 # Старые версии образов занимают место на 30 GB диске.

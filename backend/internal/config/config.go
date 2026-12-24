@@ -19,6 +19,7 @@ type Config struct {
 	// BotWebhookURL — если задан, бот работает через webhook, иначе long polling.
 	BotWebhookURL    string // BOT_WEBHOOK_URL
 	BotWebhookSecret string // BOT_WEBHOOK_SECRET
+	LinkSecret       string // LINK_SECRET — секрет ссылок врачу; пусто — ключ из токена бота
 	AlertChatID      int64  // ALERT_CHAT_ID — кому бот пишет о сбоях; 0 — никому, только журнал
 	Version          string // APP_VERSION — версия для сообщений о запуске
 }
@@ -31,6 +32,7 @@ func Load() (Config, error) {
 		WebAppURL:        os.Getenv("WEBAPP_URL"),
 		BotWebhookURL:    os.Getenv("BOT_WEBHOOK_URL"),
 		BotWebhookSecret: os.Getenv("BOT_WEBHOOK_SECRET"),
+		LinkSecret:       os.Getenv("LINK_SECRET"),
 		InitDataTTL:      24 * time.Hour,
 		Version:          envOr("APP_VERSION", "dev"),
 	}

@@ -4,8 +4,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api, sessionExpired } from '../api/client';
 import { diary } from '../api/diary';
 import { refreshDiary, keys, useMe, useMedications, useToday, useTriggers } from '../api/hooks';
+import { useTakeMed } from '../api/useTakeMed';
 import type { Attack, Me, Medication, Today as TodayData, Trigger } from '../api/types';
 import { Mascot } from '../components/Mascot';
+import { PillGauge } from '../components/PillGauge';
 import { PillSheet } from '../components/PillSheet';
 import { Card, Query } from '../components/ui';
 import { Unfinished } from '../components/Unfinished';
@@ -17,7 +19,7 @@ import type { Op } from '../lib/pending';
 import { painMeds } from '../lib/meds';
 import { painStyle } from '../lib/pain';
 import { scheduleUndo, useHiddenAttacks, usePendingUndo } from '../lib/undo';
-import { hhmm, inTz, nowIn, shortDay } from '../lib/time';
+import { hhmm, inTz, longDay, nowIn, shortDay } from '../lib/time';
 import { haptic } from '../telegram/init';
 import { useToast } from '../components/useToast';
 import { Live } from './Live';
@@ -88,21 +90,6 @@ function Week({ d, tz }: { d: TodayData; tz: string }) {
           );
         })}
       </div>
-    </Card>
-  );
-}
-
-function Pills({ d, tz }: { d: TodayData; tz: string }) {
-  const { count, limit, warning } = d.pill_days;
-  const month = t.monthsIn[nowIn(tz).month - 1];
-  return (
-    <Card>
-      {warning && <div className="warn" role="note">{t.calendar.warn(warning.days, month, warning.limit)}</div>}
-      <div className="row"><p className="h grow">{t.today.pillDays}</p><b className="num">{t.today.pillOf(count, limit)}</b></div>
-      <div className="segs" role="img" aria-label={t.today.pillOf(count, limit)}>
-        {Array.from({ length: limit }, (_, i) => <i key={i} className={i < count ? 'on' : ''} />)}
-      </div>
-      <div className="hint">{t.today.pillHint(month)}</div>
     </Card>
   );
 }
@@ -263,6 +250,7 @@ export function Today() {
   };
 
   // Лекарство без приступа.
+  const take = useTakeMed(showToast);
   const [sheet, setSheet] = useState(false);
   const closeSheet = useCallback(() => setSheet(false), []);
   const openPills = () => {
@@ -270,21 +258,9 @@ export function Today() {
     else setSheet(true);
   };
   const takeLoose = async (m: Medication) => {
-    const fail = () => showToast(t.common.saveError);
-    try {
-      const i = await diary.addIntake(null, m.id);
-      haptic.success();
-      setSheet(false);
-      hugPill();
-      // Приём уже записан: если приложение закроют, он останется. «Отменить» его удаляет.
-      scheduleUndo({
-        key: `intake:${i.id}`, text: t.undo.tookLoose(m.name, hhmm(inTz(i.taken_at, me.data!.tz))), commit: () => {},
-        undo: () => void diary.deleteIntake(i.id).then(() => refreshDiary(), fail),
-      });
-      await refreshDiary();
-    } catch {
-      fail();
-    }
+    if (!(await take(m, null))) return;
+    setSheet(false);
+    hugPill();
   };
   const markFree = async () => {
     try {
@@ -297,6 +273,15 @@ export function Today() {
   };
   return (
     <main className="screen with-tabs">
+      <header className="top">
+        <span className="hint">{me.data && longDay(nowIn(me.data.tz).toISODate()!)}</span>
+        <button type="button" className="gear" aria-label={t.settings.title} onClick={() => nav('/settings')}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3.2" />
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" />
+          </svg>
+        </button>
+      </header>
       <Query q={today} stale={!waiting.length}>
         {(d) => {
           const live = d.active_attack && !hidden.has(d.active_attack.id) ? d.active_attack : null;
@@ -328,7 +313,7 @@ export function Today() {
                 </button>
                 <button type="button" className="btn ghost loose" onClick={openPills}>{t.today.tookMed}</button>
                 <Week d={d} tz={me.data.tz} />
-                <Pills d={d} tz={me.data.tz} />
+                <PillGauge d={d.pill_days} tz={me.data.tz} label={t.tabs.kit} onClick={() => nav('/kit')} />
                 {!(d.last_attack && hidden.has(d.last_attack.id)) && (
                   <Last a={d.last_attack} triggers={triggers.data ?? []} />
                 )}

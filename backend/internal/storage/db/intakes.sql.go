@@ -340,6 +340,64 @@ func (q *Queries) RecentSameIntake(ctx context.Context, arg RecentSameIntakePara
 	return i, err
 }
 
+const reportIntakes = `-- name: ReportIntakes :many
+SELECT i.taken_at, i.tz, i.local_date, m.name, i.dose, i.qty, m.class AS kind, i.relief, a.started_at AS attack_started_at
+FROM med_intakes i
+JOIN medications m ON m.id = i.medication_id
+LEFT JOIN attacks a ON a.id = i.attack_id
+WHERE i.user_id = $1 AND i.local_date BETWEEN $2 AND $3
+ORDER BY i.taken_at, i.id
+`
+
+type ReportIntakesParams struct {
+	UserID   int64     `json:"user_id"`
+	FromDate time.Time `json:"from_date"`
+	ToDate   time.Time `json:"to_date"`
+}
+
+type ReportIntakesRow struct {
+	TakenAt         time.Time  `json:"taken_at"`
+	Tz              string     `json:"tz"`
+	LocalDate       time.Time  `json:"local_date"`
+	Name            string     `json:"name"`
+	Dose            string     `json:"dose"`
+	Qty             int16      `json:"qty"`
+	Kind            string     `json:"kind"`
+	Relief          *string    `json:"relief"`
+	AttackStartedAt *time.Time `json:"attack_started_at"`
+}
+
+// Приёмы периода с названием лекарства и началом приступа: для таблицы врачу.
+func (q *Queries) ReportIntakes(ctx context.Context, arg ReportIntakesParams) ([]ReportIntakesRow, error) {
+	rows, err := q.db.Query(ctx, reportIntakes, arg.UserID, arg.FromDate, arg.ToDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReportIntakesRow{}
+	for rows.Next() {
+		var i ReportIntakesRow
+		if err := rows.Scan(
+			&i.TakenAt,
+			&i.Tz,
+			&i.LocalDate,
+			&i.Name,
+			&i.Dose,
+			&i.Qty,
+			&i.Kind,
+			&i.Relief,
+			&i.AttackStartedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setIntakeRelief = `-- name: SetIntakeRelief :execrows
 UPDATE med_intakes SET relief = $1 WHERE id = $2 AND user_id = $3
 `

@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/arrrrtur/migryonok/backend/internal/report"
 	"github.com/arrrrtur/migryonok/backend/internal/storage"
 	"github.com/arrrrtur/migryonok/backend/internal/telegram/initdata"
 )
@@ -139,18 +140,18 @@ func testPool(t *testing.T) *pgxpool.Pool {
 
 func itoa(id int64) string { return strconv.FormatInt(id, 10) }
 
-// fakeReports запоминает отправленные PDF; blocked имитирует 403 от Bot API.
+// fakeReports запоминает отправленные файлы; blocked имитирует 403 от Bot API.
 type fakeReports struct {
-	sent    [][]byte
+	sent    [][]report.File
 	blocked bool
 }
 
-func (f *fakeReports) SendReport(_ context.Context, _ int64, _ string, pdf []byte, _ string) error {
+func (f *fakeReports) SendFiles(_ context.Context, _ int64, files []report.File, _ string) error {
 	if f.blocked {
 		return ErrBotBlocked
 	}
 
-	f.sent = append(f.sent, pdf)
+	f.sent = append(f.sent, files)
 
 	return nil
 }

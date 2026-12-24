@@ -196,6 +196,7 @@ func TestDoctorLink(t *testing.T) {
 	type linkResp struct {
 		Link *struct {
 			URL       string    `json:"url"`
+			Period    string    `json:"period"`
 			ExpiresAt time.Time `json:"expires_at"`
 		} `json:"link"`
 	}
@@ -214,6 +215,10 @@ func TestDoctorLink(t *testing.T) {
 
 	if l.Link == nil || !strings.HasPrefix(l.Link.URL, "/d/") || !l.Link.ExpiresAt.Equal(now.Add(7*24*time.Hour)) {
 		t.Fatalf("ссылка: %+v", l.Link)
+	}
+
+	if l.Link.Period != "3m" {
+		t.Fatalf("без периода в запросе ссылка за 3 месяца: %q", l.Link.Period)
 	}
 
 	first := l.Link.URL
@@ -242,7 +247,12 @@ func TestDoctorLink(t *testing.T) {
 	}
 
 	// Новая ссылка отзывает прежнюю.
-	c.do(http.MethodPost, "/doctor-link", nil, http.StatusCreated, &l)
+	c.do(http.MethodPost, "/doctor-link", map[string]any{"period": "1y"}, http.StatusCreated, &l)
+	c.do(http.MethodPost, "/doctor-link", map[string]any{"period": "5y"}, http.StatusUnprocessableEntity, nil)
+
+	if l.Link.Period != "1y" {
+		t.Fatalf("период ссылки: %q", l.Link.Period)
+	}
 
 	if l.Link.URL == first || c.get(first).Code != http.StatusNotFound || c.get(l.Link.URL).Code != http.StatusOK {
 		t.Fatal("новая ссылка должна отозвать прежнюю")

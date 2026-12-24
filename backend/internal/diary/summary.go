@@ -12,7 +12,6 @@ const (
 	AnalgesicLimit     = 15
 	triptanWarnFrom    = TriptanLimit - 3
 	analgesicWarnFrom  = 8
-	defaultPillLimit   = TriptanLimit
 	MedKindTriptan     = "triptan"
 	MedKindCombination = "combination"
 	MedKindPreventive  = "preventive"
@@ -114,6 +113,15 @@ type PillWarning struct {
 	Kind  string `json:"kind"`
 	Days  int    `json:"days"`
 	Limit int    `json:"limit"`
+}
+
+// PillLimit — порог дней с обезболивающими в месяц: strict — среди них триптаны или комбинированные.
+func PillLimit(strict bool) int {
+	if strict {
+		return TriptanLimit
+	}
+
+	return AnalgesicLimit
 }
 
 // WarnPills возвращает предупреждение: если были лекарства с порогом 10 (triptan) — с 7 дней из 10, иначе с 8 (порог 15).

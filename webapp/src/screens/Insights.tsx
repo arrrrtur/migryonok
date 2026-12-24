@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
 import { useInsights } from '../api/hooks';
 import type { Course, CycleShare, DayPart, InsightMonth, Insights as InsightsData } from '../api/types';
 import { PillIcon } from '../components/PillIcon';
@@ -208,19 +207,9 @@ const isEmpty = (s: InsightsData) => s.months.every((m) => m.pain_days === 0);
 
 export function Insights() {
   const insights = useInsights();
-  const nav = useNavigate();
   return (
     <main className="screen with-tabs">
       <Query q={insights}>{(s) => (isEmpty(s) ? <EmptyState text={t.insights.empty} /> : <Content s={s} />)}</Query>
-      <Card>
-        <button type="button" className="cell" onClick={() => nav('/visit')}>
-          <div className="grow">
-            {t.insights.visit}
-            <div className="hint">{t.insights.visitHint}</div>
-          </div>
-          <span className="chev" aria-hidden="true">›</span>
-        </button>
-      </Card>
     </main>
   );
 }

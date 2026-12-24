@@ -1,38 +1,41 @@
+import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
-import { keys, useMedications } from '../api/hooks';
+import { keys, useMe, useMedications, useToday } from '../api/hooks';
+import { useTakeMed } from '../api/useTakeMed';
 import type { MedReminder, Medication } from '../api/types';
+import { PillGauge } from '../components/PillGauge';
 import { PillIcon } from '../components/PillIcon';
+import { Sheet } from '../components/Sheet';
 import { Card, EmptyState, Label, Query, Toggle } from '../components/ui';
+import { useToast } from '../components/useToast';
 import { t } from '../i18n/ru';
 import { dayMonth } from '../lib/time';
-import { useBackButton, useMainButton } from '../telegram/buttons';
 
-function doseLine(m: Medication) {
-  return [m.dose, t.kit.kinds[m.kind]].filter(Boolean).join(' · ');
-}
-
-function MedRow({ m, i }: { m: Medication; i: number }) {
+function MedRow({ m, i, onTake }: { m: Medication; i: number; onTake?: () => Promise<unknown> }) {
   const nav = useNavigate();
+  const [busy, setBusy] = useState(false);
   const limit = m.monthly_limit_days;
   return (
-    <button type="button" className="med" onClick={() => nav(`/kit/${m.id}`)}>
+    <div className="med">
       <PillIcon index={i} />
-      <div className="grow">
-        {m.name}
-        <div className="hint">{doseLine(m)}</div>
-      </div>
-      {limit != null && <span className="hint num">{t.kit.daysOf(m.days_this_month, limit)}</span>}
-      {limit != null && (
-        <div className="usage" aria-hidden="true">
-          <i style={{
-            width: `${Math.min(100, (m.days_this_month / limit) * 100)}%`,
-            background: `var(--mg-pill-${i % 5})`,
-          }} />
+      <button type="button" className="grow linkbtn medname" onClick={() => nav(`/kit/${m.id}`)}>
+        {[m.name, m.dose].filter(Boolean).join(' ')}
+        <div className="hint">
+          {[t.kit.kinds[m.kind], limit != null && t.kit.daysOf(m.days_this_month, limit)].filter(Boolean).join(', ')}
         </div>
+      </button>
+      {onTake && (
+        <button type="button" className="chip" aria-label={t.kit.takeAria(m.name)} disabled={busy} onClick={async () => {
+          setBusy(true);
+          await onTake();
+          setBusy(false);
+        }}>
+          {t.kit.take}
+        </button>
       )}
-    </button>
+    </div>
   );
 }
 
@@ -52,7 +55,7 @@ function PreventiveRow({ m, i }: { m: Medication; i: number }) {
   return (
     <div className="med">
       <PillIcon index={i + 3} round />
-      <button type="button" className="grow linkbtn" style={{ color: 'inherit', textAlign: 'left' }}
+      <button type="button" className="grow linkbtn medname"
         onClick={() => nav(`/kit/${m.id}`)}>
         {m.name}
         <div className="hint">{[m.dose, schedule(rem)].filter(Boolean).join(' · ')}</div>
@@ -69,11 +72,17 @@ function PreventiveRow({ m, i }: { m: Medication; i: number }) {
 export function Kit() {
   const nav = useNavigate();
   const q = useMedications();
-  useBackButton(() => nav(-1));
-  useMainButton({ text: t.kit.add, onClick: () => nav('/kit/new') });
+  const me = useMe().data;
+  const today = useToday().data;
+  const [toast, showToast] = useToast();
+  const take = useTakeMed(showToast);
+  const [why, setWhy] = useState(false);
+  const closeWhy = useCallback(() => setWhy(false), []);
 
   return (
-    <main className="screen with-main">
+    <main className="screen with-tabs">
+      <h1 className="h-xl">{t.kit.title}</h1>
+      {me && today && <PillGauge d={today.pill_days} tz={me.tz} label={t.gauge.why} onClick={() => setWhy(true)} />}
       <Query q={q}>
         {(list) => {
           const active = list.filter((m) => !m.archived);
@@ -84,10 +93,15 @@ export function Kit() {
             <>
               <Label>{t.kit.mine}</Label>
               {pain.length ? (
-                <Card>{pain.map((m, i) => <MedRow key={m.id} m={m} i={i} />)}</Card>
+                <Card>
+                  {pain.map((m, i) => (
+                    <MedRow key={m.id} m={m} i={i} onTake={() => take(m, today?.active_attack?.id ?? null)} />
+                  ))}
+                </Card>
               ) : (
                 <EmptyState text={t.kit.empty} />
               )}
+              <button type="button" className="btn ghost loose" onClick={() => nav('/kit/new')}>{t.kit.add}</button>
               <Label>{t.kit.preventive}</Label>
               <Card>
                 {prev.length ? prev.map((m, i) => <PreventiveRow key={m.id} m={m} i={i} />) : (
@@ -105,6 +119,13 @@ export function Kit() {
           );
         }}
       </Query>
+      {why && (
+        <Sheet title={t.gauge.why} onClose={closeWhy}>
+          {t.gauge.whyText.map((p) => <p key={p}>{p}</p>)}
+          <button type="button" className="btn" onClick={closeWhy}>{t.gauge.ok}</button>
+        </Sheet>
+      )}
+      {toast}
     </main>
   );
 }
