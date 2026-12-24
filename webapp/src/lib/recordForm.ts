@@ -184,3 +184,7 @@ export const bodyOf = (s: FormState) => {
     aura_timing: aura ? s.auraTiming : null,
   };
 };
+
+/** Локальное время на hours часов раньше. */
+export const shiftLocal = (local: string, hours: number) =>
+  DateTime.fromISO(local, { zone: 'utc' }).minus({ hours }).toFormat(LOCAL);

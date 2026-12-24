@@ -32,6 +32,10 @@ button {
   color: inherit;
 }
 
+small {
+  font-size: 13px;
+}
+
 input,
 select,
 textarea {
@@ -54,7 +58,7 @@ textarea {
 }
 
 .screen.with-tabs {
-  padding-bottom: 88px;
+  padding-bottom: calc(88px + var(--tg-viewport-safe-area-inset-bottom, 0px));
 }
 
 .screen.with-main {
@@ -210,7 +214,7 @@ textarea {
   border-radius: var(--mg-radius-big-button);
   padding: 18px;
   font: 700 18px var(--mg-font-text);
-  color: var(--mg-on-brand);
+  color: var(--mg-ink-on-pain);
   background: linear-gradient(135deg, var(--mg-big-from), var(--mg-big-to));
   cursor: pointer;
   display: flex;
@@ -222,7 +226,7 @@ textarea {
 }
 
 .big svg {
-  stroke: var(--mg-on-brand);
+  stroke: var(--mg-ink-on-pain);
 }
 
 .linkbtn {
@@ -258,7 +262,7 @@ textarea {
 .chip::after {
   content: '';
   position: absolute;
-  inset: -4px -2px;
+  inset: -5px -2px;
 }
 
 .chip.on {
@@ -274,7 +278,7 @@ textarea {
 
 .chip.small {
   padding: 5px 7px;
-  font-size: 12px;
+  font-size: 13px;
   min-width: var(--mg-touch);
 }
 
@@ -289,8 +293,12 @@ textarea {
   cursor: pointer;
   border: 0;
   padding: 0;
-  /* зона касания 44 px при видимом размере 51×31 */
-  box-shadow: 0 0 0 7px transparent;
+}
+
+.tog::before {
+  content: '';
+  position: absolute;
+  inset: -7px 0;
 }
 
 .tog::after {
@@ -337,7 +345,7 @@ textarea {
   border: 0;
   border-radius: var(--mg-radius-input);
   padding: 6px 8px;
-  min-height: 36px;
+  min-height: var(--mg-touch);
   max-width: 190px;
 }
 
@@ -431,7 +439,7 @@ textarea.field {
 
 .tabs a {
   text-align: center;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--mg-hint);
   text-decoration: none;
   min-height: var(--mg-touch);
@@ -733,7 +741,7 @@ button.med {
 .ticks {
   display: flex;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--mg-hint);
   padding: 0 16px;
 }
@@ -759,7 +767,7 @@ button.med {
 }
 
 .zone {
-  fill: color-mix(in srgb, var(--mg-hint) 18%, transparent);
+  fill: var(--mg-head-base);
   stroke: var(--mg-bg);
   stroke-width: 2;
   cursor: pointer;
@@ -780,20 +788,20 @@ button.med {
 }
 
 .head-ear {
-  fill: color-mix(in srgb, var(--mg-hint) 18%, transparent);
+  fill: var(--mg-head-base);
   pointer-events: none;
 }
 
 .head-outline {
   fill: none;
-  stroke: color-mix(in srgb, var(--mg-hint) 45%, transparent);
+  stroke: var(--mg-head-seam);
   stroke-width: 1.5;
   pointer-events: none;
 }
 
 .head-face {
-  fill: var(--mg-text);
-  stroke: var(--mg-text);
+  fill: var(--mg-head-eye);
+  stroke: var(--mg-head-eye);
   pointer-events: none;
 }
 
@@ -818,7 +826,7 @@ button.med {
   cursor: pointer;
   background: var(--mg-zone-chip);
   color: var(--mg-zone-chip-ink);
-  min-height: 32px;
+  min-height: var(--mg-touch);
 }
 
 .zl3 button.whole {
@@ -847,10 +855,49 @@ button.med {
 }
 
 .side b {
-  color: var(--mg-zone-epicenter);
+  font-weight: 700;
 }
 
 /* ---------- запись ---------- */
+/* Новая запись: полоса шагов, «Сохранить» и заголовок шага. */
+.steps {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: var(--mg-touch);
+  padding: 0 4px;
+}
+
+.steps .bars {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+}
+
+.steps i {
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--mg-hint) 35%, transparent);
+}
+
+.steps i.on {
+  background: var(--mg-tiger-deep);
+}
+
+.steps .linkbtn {
+  font-weight: 600;
+}
+
+.step-title {
+  margin: 4px 4px 12px;
+  outline: none;
+}
+
+.step-when {
+  margin-top: 12px;
+}
+
 .dur {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -866,7 +913,7 @@ button.med {
 .dur small {
   display: block;
   color: var(--mg-hint);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .dur b,
@@ -921,14 +968,19 @@ button.med {
   margin: 2px 4px 10px;
 }
 
+.med .grow {
+  min-width: 0;
+}
+
 .inline-time {
+  max-width: 100%;
   border: 0;
   background: var(--mg-secondary-bg);
   color: var(--mg-link);
   border-radius: 6px;
   padding: 0 4px;
   font-size: 16px;
-  min-height: 28px;
+  min-height: var(--mg-touch);
 }
 
 /* ---------- свёрнутое «Где болит»: миниатюра головы ---------- */
@@ -1055,7 +1107,7 @@ button.med {
   transform: translateX(-50%);
   background: color-mix(in srgb, var(--mg-text) 78%, transparent);
   color: var(--mg-bg);
-  font: 600 12px var(--mg-font-text);
+  font: 600 13px var(--mg-font-text);
   padding: 5px 10px;
   border-radius: 12px;
   white-space: nowrap;
@@ -1080,7 +1132,7 @@ button.med {
   padding: 7px 0;
   border-radius: 8px;
   cursor: pointer;
-  min-height: 38px;
+  min-height: var(--mg-touch);
 }
 
 .views button.on {
@@ -1203,7 +1255,7 @@ button.med {
   grid-template-columns: repeat(7, 1fr);
   gap: 4px;
   text-align: center;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--mg-hint);
   margin-top: 10px;
 }
@@ -1470,7 +1522,7 @@ button.med {
 }
 
 .cal .wd {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--mg-hint);
   padding-bottom: 4px;
 }
@@ -1485,7 +1537,7 @@ button.med {
   cursor: pointer;
   position: relative;
   padding: 0;
-  min-height: 40px;
+  min-height: var(--mg-touch);
 }
 
 .cal button.p {
@@ -1503,7 +1555,7 @@ button.med {
   position: absolute;
   top: 2px;
   right: 4px;
-  font-size: 9px;
+  font-size: 13px;
   line-height: 1;
   color: var(--mg-pain-text-0);
 }
@@ -1542,7 +1594,7 @@ button.med {
   gap: 6px;
   align-items: center;
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--mg-hint);
   margin-top: 10px;
 }
@@ -1565,6 +1617,20 @@ button.med {
 
 .legend.second {
   margin-top: 6px;
+  gap: 4px 14px;
+}
+
+.legend.second span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend i.med-l {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mg-text);
 }
 
 /* Карточка дня с тигрёнком: «Не болело» / «Был приступ». */
@@ -1591,7 +1657,7 @@ button.med {
 
 .dayrow .btn {
   flex: 1;
-  min-height: 40px;
+  min-height: var(--mg-touch);
   padding: 8px 6px;
   font-size: 15px;
   white-space: nowrap;
@@ -1626,7 +1692,7 @@ button.med {
 }
 
 .stats span {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--mg-hint);
 }
 
@@ -1657,7 +1723,7 @@ button.med {
 
 .kpi small {
   color: var(--mg-hint);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .dn {
@@ -1937,7 +2003,7 @@ button.med {
 .course .vs small {
   display: block;
   color: var(--mg-hint);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .course .dn {
@@ -1977,7 +2043,7 @@ button.med {
 .cb em,
 .cb span {
   font-style: normal;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--mg-hint);
 }
 

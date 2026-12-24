@@ -35,6 +35,10 @@ if(ax>.55&&p.y<=-.15&&p.z>-.16)return 15.+s;
 if(p.y<-.62)return p.z<=-.1?23.+s:21.+s;
 if(p.z<=-.3||(p.z<=-.16&&p.y<-.15))return p.y<-.25?13.+s:11.+s;
 return 9.+s;}
+// Полоски тигрёнка на лбу.
+float stripe(vec3 p){if(p.z<.2)return 0.;float ax=abs(p.x);
+if(ax<.035*smoothstep(.5,.62,p.y)&&p.y<.93)return 1.;
+return abs(ax-.17-(p.y-.6)*.12)<.03*smoothstep(.56,.66,p.y)&&p.y<.86?1.:0.;}
 `;
 
 /** Пропорции головы: ширина, высота и сужение к подбородку. */
@@ -78,14 +82,14 @@ function useHeadMaterial(uniforms: Record<string, THREE.IUniform>) {
         'attribute vec3 u;\nvarying vec3 vU;\n' +
         sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvU=u;');
       sh.fragmentShader =
-        'varying vec3 vU;\nuniform float lv[25];\nuniform float hv;\nuniform vec3 cb;\nuniform vec3 ch;\nuniform vec3 cs;\nuniform vec3 con;\nuniform vec3 cep;\n' +
+        'varying vec3 vU;\nuniform float lv[25];\nuniform float hv;\nuniform vec3 cb;\nuniform vec3 ch;\nuniform vec3 cs;\nuniform vec3 con;\nuniform vec3 cep;\nuniform vec3 cst;\n' +
         GLSL_ZONE +
         sh.fragmentShader.replace(
           'vec4 diffuseColor = vec4( diffuse, opacity );',
           `float z=zone(vU);float l=0.;for(int i=0;i<25;i++){if(abs(float(i)-z)<.5)l=lv[i];}
-vec3 col=l>1.5?cep:l>.5?con:(abs(z-hv)<.5?ch:cb);
-vec3 nn=normalize(vU);vec3 t1=normalize(cross(nn,vec3(.0001,1.,.0002)));vec3 t2=cross(nn,t1);float ee=.011;
-float sm=(zone(nn+t1*ee)!=z||zone(nn-t1*ee)!=z||zone(nn+t2*ee)!=z||zone(nn-t2*ee)!=z)?1.:0.;col=mix(col,cs,sm*.55);
+vec3 nn=normalize(vU);vec3 col=l>1.5?cep:l>.5?con:(abs(z-hv)<.5?ch:cb);if(l<.5)col=mix(col,cst,stripe(nn));
+vec3 t1=normalize(cross(nn,vec3(.0001,1.,.0002)));vec3 t2=cross(nn,t1);float ee=.011;
+float sm=(zone(nn+t1*ee)!=z||zone(nn-t1*ee)!=z||zone(nn+t2*ee)!=z||zone(nn-t2*ee)!=z)?1.:0.;col=mix(col,l>.5?cb:cs,sm*.5);
 vec4 diffuseColor=vec4(col,opacity);`,
         );
     };
@@ -96,43 +100,37 @@ vec4 diffuseColor=vec4(col,opacity);`,
 interface SceneProps {
   zones: Zone[];
   hover: ZoneId | null;
-  dark: boolean;
   target: React.RefObject<{ rx: number; ry: number }>;
   instant: boolean;
   onPick: (id: ZoneId) => void;
   onHover: (id: ZoneId | null) => void;
 }
 
-function Scene({ zones, hover, dark, target, instant, onPick, onHover }: SceneProps) {
+function Scene({ zones, hover, target, instant, onPick, onHover }: SceneProps) {
   const geometry = useHeadGeometry();
   const uniforms = useMemo(
     () => ({
       lv: { value: new Array(25).fill(0) },
       hv: { value: -1 },
-      cb: { value: new THREE.Color() },
-      ch: { value: new THREE.Color() },
-      cs: { value: new THREE.Color() },
+      cb: { value: new THREE.Color(ui.headBase) },
+      ch: { value: new THREE.Color(ui.headHover) },
+      cs: { value: new THREE.Color(ui.headSeam) },
+      cst: { value: new THREE.Color(ui.headStripe) },
       con: { value: new THREE.Color(ui.zoneOn) },
       cep: { value: new THREE.Color(ui.zoneEpicenter) },
     }),
     [],
   );
   const material = useHeadMaterial(uniforms);
-  const feature = useMemo(() => new THREE.MeshStandardMaterial({ roughness: 0.85 }), []);
   const group = useRef<THREE.Group>(null);
   const invalidate = useThree((s) => s.invalidate);
 
   useEffect(() => {
-    const [base, hi, seam] = dark ? ui.headDark : ui.headLight;
-    uniforms.cb.value.set(base);
-    uniforms.ch.value.set(hi);
-    uniforms.cs.value.set(seam);
-    feature.color.set(base);
     // three.js читает uniforms по ссылке: меняем значения на месте.
     uniforms.lv.value.splice(0, ZONE_IDS.length, ...ZONE_IDS.map((id) => zones.find((z) => z.id === id)?.level ?? 0));
     Object.assign(uniforms.hv, { value: hover ? ZONE_IDS.indexOf(hover) : -1 });
     invalidate();
-  }, [zones, hover, dark, uniforms, feature, invalidate]);
+  }, [zones, hover, uniforms, invalidate]);
 
   useFrame(() => {
     const g = group.current;
@@ -188,7 +186,7 @@ function Scene({ zones, hover, dark, target, instant, onPick, onHover }: ScenePr
           }}
           onPointerOut={() => onHover(null)}
         />
-        <Face base={feature} />
+        <Face />
       </group>
     </>
   );
@@ -217,9 +215,10 @@ function Smile({ at, r, mat }: { at: Vec3; r: number; mat: THREE.Material }) {
  * Мультяшное лицо в стиле маскота: ушки и росток на макушке, большие глаза с бликами, румянец,
  * носик и ротик «ω». Детали не ловят касания — луч проходит до головы и отмечает зону под ними.
  */
-function Face({ base }: { base: THREE.Material }) {
+function Face() {
   const m = useMemo(
     () => ({
+      ear: new THREE.MeshStandardMaterial({ color: ui.headEar, roughness: 0.8 }),
       eye: new THREE.MeshStandardMaterial({ color: ui.headEye, roughness: 0.25 }),
       shine: new THREE.MeshBasicMaterial({ color: ui.headShine }),
       cheek: new THREE.MeshStandardMaterial({ color: ui.headCheek, roughness: 0.9, transparent: true, opacity: 0.75 }),
@@ -245,10 +244,10 @@ function Face({ base }: { base: THREE.Material }) {
         return (
           <group key={s}>
             {/* ушки на макушке */}
-            <Blob at={[s * SX * 0.62, SY * 0.74, -0.05]} r={0.24} scale={[1, 1, 0.45]} mat={base} rot={[0, 0, -s * 0.5]} />
+            <Blob at={[s * SX * 0.62, SY * 0.74, -0.05]} r={0.24} scale={[1, 1, 0.45]} mat={m.ear} rot={[0, 0, -s * 0.5]} />
             <Blob at={[s * SX * 0.62, SY * 0.74, 0.04]} r={0.14} scale={[1, 1, 0.3]} mat={m.inner} rot={[0, 0, -s * 0.5]} />
             {/* уши по бокам — ориентир для зон «висок», «за ухом» и «около уха» */}
-            <Blob at={[s * (SX + 0.02), -0.05, -0.05]} r={0.15} scale={[0.4, 1, 0.8]} mat={base} />
+            <Blob at={[s * (SX + 0.02), -0.05, -0.05]} r={0.15} scale={[0.4, 1, 0.8]} mat={m.ear} />
             {/* глаза с двумя бликами */}
             <Blob at={eye} r={0.12} scale={[1, 1.2, 0.45]} mat={m.eye} />
             <Blob at={[eye[0] + 0.035, eye[1] + 0.05, eye[2] + 0.05]} r={0.038} scale={[1, 1, 0.5]} mat={m.shine} />
@@ -282,32 +281,50 @@ function Invalidator({ tick }: { tick: number }) {
 
 const noop = () => {};
 
+/** Сообщает, что 3D не работает: шейдер не собрался или телефон отнял графический контекст. */
+function useFailWatch(onFail: () => void) {
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false; // при уходе с экрана контекст закрываем мы сами
+    };
+  }, []);
+  return ({ gl }: { gl: THREE.WebGLRenderer }) => {
+    const fail = () => {
+      if (alive.current) onFail();
+    };
+    gl.debug.onShaderError = () => setTimeout(fail); // вызывается во время рендера сцены
+    gl.domElement.addEventListener('webglcontextlost', fail);
+  };
+}
+
 /** Поворот миниатюры: в три четверти спереди или сзади. */
 const miniTarget = (side: 'front' | 'back') => ({ rx: VIEWS.front[0], ry: side === 'back' ? Math.PI + 0.55 : -0.55 });
 
 /** Миниатюра для свёрнутого «Где болит»: те же зоны, без вращения и касаний. */
-export function Head3DMini({ zones, side }: { zones: Zone[]; side: 'front' | 'back' }) {
+export function Head3DMini({ zones, side, onFail }: { zones: Zone[]; side: 'front' | 'back'; onFail: () => void }) {
   // Сторону задаёт key у родителя: при смене миниатюра монтируется заново.
   const target = useRef(miniTarget(side));
-  const dark = document.documentElement.dataset.tgTheme === 'dark';
+  const watch = useFailWatch(onFail);
   return (
     <div className="h3c mini" aria-hidden="true">
       <Canvas frameloop="demand" dpr={[1, 2]} camera={{ fov: 30, position: [0, 0, 4.6], near: 0.1, far: 50 }}
-        gl={{ antialias: true, alpha: true }}>
-        <Scene zones={zones} hover={null} dark={dark} target={target} instant onPick={noop} onHover={noop} />
+        gl={{ antialias: true, alpha: true }} onCreated={watch}>
+        <Scene zones={zones} hover={null} target={target} instant onPick={noop} onHover={noop} />
       </Canvas>
     </div>
   );
 }
 
-export default function Head3D({ zones, onTap }: { zones: Zone[]; onTap: (id: ZoneId) => void }) {
+export default function Head3D({ zones, onTap, onFail }: { zones: Zone[]; onTap: (id: ZoneId) => void; onFail: () => void }) {
+  const watch = useFailWatch(onFail);
   const target = useRef({ rx: VIEWS.front[0], ry: -0.55 });
   const [view, setView] = useState<View | null>(null);
   const [hover, setHover] = useState<ZoneId | null>(null);
   const [tip, setTip] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const drag = useRef<{ x: number; y: number; rx: number; ry: number; moved: number } | null>(null);
-  const dark = document.documentElement.dataset.tgTheme === 'dark';
   const reduced = useMemo(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches, []);
   const [instant, setInstant] = useState(reduced);
 
@@ -357,6 +374,7 @@ export default function Head3D({ zones, onTap }: { zones: Zone[]; onTap: (id: Zo
           dpr={[1, 2]}
           camera={{ fov: 30, position: [0, 0, 5.4], near: 0.1, far: 50 }}
           gl={{ antialias: true, alpha: true }}
+          onCreated={watch}
           aria-label={t.head.aria}
           role="img"
         >
@@ -364,7 +382,6 @@ export default function Head3D({ zones, onTap }: { zones: Zone[]; onTap: (id: Zo
           <Scene
             zones={zones}
             hover={hover}
-            dark={dark}
             target={target}
             instant={instant}
             onHover={(id) => {

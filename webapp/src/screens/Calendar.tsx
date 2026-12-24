@@ -161,8 +161,9 @@ function Month({ cal, today, sel, onSelect, triggers, trackCycle }: {
         {trackCycle && <> · <span className="cy-dot" />{t.calendar.legendCycle}</>}
       </div>
       <div className="legend second" aria-hidden="true">
-        <i className="free-l" />{t.calendar.legendFree}
-        <i className="none-l" style={{ marginLeft: 10 }} />{t.calendar.legendNone}
+        <span><i className="free-l" />{t.calendar.legendFree}</span>
+        <span><i className="none-l" />{t.calendar.legendNone}</span>
+        <span><i className="med-l" />{t.calendar.legendMed}</span>
       </div>
       <div className="cal-after">
         {selected && <DayCard day={selected} today={today} triggers={triggers} />}

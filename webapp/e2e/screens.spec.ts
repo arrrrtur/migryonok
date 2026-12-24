@@ -41,6 +41,7 @@ const screens: { name: string; path: string; query?: string; storage?: Record<st
   { name: 'today-offline', path: '/', query: 'offline=1', storage: outboxSeed },
   { name: 'today-rejected', path: '/', storage: rejectedSeed },
   { name: 'record', path: '/record' },
+  { name: 'record-past', path: '/record?date=2026-11-25' },
   { name: 'record-ask-draft', path: '/record', storage: draftSeed },
   { name: 'record-rejected', path: '/record?outbox=0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e', storage: rejectedSeed },
   { name: 'dynamics-short', path: '/dynamics', query: 'short=1' },
@@ -86,26 +87,29 @@ for (const theme of ['light', 'dark'] as const) {
 for (const theme of ['light', 'dark'] as const) {
   test(`record-head ${theme}`, async ({ page }) => {
     await page.goto(`/?mock=1&theme=${theme}#/record`);
-    await page.getByRole('button', { name: 'Отметить на голове' }).click();
+    await page.getByRole('button', { name: 'Дальше' }).click();
     const head = page.locator('.h3c');
     await head.waitFor();
-    await head.scrollIntoViewIfNeeded();
     await page.waitForTimeout(600);
     const box = (await head.boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.3);
     await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.3);
     await page.mouse.click(box.x + box.width * 0.62, box.y + box.height * 0.42);
     await page.waitForTimeout(300);
-    await page.locator('.card.h3').screenshot({ path: `e2e/__screenshots__/record-head-${theme}.png` });
+    await expect(page.getByRole('button', { name: 'Дальше', exact: true })).toBeVisible();
+    await page.screenshot({ path: `e2e/__screenshots__/record-head-${theme}.png`, fullPage: true });
+    await page.getByRole('button', { name: 'Дальше' }).click();
+    await expect(page.getByRole('heading', { name: 'Приняли лекарство?' })).toBeVisible();
+    await page.screenshot({ path: `e2e/__screenshots__/record-meds-${theme}.png`, fullPage: true });
   });
 }
 
-// Свёрнутые блоки после «Как в прошлый раз»: миниатюра головы с зонами и сводка «Подробнее о боли»,
+// Свёрнутые блоки сохранённой записи: миниатюра головы с зонами и сводка «Подробнее о боли»,
 // затем раскрытые подробности.
 for (const theme of ['light', 'dark'] as const) {
   test(`record-compact ${theme}`, async ({ page }) => {
-    await page.goto(`/?mock=1&theme=${theme}#/record`);
-    await page.getByRole('button', { name: 'Как в прошлый раз' }).click();
+    await page.goto(`/?mock=1&theme=${theme}#/`);
+    await page.locator('.cell').first().click();
     await expect(page.getByRole('button', { name: 'Изменить на голове' })).toBeVisible();
     await page.waitForLoadState('networkidle');
     await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
@@ -205,7 +209,8 @@ test('лекарство без приступа считается, «Отме�
 // Подробности ауры раскрываются по чипу «Аура»; затяжная аура показывает предупреждение.
 for (const theme of ['light', 'dark'] as const) {
   test(`record-aura ${theme}`, async ({ page }) => {
-    await page.goto(`/?mock=1&theme=${theme}#/record`);
+    await page.goto(`/?mock=1&theme=${theme}#/`);
+    await page.locator('.cell').first().click();
     await page.getByRole('radio', { name: 'С трудом' }).click();
     const symptoms = page.getByRole('group', { name: 'Сопутствующее' });
     await symptoms.getByRole('button', { name: 'Рвота' }).click();
@@ -340,37 +345,98 @@ const seed = (page: Page, data: Record<string, unknown>) => page.addInitScript((
   for (const [k, v] of Object.entries(items)) localStorage.setItem(k, JSON.stringify(v));
 }, data);
 
+/** Новая запись: с шага силы на шаг лекарств. */
+async function toMeds(page: Page) {
+  await page.getByRole('button', { name: 'Дальше' }).click();
+  await expect(page.getByRole('heading', { name: 'Где болит?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Дальше' }).click();
+}
+
+// Плоская схема — запасной вариант, если 3D не запустилось.
+for (const theme of ['light', 'dark'] as const) {
+  test(`record-flat ${theme}`, async ({ page }) => {
+    await page.goto(`/?mock=1&theme=${theme}&flat=1#/record`);
+    await page.getByRole('button', { name: 'Дальше' }).click();
+    await page.getByRole('button', { name: 'Как в прошлый раз' }).click();
+    await page.getByRole('button', { name: /Левый висок/ }).first().press('Enter');
+    await page.screenshot({ path: `e2e/__screenshots__/record-flat-${theme}.png`, fullPage: true, animations: 'disabled' });
+  });
+}
+
+test('3D отказало во время записи: включается плоская схема, отметки на месте', async ({ page }) => {
+  await page.goto('/?mock=1#/record');
+  await page.getByRole('button', { name: 'Дальше' }).click();
+  await page.locator('.h3c canvas').waitFor();
+  await page.getByRole('button', { name: 'Как в прошлый раз' }).click();
+  await page.locator('.h3c canvas').evaluate((c: HTMLCanvasElement) => {
+    (c.getContext('webgl2') ?? c.getContext('webgl'))!.getExtension('WEBGL_lose_context')!.loseContext();
+  });
+  await expect(page.locator('.head2d').first()).toBeVisible();
+  await expect(page.locator('.zone.ep')).not.toHaveCount(0);
+});
+
+test('запись в три касания: сила, «Сохранить»', async ({ page }) => {
+  await page.goto('/?mock=1#/');
+  await page.getByRole('button', { name: 'Болит сейчас' }).click();
+  await page.getByRole('slider').fill('7');
+  await page.getByRole('radio', { name: 'Час назад' }).click();
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(page.locator('.live-now')).toHaveText('7');
+  await expect(page.getByText('Приступ с 17:40')).toBeVisible();
+});
+
+test('шаги записи: «Назад» возвращает на шаг, время из будущего не сохраняется', async ({ page }) => {
+  await page.goto('/?mock=1#/');
+  await page.getByRole('button', { name: 'Болит сейчас' }).click();
+  await page.getByRole('slider').fill('8');
+  await page.getByRole('button', { name: 'Дальше' }).click();
+  await page.getByRole('button', { name: '‹ Назад' }).click();
+  await expect(page.getByRole('slider')).toHaveValue('8');
+  await page.getByRole('radio', { name: 'Другое время' }).click();
+  await page.getByLabel('Дата и время').fill('2026-11-29T20:00');
+  await expect(page.getByRole('alert')).toHaveText('Это время ещё не наступило');
+  await expect(page.getByRole('button', { name: 'Дальше' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
+});
+
 test('незаконченная запись: «Начать новую» и «Дописать прежнюю»', async ({ page }) => {
   await seed(page, draftSeed);
   await page.goto('/?mock=1#/');
   await page.getByRole('button', { name: 'Болит сейчас' }).click();
   await page.getByRole('button', { name: 'Дописать прежнюю' }).click();
+  await toMeds(page);
   // Черновик старого формата: лекарство на месте вместе со временем.
   await expect(page.getByLabel('Время приёма: Суматриптан')).toHaveValue('14:25');
   await page.goBack();
   await page.getByRole('button', { name: 'Болит сейчас' }).click();
   await page.getByRole('button', { name: 'Начать новую' }).click();
+  await toMeds(page);
   await expect(page.getByLabel('Время приёма: Суматриптан')).toHaveCount(0);
   await page.goBack();
   await expect(page.getByText('Запись не сохранена')).toHaveCount(0);
 });
 
 test('«Добавить лекарство» из записи возвращает в ту же форму', async ({ page }) => {
-  await page.goto('/?mock=1#/record');
+  await page.goto('/?mock=1#/');
+  await page.getByRole('button', { name: 'Болит сейчас' }).click();
   await page.getByRole('slider').first().fill('9');
+  await toMeds(page);
   await page.getByRole('button', { name: 'Добавить лекарство' }).click();
   await page.getByLabel('Название').fill('Напроксен');
   await page.getByRole('button', { name: 'Сохранить' }).click();
-  await expect(page.getByRole('slider').first()).toHaveValue('9');
   await page.getByRole('button', { name: 'Больше: Напроксен' }).click();
   await expect(page.getByLabel('Время приёма: Напроксен')).toBeVisible();
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(page.locator('.live-now')).toHaveText('9');
 });
 
 for (const theme of ['light', 'dark'] as const) {
   test(`два приёма и конец приступа ${theme}`, async ({ page }) => {
     await page.goto(`/?mock=1&theme=${theme}#/`);
     await page.getByRole('button', { name: 'Болит сейчас' }).click();
+    await toMeds(page);
     await page.getByRole('button', { name: 'Больше: Ибупрофен' }).click();
+    await page.getByRole('button', { name: 'Сохранить и дополнить' }).click();
     await page.getByRole('button', { name: 'Ещё приём: Ибупрофен' }).click();
     await page.getByLabel('Время приёма: Ибупрофен', { exact: true }).fill('10:05');
     await page.getByRole('button', { name: /Подробнее о боли/ }).click();
@@ -414,3 +480,40 @@ test('тихий режим без приступа: «Прошло» ничег
   await page.getByRole('button', { name: 'Прошло' }).click();
   await expect(page.locator('.cell').first()).toHaveText(before!);
 });
+
+// Касание от 44 px, подписи от 13 px, нет горизонтальной прокрутки, конец экрана не закрыт нижней панелью.
+for (const { name, path, query } of screens) {
+  test(`размеры на 320 px: ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(`/?mock=1&${query ?? ''}#${path}`);
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+    const bad = await page.evaluate(() => {
+      const out: string[] = [];
+      const label = (el: Element) => `${el.tagName}.${el.className} «${(el.textContent || el.getAttribute('aria-label') || '').slice(0, 30)}»`;
+      for (const el of document.querySelectorAll('button, a, input, select, textarea')) {
+        const r = el.getBoundingClientRect();
+        if (!r.width || getComputedStyle(el).visibility === 'hidden') continue;
+        // Зона касания может быть больше видимой кнопки за счёт псевдоэлемента.
+        const extra = ['::before', '::after'].map((p) => getComputedStyle(el, p))
+          .filter((c) => c.content !== 'none' && c.position === 'absolute').map((c) => parseFloat(c.height) || 0);
+        const h = Math.max(r.height, ...extra);
+        if (h < 43.5) out.push(`${label(el)}: ${Math.round(h)} px`);
+      }
+      const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) {
+        const el = walk.currentNode.parentElement!;
+        if (!walk.currentNode.textContent!.trim() || !el.getBoundingClientRect().width || el.closest('svg, script, style')) continue;
+        const size = parseFloat(getComputedStyle(el).fontSize);
+        if (size < 13) out.push(`${label(el)}: шрифт ${size}`);
+      }
+      if (document.documentElement.scrollWidth > window.innerWidth) out.push(`ширина ${document.documentElement.scrollWidth}`);
+      window.scrollTo(0, document.body.scrollHeight);
+      const bar = document.querySelector('.tabs, .fake-main')?.getBoundingClientRect().top ?? window.innerHeight;
+      const last = [...document.querySelectorAll('main > *:not(.toast)')].at(-1)?.getBoundingClientRect().bottom ?? 0;
+      if (last > bar) out.push(`низ экрана закрыт: ${Math.round(last - bar)} px`);
+      return out;
+    });
+    expect(bad).toEqual([]);
+  });
+}

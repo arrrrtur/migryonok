@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { DateTime } from 'luxon';
 import { ApiError, api } from '../api/client';
@@ -11,26 +11,29 @@ import { AddChip } from '../components/AddChip';
 import { HeadMini, HeadPicker } from '../components/HeadPicker';
 import { AttackCurve } from '../components/AttackCurve';
 import { Mascot } from '../components/Mascot';
+import { MedRows } from '../components/MedRows';
 import { PainScale } from '../components/PainScale';
-import { PillIcon } from '../components/PillIcon';
 import { Card, Label, MultiChips, Query, SingleChips, Toggle } from '../components/ui';
 import { useToast } from '../components/useToast';
 import { ZoneSummary } from '../components/ZoneSummary';
 import { t } from '../i18n/ru';
 import { deleteAttackWithUndo } from '../lib/deleteAttack';
-import { clearDraft, currentDraft, draftSummary, saveDraft, type Draft } from '../lib/draft';
+import { clearDraft, currentDraft, draftSummary, type Draft } from '../lib/draft';
+import { flatHead } from '../lib/flatHead';
 import { newClientId } from '../lib/id';
 import { dropFromOutbox, enqueue, isRetryable, outboxItem } from '../lib/outbox';
 import {
   bodyOf, emptyForm, endError, formOfAttack, formOfDraft, formOfInput, intakeChanges, intakeInput, nowLocalInput,
-  timeFields, withTime, type FormState, type MedLine,
+  timeFields, type FormState, type MedLine,
 } from '../lib/recordForm';
+import { parkForm, parkedForm } from '../lib/parkedForm';
 import { hasRedFlag, RED_FLAGS } from '../lib/redFlags';
 import { detailsSummary } from '../lib/recordSummary';
 import { cycleZone, isWhole, sortZones, toggleWhole, zoneName } from '../lib/zones';
 import { formatDuration, hhmm, now as nowUtc } from '../lib/time';
 import { useBackButton, useMainButton } from '../telegram/buttons';
 import { haptic, setVerticalSwipe } from '../telegram/init';
+import { RecordSteps } from './RecordSteps';
 
 const SIDE: SidePattern[] = ['always_same', 'alternates', 'switched'];
 const RADIATES: Radiate[] = ['eye', 'neck', 'teeth'];
@@ -44,10 +47,6 @@ const BUCKETS: DurationBucket[] = ['lt1h', '1to4h', '4to72h', 'all_day', 'ongoin
 
 type Action = Partial<FormState> | ((s: FormState) => Partial<FormState>);
 const reducer = (s: FormState, a: Action): FormState => ({ ...s, ...(typeof a === 'function' ? a(s) : a) });
-
-/** Форма, из которой ушли в «Добавить лекарство»: после возврата открывается та же. */
-interface Parked { attackId: number | null; clientId: string; form: FormState }
-let parked: Parked | null = null;
 
 function Section({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -84,131 +83,15 @@ function Timer({ start }: { start: DateTime }) {
   return <b className="num">{formatDuration(nowUtc().diff(start).toMillis())}</b>;
 }
 
-/** Лекарство из аптечки: по строке на каждый приём, «Ещё приём» добавляет следующую. */
-function MedRows({ med, lines, index, nowLocal, sameDay, onChange }: {
-  med: Medication; lines: MedLine[]; index: number; nowLocal: string; sameDay: boolean; onChange: (l: MedLine[]) => void;
-}) {
-  const add = () => {
-    haptic.selection();
-    onChange([...lines, { key: newClientId(), med: med.id, qty: 1, at: nowLocal }]);
-  };
-  const setQty = (line: MedLine, qty: number) => {
-    haptic.selection();
-    onChange(qty > 0 ? lines.map((l) => (l.key === line.key ? { ...l, qty } : l)) : lines.filter((l) => l.key !== line.key));
-  };
-  const setAt = (line: MedLine, at: string) => onChange(lines.map((l) => (l.key === line.key ? { ...l, at } : l)));
-
-  if (!lines.length) {
-    return (
-      <div className="med">
-        <PillIcon index={index} />
-        <div className="grow">
-          {med.name}
-          <div className="hint">{[med.dose, t.record.medFromKit].filter(Boolean).join(' · ')}</div>
-        </div>
-        <div className="step">
-          <button type="button" aria-label={`${t.record.less}: ${med.name}`} disabled>−</button>
-          <b className="num" aria-live="polite">0</b>
-          <button type="button" aria-label={`${t.record.more}: ${med.name}`} onClick={add}>+</button>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <>
-      {lines.map((l, i) => {
-        const name = t.record.intakeN(med.name, i + 1);
-        // Приступ сегодняшний — хватит часов; в давней записи у приёма видна и дата.
-        const timeOnly = sameDay && l.at.slice(0, 10) === nowLocal.slice(0, 10);
-        return (
-          <div key={l.key} className="med">
-            <PillIcon index={index} />
-            <div className="grow">
-              {med.name}
-              <div className="hint">
-                {med.dose && `${med.dose} · `}
-                {timeOnly ? (
-                  <input type="time" className="inline-time" aria-label={`${t.record.takenAt}: ${name}`} value={l.at.slice(11)}
-                    onChange={(e) => e.target.value && setAt(l, withTime(l.at, e.target.value, nowLocal))} />
-                ) : (
-                  <input type="datetime-local" className="inline-time" aria-label={`${t.record.takenAt}: ${name}`} value={l.at}
-                    max={nowLocal} onChange={(e) => e.target.value && setAt(l, e.target.value > nowLocal ? nowLocal : e.target.value)} />
-                )}
-              </div>
-            </div>
-            <div className="step">
-              <button type="button" aria-label={`${t.record.less}: ${name}`} onClick={() => setQty(l, l.qty - 1)}>−</button>
-              <b className="num" aria-live="polite">{l.qty}</b>
-              <button type="button" aria-label={`${t.record.more}: ${name}`} onClick={() => setQty(l, Math.min(20, l.qty + 1))}>+</button>
-            </div>
-          </div>
-        );
-      })}
-      <button type="button" className="linkbtn again" aria-label={`${t.record.anotherIntake}: ${med.name}`} onClick={add}>
-        {t.record.anotherIntake}
-      </button>
-    </>
-  );
-}
-
-/** Задержка записи черновика после изменения формы. */
-const DRAFT_DELAY_MS = 400;
-
-/**
- * Черновик новой записи: пишется, когда форма отличается от начальной, с задержкой и сразу при
- * сворачивании приложения. finish() — запись сохранена или ушла в очередь, черновик не нужен.
- */
-function useDraftAutosave(enabled: boolean, clientId: string, s: FormState) {
-  const [initial] = useState(() => JSON.stringify(s));
-  const done = useRef(false);
-  const latest = useRef(s);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // enabled и clientId у экземпляра формы не меняются: flush стабилен.
-  const flush = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    if (!enabled || done.current) return;
-    if (JSON.stringify(latest.current) !== initial) saveDraft(clientId, latest.current);
-  }, [enabled, clientId, initial]);
-
-  useEffect(() => {
-    latest.current = s;
-    if (!enabled || done.current || JSON.stringify(s) === initial) return;
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(flush, DRAFT_DELAY_MS);
-  }, [enabled, s, initial, flush]);
-
-  useEffect(() => {
-    const onHide = () => {
-      if (document.visibilityState === 'hidden') flush();
-    };
-    document.addEventListener('visibilitychange', onHide);
-    window.addEventListener('pagehide', onHide);
-    return () => {
-      document.removeEventListener('visibilitychange', onHide);
-      window.removeEventListener('pagehide', onHide);
-      flush(); // ушли с экрана без сохранения — черновик остаётся
-    };
-  }, [flush]);
-
-  return () => {
-    done.current = true;
-    if (timer.current) clearTimeout(timer.current);
-    clearDraft();
-  };
-}
-
-/** Откуда взялась форма: сохранённый приступ, черновик, отклонённая запись или пустая. */
+/** Откуда взялась форма. */
 interface Source {
   form: FormState;
   clientId: string;
-  /** Запись из очереди, которую сервер не принял: черновик ей не нужен. */
-  rejected?: boolean;
 }
 
-function Form({ tz, attack, meds, triggers, last, source }: {
-  tz: string; attack: Attack | null; meds: Medication[]; triggers: Trigger[]; last: Attack | null; source: Source;
+/** Полная форма: сохранённый приступ (attack) или запись из очереди, которую сервер не принял. */
+function Form({ tz, attack, meds, triggers, source }: {
+  tz: string; attack: Attack | null; meds: Medication[]; triggers: Trigger[]; source: Source;
 }) {
   const nav = useNavigate();
   const [toast, showToast] = useToast();
@@ -216,14 +99,12 @@ function Form({ tz, attack, meds, triggers, last, source }: {
   const [clientId] = useState(source.clientId);
   // Приступ до правки: на сервер уходят только изменения времени и приёмов.
   const [saved] = useState(() => (attack ? { form: formOfAttack(attack, tz), attack } : undefined));
-  const isNew = !attack && !source.rejected;
-  const finishDraft = useDraftAutosave(isNew, clientId, s);
   const [extraTriggers, setExtraTriggers] = useState<Trigger[]>([]);
   const [showFlags, setShowFlags] = useState(() => s.symptoms.some((x) => (RED_FLAGS as readonly string[]).includes(x)));
   const [saving, setSaving] = useState(false);
   const [headOpen, setHeadOpen] = useState(false);
   // Отклонённая запись: время, которое нужно поправить, лежит в подробностях.
-  const [moreOpen, setMoreOpen] = useState(!!source.rejected);
+  const [moreOpen, setMoreOpen] = useState(!attack);
 
   useEffect(() => {
     setVerticalSwipe(false); // ползунок и схема не должны закрывать приложение свайпом
@@ -249,13 +130,11 @@ function Form({ tz, attack, meds, triggers, last, source }: {
           if (!isRetryable(e)) throw e;
           // Нет сети: запись остаётся на телефоне и уйдёт сама, главная покажет «Нет сети».
           enqueue(input);
-          if (isNew) finishDraft();
           haptic.success();
           nav(-1);
           return;
         }
-        if (isNew) finishDraft();
-        else dropFromOutbox(clientId);
+        dropFromOutbox(clientId);
       } else {
         result = await api.updateAttack(saved.attack.id, body);
         await syncIntakes(saved.attack.id, saved.form.meds, s.meds, tz);
@@ -296,7 +175,7 @@ function Form({ tz, attack, meds, triggers, last, source }: {
   };
 
   const addMed = () => {
-    parked = { attackId: attack?.id ?? null, clientId, form: s };
+    parkForm({ attackId: attack?.id ?? null, clientId, form: s });
     nav('/kit/new');
   };
 
@@ -316,15 +195,6 @@ function Form({ tz, attack, meds, triggers, last, source }: {
           <p className="hint muted-p">{t.live.peakHint}</p>
           <AttackCurve a={attack} tz={tz} />
         </Card>
-      )}
-
-      {!attack && last && (
-        <button type="button" className="btn ghost" style={{ marginBottom: 'var(--mg-space-gap)' }}
-          onClick={() => set({
-            zones: last.zones, side: last.side_pattern, character: last.character, triggers: last.trigger_ids,
-          })}>
-          {t.record.asLastTime}
-        </button>
       )}
 
       <Section label={t.record.meds}>
@@ -564,8 +434,6 @@ function DraftChoice({ d, tz, meds, onResume, onNew }: {
   );
 }
 
-const flatHead = new URLSearchParams(window.location.search).get('flat') === '1';
-
 export function Record() {
   const { id } = useParams();
   const attackId = id ? Number(id) : null;
@@ -577,14 +445,14 @@ export function Record() {
   const nav = useNavigate();
   const [params] = useSearchParams();
   // Источник формы выбирается один раз: дальше черновик обновляет сама форма.
-  const [back] = useState(() => (parked && parked.attackId === attackId ? parked : null));
+  const [back] = useState(() => parkedForm(attackId));
   const [draft] = useState(() => (attackId == null && !back ? currentDraft() : null));
   const [rejected] = useState(() => outboxItem(params.get('outbox') ?? ''));
   const [mode, setMode] = useState<'form' | 'ask' | 'draft'>(
     !draft || rejected ? 'form' : params.get('draft') === '1' ? 'draft' : 'ask');
   const [newId] = useState(newClientId);
   useEffect(() => {
-    parked = null;
+    parkForm(null);
   }, []);
 
   const ready = me.data && meds.data && triggers.data && (attackId == null || attack.data);
@@ -601,13 +469,18 @@ export function Record() {
     let source: Source;
     if (back) source = { form: back.form, clientId: back.clientId };
     else if (attack.data) source = { form: formOfAttack(attack.data, tz), clientId: '' };
-    else if (rejected) source = { form: formOfInput(rejected.body, tz), clientId: rejected.client_id, rejected: true };
+    else if (rejected) source = { form: formOfInput(rejected.body, tz), clientId: rejected.client_id };
     else if (mode === 'draft') source = { form: formOfDraft(draft!.form, tz), clientId: draft!.client_id };
     else source = { form: emptyForm(tz, params.get('date')), clientId: newId };
-    if (rejected) source.rejected = true;
+    if (attackId == null && !rejected) {
+      return (
+        <RecordSteps tz={tz} meds={meds.data!} last={today.data?.last_attack ?? null} form={source.form}
+          clientId={source.clientId} start={back ? 'meds' : 'pain'} />
+      );
+    }
     return (
       <Form key={attackId ?? 'new'} tz={tz} attack={attack.data ?? null} meds={meds.data!}
-        triggers={triggers.data!} last={today.data?.last_attack ?? null} source={source} />
+        triggers={triggers.data!} source={source} />
     );
   }
   const failed = [meds, triggers, attack].find((q) => q.isError);
