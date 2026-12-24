@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/arrrrtur/migryonok/backend/internal/alert"
 	"github.com/arrrrtur/migryonok/backend/internal/bot"
 	"github.com/arrrrtur/migryonok/backend/internal/config"
 	"github.com/arrrrtur/migryonok/backend/internal/httpapi"
@@ -22,14 +23,17 @@ import (
 )
 
 func main() {
-	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	if err := run(log); err != nil {
+	alerts := alert.New(time.Now)
+	log := slog.New(alerts.Handler(slog.NewJSONHandler(os.Stdout, nil)))
+	slog.SetDefault(log)
+
+	if err := run(log, alerts); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(log *slog.Logger) error {
+func run(log *slog.Logger, alerts *alert.Notifier) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -67,14 +71,36 @@ func run(log *slog.Logger) error {
 		CORSOrigins: cfg.CORSOrigins,
 		Reports:     b,
 		PublicURL:   cfg.WebAppURL,
+		Alert:       alerts.Report,
 	}
 	if cfg.BotWebhookURL != "" {
 		api.BotWebhook = b.API().WebhookHandler()
 	}
 
-	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: api.Router(), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{
+		Addr: cfg.HTTPAddr, Handler: api.Router(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		// Больше предела на запрос в httpapi: сначала срабатывает он, и клиент получает ответ.
+		WriteTimeout:   60 * time.Second,
+		IdleTimeout:    2 * time.Minute,
+		MaxHeaderBytes: 32 << 10,
+	}
+
+	// Сообщения владельцу; без ALERT_CHAT_ID сбои видны только в журнале.
+	notify := func(ctx context.Context, text string) error {
+		if cfg.AlertChatID == 0 {
+			return nil
+		}
+
+		return b.SendAlert(ctx, cfg.AlertChatID, text)
+	}
 
 	g, ctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		alerts.Run(ctx, notify, log)
+		return nil
+	})
 	g.Go(func() error {
 		log.Info("http listening", "addr", cfg.HTTPAddr)
 
@@ -94,6 +120,10 @@ func run(log *slog.Logger) error {
 	})
 	g.Go(func() error {
 		b.Setup(ctx)
+		// Сообщение о запуске приходит и после падения: контейнер поднимается сам, и без него сбой не виден.
+		if err := notify(ctx, "Мигрёнок запущен, версия "+cfg.Version); err != nil {
+			log.Warn("alert not sent", "err", err)
+		}
 
 		if cfg.BotWebhookURL != "" {
 			// Адрес webhook регистрируется один раз через setWebhook (см. README).
@@ -109,5 +139,15 @@ func run(log *slog.Logger) error {
 		return w.Run(ctx)
 	})
 
-	return g.Wait()
+	// Остановка по сигналу (обновление) заканчивается отменой контекста, остальное — падение.
+	if err = g.Wait(); err != nil && !errors.Is(err, context.Canceled) {
+		last, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+
+		if sendErr := notify(last, "⚠️ Сбой: Мигрёнок остановился, причина в журнале сервера"); sendErr != nil {
+			log.Warn("alert not sent", "err", sendErr)
+		}
+	}
+
+	return err
 }

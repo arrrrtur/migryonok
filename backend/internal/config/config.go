@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -18,6 +19,8 @@ type Config struct {
 	// BotWebhookURL — если задан, бот работает через webhook, иначе long polling.
 	BotWebhookURL    string // BOT_WEBHOOK_URL
 	BotWebhookSecret string // BOT_WEBHOOK_SECRET
+	AlertChatID      int64  // ALERT_CHAT_ID — кому бот пишет о сбоях; 0 — никому, только журнал
+	Version          string // APP_VERSION — версия для сообщений о запуске
 }
 
 func Load() (Config, error) {
@@ -29,6 +32,7 @@ func Load() (Config, error) {
 		BotWebhookURL:    os.Getenv("BOT_WEBHOOK_URL"),
 		BotWebhookSecret: os.Getenv("BOT_WEBHOOK_SECRET"),
 		InitDataTTL:      24 * time.Hour,
+		Version:          envOr("APP_VERSION", "dev"),
 	}
 	if v := os.Getenv("CORS_ORIGINS"); v != "" {
 		for o := range strings.SplitSeq(v, ",") {
@@ -45,6 +49,15 @@ func Load() (Config, error) {
 		}
 
 		c.InitDataTTL = d
+	}
+
+	if v := os.Getenv("ALERT_CHAT_ID"); v != "" {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return c, errors.New("config: ALERT_CHAT_ID must be a Telegram user id")
+		}
+
+		c.AlertChatID = id
 	}
 
 	var missing []string

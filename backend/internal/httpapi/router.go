@@ -2,9 +2,12 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -25,6 +28,8 @@ type Server struct {
 	// PublicURL — публичный адрес сервиса (WEBAPP_URL) для ссылок врачу; пусто — только путь.
 	PublicURL string
 	Now       func() time.Time
+	// Alert сообщает владельцу об ошибке приложения; nil — только журнал.
+	Alert func(what string)
 
 	reportLimit cooldown
 }
@@ -35,10 +40,10 @@ func (s *Server) Router() http.Handler {
 	}
 
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID, middleware.Recoverer)
+	r.Use(middleware.RequestID, s.recoverer, middleware.Timeout(requestTimeout))
 	r.Use(cors(s.CORSOrigins))
 
-	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	r.Get("/healthz", s.healthz)
 
 	if s.BotWebhook != nil {
 		r.Handle("/telegram/webhook", s.BotWebhook)
@@ -46,13 +51,13 @@ func (s *Server) Router() http.Handler {
 
 	// Страница врача по ссылке: без initData, доступ только по токену (не под /api).
 	r.Route("/d/{token}", func(r chi.Router) {
-		r.Use(publicHeaders)
+		r.Use(publicHeaders, s.limit(newLimiter(guestRate, guestBurst), byAddr))
 		r.Get("/", s.doctorPage)
 		r.Get("/pdf", s.doctorPDF)
 	})
 
 	r.Route("/api/v1", func(r chi.Router) {
-		r.Use(Auth(s.BotToken, s.InitDataTTL, s.Now))
+		r.Use(Auth(s.BotToken, s.InitDataTTL, s.Now), s.limit(newLimiter(userRate, userBurst), byUser))
 		r.Get("/me", s.getMe)
 		r.Patch("/me", s.patchMe)
 		r.Delete("/me", s.deleteMe)
@@ -89,6 +94,8 @@ func (s *Server) Router() http.Handler {
 		r.Put("/days/{date}/pain-free", s.putPainFree)
 		r.Delete("/days/{date}/pain-free", s.deletePainFree)
 
+		r.Post("/client-errors", s.postClientError)
+
 		r.Get("/reminders", s.getReminders)
 		r.Patch("/reminders", s.patchReminders)
 
@@ -106,6 +113,49 @@ func (s *Server) Router() http.Handler {
 	})
 
 	return r
+}
+
+const (
+	// requestTimeout — предел на запрос вместе с базой; дольше всех собирается и отправляется PDF.
+	requestTimeout = 50 * time.Second
+	// healthTimeout — сколько ждать базу при проверке снаружи.
+	healthTimeout = 3 * time.Second
+)
+
+// healthz отвечает 204, если сервис и база работают. По нему сервис проверяют снаружи.
+func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), healthTimeout)
+	defer cancel()
+
+	if err := s.Pool.Ping(ctx); err != nil {
+		s.Log.WarnContext(ctx, "healthz: database", "err", err)
+		writeError(w, http.StatusServiceUnavailable, "database is unavailable")
+
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// recoverer превращает панику обработчика в ответ 500 и запись в журнале, о которой узнает владелец.
+func (s *Server) recoverer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() { //nolint:contextcheck // контекст запроса взят из r
+			v := recover()
+			if v == nil {
+				return
+			}
+
+			if err, ok := v.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+				panic(v) // так обработчик прерывает ответ намеренно
+			}
+
+			s.Log.ErrorContext(r.Context(), "panic in http handler", "panic", v, "stack", string(debug.Stack()))
+			writeError(w, http.StatusInternalServerError, "internal error")
+		}()
+
+		next.ServeHTTP(w, r)
+	})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
