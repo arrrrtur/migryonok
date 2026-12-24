@@ -11,6 +11,8 @@ export interface Me {
   write_access: boolean;
   /** Включено отслеживание цикла; по умолчанию выключено. */
   track_cycle: boolean;
+  /** Согласия с текущим текстом о хранении данных ещё нет. */
+  consent_needed: boolean;
 }
 
 export type MedKind = 'triptan' | 'combination' | 'nsaid' | 'analgesic' | 'other' | 'preventive';
@@ -67,6 +69,8 @@ export interface OnboardingInput {
   checkin_time: string;
   write_access: boolean;
   medications: MedicationInput[];
+  /** Версия текста, с которым согласился человек. */
+  consent_version: number;
 }
 
 export interface Trigger {

@@ -69,25 +69,35 @@ func ComputeReport(in StatsInput, period string) (Report, error) {
 		return Report{}, err
 	}
 
-	from, to := cur[0], cur[1]
+	from := cur[0]
 	if in.First.After(from) {
 		from = in.First
 	}
 
+	out := reportBetween(in, from, cur[1])
+	out.Period = period
+
+	if covered, perMonth, _ := average(out.PainDays, cur, in.First, float64(periodMonths[period])); covered >= averageFromDays {
+		out.PainDaysPerMonth = &perMonth
+	}
+
+	return out, nil
+}
+
+// ComputeWhole считает отчёт за всё время дневника, с in.First по сегодня.
+func ComputeWhole(in StatsInput) Report { return reportBetween(in, in.First, in.Today) }
+
+func reportBetween(in StatsInput, from, to Date) Report {
 	d := in.days()
 	pain, free := d.PainByDay(), d.PainFreeDays()
 	pills, _ := d.PillDays(from, to)
 
 	out := Report{
-		Period: period, From: from.Format(time.DateOnly), To: to.Format(time.DateOnly),
+		From: from.Format(time.DateOnly), To: to.Format(time.DateOnly),
 		Fill: fillOf(pain, free, from, to, in.First, in.Today), MedDays: len(pills),
 		Medicines: reportMeds(in.Intakes, from, to), TopTriggers: top(in.Attacks, from, to),
 	}
 	out.PainDays, out.AvgIntensity = painIn(pain, from, to)
-
-	if covered, perMonth, _ := average(out.PainDays, cur, in.First, float64(periodMonths[period])); covered >= averageFromDays {
-		out.PainDaysPerMonth = &perMonth
-	}
 
 	for _, a := range in.Attacks {
 		if !a.Date.After(to) && !a.Last.Before(from) {
@@ -106,7 +116,7 @@ func ComputeReport(in StatsInput, period string) (Report, error) {
 		out.Months = append(out.Months, ReportMonth{Month: m.Format("2006-01"), PainDays: days, MedDays: len(meds)})
 	}
 
-	return out, nil
+	return out
 }
 
 func reportDay(pain map[Date]int, free map[Date]bool, day Date) ReportDay {

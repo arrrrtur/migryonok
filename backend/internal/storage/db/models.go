@@ -200,6 +200,8 @@ type User struct {
 	NotifyCheckinFactors bool       `json:"notify_checkin_factors"`
 	MissedAskedThrough   *time.Time `json:"missed_asked_through"`
 	BotBlockedAt         *time.Time `json:"bot_blocked_at"`
+	ConsentVersion       *int16     `json:"consent_version"`
+	ConsentAt            *time.Time `json:"consent_at"`
 }
 
 type VisitQuestion struct {

@@ -20,7 +20,15 @@ type meResponse struct {
 	WriteAccess bool `json:"write_access"`
 	// TrackCycle — включено отслеживание цикла (по умолчанию выключено).
 	TrackCycle bool `json:"track_cycle"`
+	// ConsentNeeded — согласия с текущим текстом о хранении данных ещё нет.
+	ConsentNeeded bool `json:"consent_needed"`
 }
+
+// consentVersion — версия текста согласия и политики в приложении (POLICY_VERSION в webapp). Растёт,
+// когда меняется смысл текста: приложение спросит согласие снова.
+const consentVersion = 1
+
+func validConsent(v int16) bool { return v >= 1 && v <= consentVersion }
 
 func toMe(u db.User, deviceTZ string) meResponse {
 	return meResponse{
@@ -32,6 +40,8 @@ func toMe(u db.User, deviceTZ string) meResponse {
 		TzMismatch:  deviceTZ != "" && deviceTZ != u.Tz,
 		WriteAccess: u.WriteAccess && u.BotBlockedAt == nil,
 		TrackCycle:  u.TrackCycle,
+
+		ConsentNeeded: u.ConsentVersion == nil || *u.ConsentVersion < consentVersion,
 	}
 }
 
@@ -134,6 +144,41 @@ func (s *Server) patchMe(w http.ResponseWriter, r *http.Request) {
 	deviceTZ, _ := validTZ(r.Header.Get(TimezoneHeader))
 	writeJSON(w, http.StatusOK, toMe(u, deviceTZ))
 }
+
+// putConsent сохраняет согласие с показанной версией текста.
+func (s *Server) putConsent(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Version int16 `json:"version"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+
+	if !validConsent(body.Version) {
+		writeError(w, http.StatusUnprocessableEntity, badConsent)
+		return
+	}
+
+	ctx := r.Context()
+	q := db.New(s.Pool)
+
+	err := q.SetUserConsent(ctx, db.SetUserConsentParams{ID: userID(ctx), Version: body.Version, At: s.Now()})
+	if err != nil {
+		s.fail(w, r, "consent", err)
+		return
+	}
+
+	u, err := q.GetUser(ctx, userID(ctx))
+	if err != nil {
+		s.fail(w, r, "get user", err)
+		return
+	}
+
+	deviceTZ, _ := validTZ(r.Header.Get(TimezoneHeader))
+	writeJSON(w, http.StatusOK, toMe(u, deviceTZ))
+}
+
+const badConsent = "unknown consent version"
 
 // deleteMe удаляет пользователя и все его данные (каскадом в БД).
 func (s *Server) deleteMe(w http.ResponseWriter, r *http.Request) {

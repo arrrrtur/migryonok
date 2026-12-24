@@ -5,6 +5,9 @@ import type {
   ReadingInput, Relief, ReminderPatch, ReminderSettings, Today, Trigger, VisitQuestion, VisitState,
 } from './types';
 
+/** Версия текста согласия и политики (t.policy); текущую версию сервер держит в consentVersion. */
+export const POLICY_VERSION = 1;
+
 const BASE = (import.meta.env.VITE_API_URL ?? '') + '/api/v1';
 
 /**
@@ -80,6 +83,9 @@ export const api = {
   setTimezone: (tz: string) => request<void>('PUT', '/me/timezone', { tz }),
   patchMe: (p: { write_access?: boolean; track_cycle?: boolean }) => request<Me>('PATCH', '/me', p),
   deleteMe: () => request<void>('DELETE', '/me'),
+  consent: (version: number) => request<Me>('PUT', '/me/consent', { version }),
+  /** Все данные дневника в чат с ботом: таблицы и полный файл. */
+  exportAll: () => request<void>('POST', '/export', {}, REPORT_TIMEOUT_MS),
   onboarding: (p: OnboardingInput) => request<Me>('POST', '/onboarding', p),
 
   medications: () => request<Medication[]>('GET', '/medications'),

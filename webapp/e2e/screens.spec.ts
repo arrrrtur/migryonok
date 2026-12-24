@@ -41,6 +41,7 @@ const rejectedMarkSeed = {
 
 const screens: { name: string; path: string; query?: string; storage?: Record<string, unknown> }[] = [
   { name: 'onboarding', path: '/onboarding', query: 'onboarding=1' },
+  { name: 'today-consent', path: '/', query: 'consent=1' },
   { name: 'today', path: '/' },
   { name: 'today-active', path: '/', query: 'active=1' },
   { name: 'today-stale', path: '/', query: 'stale=1' },
@@ -576,4 +577,41 @@ test('выводы: касание месяца показывает его ит
   await page.getByRole('button', { name: /^октябрь/ }).click();
   await expect(page.getByRole('button', { name: /^октябрь/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText('31 из 31')).toBeVisible();
+});
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`онбординг спрашивает согласие и показывает полный текст ${theme}`, async ({ page }) => {
+    await page.goto(`/?mock=1&theme=${theme}&onboarding=1#/onboarding`);
+    await page.getByRole('button', { name: 'Дальше' }).click();
+    await expect(page.getByRole('heading', { name: 'Где будут ваши записи' })).toBeVisible();
+    await page.screenshot({ path: `e2e/__screenshots__/onboarding-consent-${theme}.png`, fullPage: true, animations: 'disabled' });
+    await page.getByRole('button', { name: 'Полный текст' }).click();
+    const policy = page.getByRole('dialog', { name: 'Согласие и политика' });
+    await expect(policy.getByText('ссылка работает 7 дней', { exact: false })).toBeVisible();
+    await page.screenshot({ path: `e2e/__screenshots__/policy-${theme}.png`, animations: 'disabled' });
+    await policy.getByRole('button', { name: 'Понятно' }).click();
+    await page.getByRole('button', { name: 'Согласиться и продолжить' }).click();
+    await page.getByRole('button', { name: 'Дальше' }).click();
+    await page.getByRole('button', { name: 'Начать' }).click();
+    await expect(page.getByRole('button', { name: 'Болит сейчас' })).toBeVisible();
+    await expect(page.getByText('Нужно ваше согласие')).toHaveCount(0);
+  });
+}
+
+test('карточка согласия не показывается во время приступа', async ({ page }) => {
+  await page.goto('/?mock=1&consent=1&active=1#/');
+  await expect(page.getByRole('slider', { name: 'Сила боли сейчас' })).toBeVisible();
+  await expect(page.getByText('Нужно ваше согласие')).toHaveCount(0);
+});
+
+test('карточка согласия пропадает после ответа', async ({ page }) => {
+  await page.goto('/?mock=1&consent=1#/');
+  await page.getByRole('button', { name: 'Согласиться' }).click();
+  await expect(page.getByText('Нужно ваше согласие')).toHaveCount(0);
+});
+
+test('все данные выгружаются из настроек', async ({ page }) => {
+  await page.goto('/?mock=1#/settings');
+  await page.getByRole('button', { name: /Выгрузить все данные/ }).click();
+  await expect(page.getByText('Данные отправлены в чат с ботом')).toBeVisible();
 });

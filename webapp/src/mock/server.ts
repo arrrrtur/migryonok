@@ -32,6 +32,7 @@ const me: Me = {
   tz_mismatch: false,
   write_access: true,
   track_cycle: params.get('cycle') === '1',
+  consent_needed: params.get('onboarding') === '1' || params.get('consent') === '1',
 };
 
 // Отметки начала месячных для режима ?cycle=1.
@@ -199,6 +200,7 @@ function onboarding(p: OnboardingInput): Me {
   me.write_access = p.write_access;
   for (const m of p.medications) medications.push(newMedication(m));
   me.onboarded = true;
+  me.consent_needed = false;
   return me;
 }
 
@@ -245,6 +247,8 @@ type Handler = MockHandler;
 const routes: [string, RegExp, Handler][] = [
   ['GET', /^\/me$/, () => me],
   ['PATCH', /^\/me$/, (_, b) => Object.assign(me, b)],
+  ['PUT', /^\/me\/consent$/, () => Object.assign(me, { consent_needed: false })],
+  ['POST', /^\/export$/, () => undefined],
   ['PUT', /^\/me\/timezone$/, (_, b) => {
     me.tz = (b as { tz: string }).tz;
     reminders.tz = me.tz;
@@ -255,6 +259,7 @@ const routes: [string, RegExp, Handler][] = [
     medications = [];
     triggers = structuredClone(mockTriggers);
     me.onboarded = false;
+    me.consent_needed = true;
     resetVisit();
   }],
   ['POST', /^\/onboarding$/, (_, b) => onboarding(b as OnboardingInput)],

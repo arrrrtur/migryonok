@@ -53,3 +53,8 @@ UPDATE users SET bot_blocked_at = @blocked_at::timestamptz, updated_at = now() W
 -- Пользователь вернулся в чат: бот снова может писать.
 UPDATE users SET bot_blocked_at = NULL, write_access = true, updated_at = now()
 WHERE id = @id AND bot_blocked_at IS NOT NULL;
+
+-- name: SetUserConsent :exec
+-- Согласие со старым текстом не заменяет согласия с новым.
+UPDATE users SET consent_version = @version::smallint, consent_at = @at::timestamptz, updated_at = now()
+WHERE id = @id AND coalesce(consent_version, 0) < @version::smallint;
