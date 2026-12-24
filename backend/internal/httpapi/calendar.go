@@ -105,7 +105,16 @@ func (s *Server) getCalendar(w http.ResponseWriter, r *http.Request) {
 	free := d.PainFreeDays()
 	pills, _ := d.PillDays(from, to)
 
+	first, err := firstDate(ctx, q, u)
+	if err != nil {
+		s.fail(w, r, "first date", err)
+		return
+	}
+
 	resp := calendarResponse{Month: month.Format("2006-01"), Summary: diary.Summarize(d, from, to)}
+
+	fill := d.Filled(from, to, first, today)
+	resp.Summary.Fill = &fill
 
 	for day := from; !day.After(to); day = day.AddDate(0, 0, 1) {
 		key := day.Format(time.DateOnly)

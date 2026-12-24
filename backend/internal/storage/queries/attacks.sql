@@ -115,8 +115,11 @@ JOIN attack_spans s ON s.attack_id = a.id
 WHERE a.user_id = @user_id AND s.first_date <= @to_date AND s.last_date >= @from_date::date;
 
 -- name: StatAttacks :many
--- Приступы периода с названиями триггеров: для статистики и отчёта.
+-- Приступы периода с названиями триггеров, часом начала по часам пользователя и длительностью (null —
+-- идёт или конец неизвестен): для статистики и отчёта.
 SELECT a.id, s.first_date, s.last_date, a.intensity,
+       extract(hour FROM a.started_at AT TIME ZONE a.tz)::int AS start_hour,
+       a.started_at, a.ended_at,
        coalesce(array_agg(t.title ORDER BY t.sort, t.title) FILTER (WHERE t.id IS NOT NULL), '{}')::text[] AS triggers
 FROM attacks a
 JOIN attack_spans s ON s.attack_id = a.id

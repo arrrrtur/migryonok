@@ -1,8 +1,9 @@
 // Подсчёты дневника по локальным датам. Источник правды — backend (internal/diary);
 // эта копия логики нужна моковому режиму и покрыта тестами на тех же примерах.
 import { DateTime } from 'luxon';
-import type { Attack, CalendarMonth, CycleShare, Intake, Medication, Period, PillWarning, Stats, Today, Trigger } from '../api/types';
-import { t } from '../i18n/ru';
+import type {
+  Attack, CalendarMonth, CycleShare, DayPart, Fill, InsightMonth, Insights, Intake, Medication, PillWarning, Today, Trigger,
+} from '../api/types';
 import { isOngoing, spanDays } from './span';
 
 export const TRIPTAN_LIMIT = 10;
@@ -123,7 +124,7 @@ export function computeToday(d: DiaryInput): Today {
   const ws = today.startOf('week');
   const week = Array.from({ length: 7 }, (_, i) => {
     const date = ws.plus({ days: i }).toISODate()!;
-    return { date, max_intensity: pain.get(date) ?? null, had_pain: pain.has(date) };
+    return { date, max_intensity: pain.get(date) ?? null, had_pain: pain.has(date), pain_free: !pain.has(date) && !!d.painFreeDays?.has(date) };
   });
 
   const pills = pillDays(d, monthStart.toISODate()!, d.today);
@@ -184,72 +185,80 @@ export function computeCalendar(d: DiaryInput, month: string): CalendarMonth {
       avg_intensity: values.length ? round1(values.reduce((s, v) => s + v, 0) / values.length) : null,
       med_days: pills.all.size,
       warning: pillWarning(pills.all.size, pills.strict.size > 0),
+      ...filled(d, from, to),
     },
   };
 }
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
-const PERIOD_MONTHS: Record<Period, number> = { '1m': 1, '3m': 3, '1y': 12 };
+/** Начало дневника: регистрация или самая ранняя запись. */
+const firstDay = (d: DiaryInput) =>
+  d.attacks.reduce((m, a) => (a.local_date < m ? a.local_date : m), d.since ?? d.today);
 
-/** Окно периода: последние N месяцев до сегодня включительно. */
-export function periodWindow(today: string, p: Period, back = 0) {
-  const n = PERIOD_MONTHS[p];
-  const end = DateTime.fromISO(today).minus({ months: n * back });
-  const start = end.minus({ months: n }).plus({ days: 1 });
-  return { from: start.toISODate()!, to: end.toISODate()! };
-}
-
-/** На меньшем сроке дневника «в среднем в месяц» не пересчитываем (как в backend). */
-const MIN_AVERAGE_DAYS = 28;
-
-/** Дни с болью в среднем на месяц: делим только на ту часть периода, когда дневник уже вёлся. */
-export function averagePerMonth(days: number, w: { from: string; to: string }, first: string, months: number) {
-  const length = (from: string) => DateTime.fromISO(w.to).diff(DateTime.fromISO(from), 'days').days + 1;
-  const covered = Math.max(1, Math.round(length(first > w.from ? first : w.from)));
-  const averaged = covered >= MIN_AVERAGE_DAYS;
-  const perMonth = averaged ? round1(days / ((months * covered) / Math.round(length(w.from)))) : days;
-  return { pain_days_per_month: perMonth, covered_days: covered, averaged };
-}
-
-export function computeStats(d: DiaryInput, period: Period): Stats {
-  const months = PERIOD_MONTHS[period];
-  const cur = periodWindow(d.today, period);
-  const prev = periodWindow(d.today, period, 1);
-  const pick = (w: { from: string; to: string }) =>
-    d.attacks.filter((a) => a.local_date >= w.from && a.local_date <= w.to);
-  const all = painByDay(d.attacks, d.today);
-  const summary = (w: { from: string; to: string }) => {
-    const v = [...between(all, w.from, w.to).values()];
-    return {
-      days: v.length,
-      avg: v.length ? round1(v.reduce((s, x) => s + x, 0) / v.length) : null,
-    };
-  };
-  const curA = pick(cur);
-  const sc = summary(cur);
-  const sp = summary(prev);
-  const first = d.attacks.reduce((m, a) => (a.local_date < m ? a.local_date : m), d.since ?? d.today);
-  const hasPrev = first <= prev.from;
-  const avg = averagePerMonth(sc.days, cur, first, months);
-
-  const unit = period === '1y' ? ('month' as const) : ('week' as const);
-  const bars: Stats['bars'] = [];
-  const end = DateTime.fromISO(cur.to);
-  let s = DateTime.fromISO(cur.from).startOf(unit);
-  for (; s <= end; s = s.plus(unit === 'week' ? { weeks: 1 } : { months: 1 })) {
-    const e = s.endOf(unit);
-    const sm = summary({ from: s.toISODate()!, to: e.toISODate()! });
-    bars.push({
-      start: s.toISODate()!,
-      label: t.monthsShort[(unit === 'week' ? s.plus({ days: 3 }) : s).month - 1],
-      pain_days: sm.days,
-      avg_intensity: sm.avg,
-    });
+/** Заполненные дни [from, to] с начала дневника по сегодня; сегодня без записи — ещё не пропуск. */
+export function filled(d: DiaryInput, from: string, to: string): Fill {
+  const pain = painByDay(d.attacks, d.today);
+  const first = firstDay(d);
+  const out = { days: 0, filled_days: 0 };
+  for (let day = first > from ? first : from; day <= to && day <= d.today; day = shiftDate(day, 1)) {
+    const known = pain.has(day) || !!d.painFreeDays?.has(day);
+    if (known) out.filled_days++;
+    if (known || day !== d.today) out.days++;
   }
+  return out;
+}
+
+/** До этого числа сравниваются два последних полных месяца. */
+const COMPARE_FROM_DAY = 7;
+
+function comparison(d: DiaryInput): Insights['comparison'] {
+  const pain = painByDay(d.attacks, d.today);
+  const today = DateTime.fromISO(d.today);
+  const early = today.day < COMPARE_FROM_DAY;
+  const curTo = early ? today.minus({ months: 1 }).endOf('month') : today;
+  const prevTo = early ? curTo.minus({ months: 1 }).endOf('month') : today.minus({ months: 1 });
+  const span = (end: DateTime) => {
+    const [from, to] = [end.startOf('month').toISODate()!, end.toISODate()!];
+    return { from, to, pain_days: between(pain, from, to).size, ...filled(d, from, to) };
+  };
+  const [cur, prev] = [span(curTo), span(prevTo)];
+  if (firstDay(d) > prev.from) return null;
+  const enough = (f: Fill) => f.days > 0 && f.filled_days * 3 >= f.days * 2;
+  return { cur, prev, reliable: enough(cur) && enough(prev) };
+}
+
+function insightMonth(d: DiaryInput, start: DateTime): InsightMonth {
+  const [from, to] = [start.toISODate()!, start.endOf('month').toISODate()!];
+  const values = [...between(painByDay(d.attacks, d.today), from, to).values()];
+  const attacks = d.attacks.filter((a) => a.local_date >= from && a.local_date <= to);
+  const known = attacks.flatMap((a) =>
+    (a.ended_at ? [DateTime.fromISO(a.ended_at).diff(DateTime.fromISO(a.started_at), 'minutes').minutes] : []));
+  return {
+    month: start.toFormat('yyyy-MM'), ...filled(d, from, to), full: firstDay(d) <= from && to <= d.today,
+    pain_days: values.length, med_days: pillDays(d, from, to).all.size, attacks: attacks.length,
+    avg_intensity: values.length ? round1(values.reduce((s, v) => s + v, 0) / values.length) : null,
+    avg_duration_min: known.length ? Math.round(known.reduce((s, v) => s + v, 0) / known.length) : null,
+  };
+}
+
+const dayPart = (hour: number): DayPart =>
+  hour >= 5 && hour < 12 ? 'morning' : hour >= 12 && hour < 17 ? 'day' : hour >= 17 && hour < 23 ? 'evening' : 'night';
+
+/** Экран «Выводы», как diary.ComputeInsights на backend. */
+export function computeInsights(d: DiaryInput): Insights {
+  const today = DateTime.fromISO(d.today);
+  const from = today.minus({ months: 3 }).plus({ days: 1 }).toISODate()!;
+  const recent = d.attacks.filter((a) => a.local_date >= from && a.local_date <= d.today);
+
+  const months = Array.from({ length: 12 }, (_, i) => today.startOf('month').minus({ months: 11 - i }))
+    .filter((m) => m.endOf('month').toISODate()! >= firstDay(d)).map((m) => insightMonth(d, m));
+
+  const day_parts = { morning: 0, day: 0, evening: 0, night: 0 };
+  for (const a of recent) day_parts[dayPart(DateTime.fromISO(a.started_at, { zone: a.tz }).hour)]++;
 
   const tcount = new Map<number, number>();
-  for (const a of curA) for (const id of a.trigger_ids) tcount.set(id, (tcount.get(id) ?? 0) + 1);
+  for (const a of recent) for (const id of a.trigger_ids) tcount.set(id, (tcount.get(id) ?? 0) + 1);
   const tname = new Map(d.triggers.map((x) => [x.id, x.title]));
   const top = [...tcount.entries()]
     .sort((a, b) => b[1] - a[1] || (tname.get(a[0]) ?? '').localeCompare(tname.get(b[0]) ?? '', 'ru'))
@@ -257,36 +266,25 @@ export function computeStats(d: DiaryInput, period: Period): Stats {
     .map(([id, count]) => ({ title: tname.get(id) ?? '?', count }));
 
   const eff = new Map<string, { helped: number; partial: number; total: number }>();
-  for (const a of curA) {
-    for (const i of a.intakes) {
-      if (!i.relief) continue;
-      const name = `${i.medication_name} ${i.dose}`.trim();
-      const e = eff.get(name) ?? { helped: 0, partial: 0, total: 0 };
-      e.total++;
-      if (i.relief === 'full') e.helped++;
-      if (i.relief === 'partial') e.partial++;
-      eff.set(name, e);
-    }
+  for (const i of recent.flatMap((a) => a.intakes)) {
+    if (!i.relief) continue;
+    const name = `${i.medication_name} ${i.dose}`.trim();
+    const e = eff.get(name) ?? { helped: 0, partial: 0, total: 0 };
+    e.total++;
+    if (i.relief === 'full') e.helped++;
+    if (i.relief === 'partial') e.partial++;
+    eff.set(name, e);
   }
 
   return {
-    period,
-    from: cur.from,
-    to: cur.to,
-    chronic_hint: false,
-    ...avg,
-    pain_days_per_month_prev: hasPrev ? round1(sp.days / months) : null,
-    avg_intensity: sc.avg,
-    avg_intensity_prev: hasPrev ? sp.avg : null,
-    bars,
-    bar_unit: unit,
+    comparison: comparison(d),
+    months,
+    attacks: recent.length,
+    day_parts,
     top_triggers: top,
-    effectiveness: [...eff.entries()]
-      .sort((a, b) => b[1].total - a[1].total)
-      .map(([medication, e]) => ({ medication, ...e })),
-    ...(d.trackCycle
-      ? { cycle: cycleShare(curA.map((a) => a.local_date), d.cycleStarts ?? [], cur.from, cur.to) }
-      : {}),
+    effectiveness: [...eff.entries()].sort((a, b) => b[1].total - a[1].total).map(([medication, e]) => ({ medication, ...e })),
+    chronic_hint: false,
+    ...(d.trackCycle ? { cycle: cycleShare(recent.map((a) => a.local_date), d.cycleStarts ?? [], from, d.today) } : {}),
   };
 }
 

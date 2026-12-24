@@ -138,7 +138,7 @@ func (s *Server) getToday(w http.ResponseWriter, r *http.Request) {
 
 	resp.Streak = diary.Streak(free, pain, today)
 	resp.BestStreakMonth = diary.BestStreak(free, today)
-	resp.Week = diary.Week(pain, today)
+	resp.Week = diary.Week(pain, free, today)
 
 	pills, triptan := d.PillDays(diary.MonthStart(today), today)
 	resp.PillDays.Count = len(pills)

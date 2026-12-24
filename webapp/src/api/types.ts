@@ -207,7 +207,7 @@ export interface Today {
   streak: number;
   best_streak_month: number;
   /** Пн–вс текущей недели. */
-  week: { date: string; max_intensity: number | null; /** Была боль, в том числе без записанной силы. */ had_pain: boolean }[];
+  week: { date: string; max_intensity: number | null; /** Была боль, в том числе без записанной силы. */ had_pain: boolean; /** Отмечено «не болела». */ pain_free?: boolean }[];
   /** warning — то же предупреждение, что в календаре за текущий месяц. */
   pill_days: { count: number; limit: number; warning?: PillWarning | null };
   last_attack: Attack | null;
@@ -244,30 +244,56 @@ export interface CalendarMonth {
     med_days: number;
     /** Самый строгий превышенный или близкий лимит; null — предупреждать не о чем. */
     warning: PillWarning | null;
-  };
+  } & Partial<Fill>;
 }
 
 export type Period = '1m' | '3m' | '1y';
 
-export interface Stats {
-  period: Period;
+/** Сколько дней дневника заполнено: известно, была ли боль. */
+export interface Fill {
+  days: number;
+  filled_days: number;
+}
+
+/** Итоги календарного месяца; у текущего и первого — только часть месяца в дневнике. */
+export interface InsightMonth extends Fill {
+  month: string;
+  full: boolean;
+  pain_days: number;
+  med_days: number;
+  attacks: number;
+  avg_intensity: number | null;
+  /** По приступам с известным концом, минуты. */
+  avg_duration_min: number | null;
+}
+
+export interface InsightSpan extends Fill {
   from: string;
   to: string;
-  /** В среднем на месяц; averaged = false — просто число дней с болью за covered_days. */
-  pain_days_per_month: number;
-  covered_days: number;
-  averaged: boolean;
-  pain_days_per_month_prev: number | null;
-  avg_intensity: number | null;
-  avg_intensity_prev: number | null;
-  /** По неделям (1m, 3m) или по месяцам (1y). */
-  bars: { start: string; label: string; pain_days: number; avg_intensity: number | null }[];
-  bar_unit: 'week' | 'month';
+  pain_days: number;
+}
+
+/** Время начала приступа: утро 5–12, день 12–17, вечер 17–23, ночь 23–5. */
+export type DayPart = 'morning' | 'day' | 'evening' | 'night';
+
+/** Экран «Выводы». Приступы, триггеры, эффект лекарств и цикл — за последние 3 месяца. */
+export interface Insights {
+  /** Одинаковые числа двух соседних месяцев; null — сравнивать не с чем. */
+  comparison: {
+    cur: InsightSpan;
+    prev: InsightSpan;
+    /** В обоих отрезках заполнено не меньше двух третей дней. */
+    reliable: boolean;
+  } | null;
+  /** До 12 месяцев по порядку, последний — текущий. */
+  months: InsightMonth[];
+  attacks: number;
+  day_parts: { [K in DayPart]: number };
   top_triggers: { title: string; count: number }[];
   effectiveness: { medication: string; helped: number; partial: number; total: number }[];
   /** 15+ дней с болью три месяца подряд: мягкая подсказка обсудить с врачом. */
   chronic_hint: boolean;
-  /** «Было — стало» по курсам профилактики; не зависит от периода. */
+  /** «Было — стало» по курсам профилактики. */
   courses?: Course[];
   /** Приступы около начала месячных; нет поля — отслеживание цикла выключено. */
   cycle?: CycleShare;

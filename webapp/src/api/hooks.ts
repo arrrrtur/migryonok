@@ -4,7 +4,7 @@ import { applyToAttacks, applyToCalendar, applyToToday, resolveId } from '../lib
 import { useOutbox, waitingOps } from '../lib/outbox';
 import { nowIn } from '../lib/time';
 import { ApiError, api } from './client';
-import type { Period, Today } from './types';
+import type { Today } from './types';
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -29,7 +29,7 @@ export const keys = {
   today: ['today'] as const,
   attack: (id: number) => ['attack', id] as const,
   calendar: (month: string) => ['calendar', month] as const,
-  stats: (p: Period) => ['stats', p] as const,
+  insights: ['insights'] as const,
   reminders: ['reminders'] as const,
   midas: ['midas'] as const,
   visit: ['visit'] as const,
@@ -90,7 +90,7 @@ export function useCalendar(month: string) {
   const data = useMemo(() => q.data && applyToCalendar(q.data, p.ops, p.ctx, p.today), [q.data, p]);
   return { ...q, data };
 }
-export const useStats = (p: Period) => useQuery({ queryKey: keys.stats(p), queryFn: () => api.stats(p) });
+export const useInsights = () => useQuery({ queryKey: keys.insights, queryFn: api.insights });
 export const useReminders = () => useQuery({ queryKey: keys.reminders, queryFn: api.reminders });
 export const useMidas = () => useQuery({ queryKey: keys.midas, queryFn: api.midas });
 export const useVisit = () => useQuery({ queryKey: keys.visit, queryFn: api.visit });
@@ -101,7 +101,7 @@ export function invalidateDiary(qc = queryClient) {
   return Promise.all([
     qc.invalidateQueries({ queryKey: keys.today }),
     qc.invalidateQueries({ queryKey: ['calendar'] }),
-    qc.invalidateQueries({ queryKey: ['stats'] }),
+    qc.invalidateQueries({ queryKey: keys.insights }),
     qc.invalidateQueries({ queryKey: ['attack'] }),
     qc.invalidateQueries({ queryKey: keys.medications }),
     qc.invalidateQueries({ queryKey: keys.triggers }),

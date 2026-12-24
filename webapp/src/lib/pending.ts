@@ -152,7 +152,9 @@ export function applyToToday(d: Today, ops: Op[], c: PendingContext, today: stri
     streak: pain.has(today) ? 0 : markedFree ? d.streak + 1 : d.streak,
     week: d.week.map((w) => {
       const v = pain.get(w.date);
-      return v == null ? w : { ...w, had_pain: true, max_intensity: Math.max(v, w.max_intensity ?? 0) };
+      if (v != null) return { ...w, had_pain: true, pain_free: false, max_intensity: Math.max(v, w.max_intensity ?? 0) };
+      const mark = ops.findLast((o) => o.kind === 'free' && o.date === w.date && !o.rejected) as { on: boolean } | undefined;
+      return mark && !w.had_pain ? { ...w, pain_free: mark.on } : w;
     }),
     active_attack: active,
     // Предыдущий приступ устройству неизвестен: удалённый последний скрывает сама главная.

@@ -26,22 +26,37 @@ func (s *Server) statsInput(ctx context.Context, q *db.Queries, u db.User, perio
 		}
 	}
 
-	from := prev[0]
+	// Подсказке о хронической боли нужны три полных месяца до текущего.
+	from := minDate(prev[0], diary.MonthStart(in.Today).AddDate(0, -3, 0))
 
+	err = loadStats(ctx, q, u, from, &in)
+
+	return in, err
+}
+
+// loadStats загружает приступы, приёмы и ответы с даты from по сегодня и начало дневника.
+func loadStats(ctx context.Context, q *db.Queries, u db.User, from time.Time, in *diary.StatsInput) error {
 	attacks, err := q.StatAttacks(ctx, db.StatAttacksParams{UserID: u.ID, FromDate: from, ToDate: in.Today})
 	if err != nil {
-		return in, err
+		return err
 	}
 
 	for _, a := range attacks {
-		in.Attacks = append(in.Attacks, diary.StatAttack{
-			Date: a.FirstDate, Last: a.LastDate, Intensity: int(a.Intensity), Triggers: a.Triggers,
-		})
+		x := diary.StatAttack{
+			Date: a.FirstDate, Last: a.LastDate, Intensity: int(a.Intensity), Triggers: a.Triggers, Hour: int(a.StartHour),
+		}
+
+		if a.EndedAt != nil {
+			d := a.EndedAt.Sub(a.StartedAt)
+			x.Duration = &d
+		}
+
+		in.Attacks = append(in.Attacks, x)
 	}
 
 	intakes, err := q.StatIntakes(ctx, db.StatIntakesParams{UserID: u.ID, FromDate: from, ToDate: in.Today})
 	if err != nil {
-		return in, err
+		return err
 	}
 
 	for _, i := range intakes {
@@ -50,47 +65,31 @@ func (s *Server) statsInput(ctx context.Context, q *db.Queries, u db.User, perio
 			name += " " + i.Dose
 		}
 
-		in.Intakes = append(in.Intakes, diary.StatIntake{Date: i.LocalDate, Medication: name, Relief: i.Relief})
-	}
-
-	// Подсказке о хронической боли нужны три полных месяца до текущего: берём только недостающие дни,
-	// приступ на границе уже учтён выше.
-	chronicFrom := diary.MonthStart(in.Today).AddDate(0, -3, 0)
-	if chronicFrom.Before(from) {
-		more, err := q.PainDays(ctx, db.PainDaysParams{UserID: u.ID, FromDate: chronicFrom, ToDate: from.AddDate(0, 0, -1)})
-		if err != nil {
-			return in, err
-		}
-
-		for _, p := range more {
-			if p.LastDate.Before(from) {
-				in.Attacks = append(in.Attacks, diary.StatAttack{Date: p.FirstDate, Last: p.LastDate, Intensity: int(p.Intensity)})
-			}
-		}
-
-		from = chronicFrom
+		in.Intakes = append(in.Intakes, diary.StatIntake{Date: i.LocalDate, Medication: name, Relief: i.Relief, Kind: i.Kind})
 	}
 
 	logs, err := q.DayLogs(ctx, db.DayLogsParams{UserID: u.ID, FromDate: from, ToDate: in.Today})
 	if err != nil {
-		return in, err
+		return err
 	}
 
 	for _, l := range logs {
 		in.Logs = append(in.Logs, diary.DayLog{Date: l.LocalDate, HadHeadache: l.HadHeadache})
 	}
 
+	in.First, err = firstDate(ctx, q, u)
+
+	return err
+}
+
+// firstDate — начало дневника: регистрация или самая ранняя запись.
+func firstDate(ctx context.Context, q *db.Queries, u db.User) (time.Time, error) {
 	first, err := q.FirstAttackDate(ctx, u.ID)
 	if err != nil {
-		return in, err
+		return first, err
 	}
 
-	in.First = diary.LocalDate(u.CreatedAt, loadLocation(u.Tz))
-	if first.Before(in.First) {
-		in.First = first
-	}
-
-	return in, nil
+	return minDate(first, diary.LocalDate(u.CreatedAt, loadLocation(u.Tz))), nil
 }
 
 func (s *Server) getStats(w http.ResponseWriter, r *http.Request) {

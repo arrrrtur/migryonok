@@ -14,22 +14,20 @@ export const brand = {
   quietInk: '#b9b2d6',
 } as const;
 
-/** Шкала боли 0–10 (значения посчитаны по painFormula). */
+/**
+ * Шкала боли 0–10 одним тоном: от кремового через цвет тигрёнка к тёмно-терракотовому (painStops).
+ * Зелёного на ней нет: он только у дней без боли.
+ */
 export const pain = [
-  '#74dca8', '#71dd7a', '#81de6d', '#9cdf69', '#b5df65', '#cfe061',
-  '#e1d85d', '#e2be59', '#e3a355', '#e48751', '#e66b4c',
+  '#f1ebe6', '#fddbb8', '#fccda1', '#fabf8a', '#f9b173', '#f7a35c',
+  '#e18c4e', '#cb7540', '#b65e31', '#a04723', '#8a3015',
 ] as const;
 
-/** hsl(round(150 − 138·(v/10)^0.75), 60 + 1.5v %, 66 − 0.6v %) */
-export function painHsl(v: number): [h: number, s: number, l: number] {
-  return [Math.round(150 - 138 * (v / 10) ** 0.75), 60 + 1.5 * v, 66 - 0.6 * v];
-}
+/** Опорные цвета шкалы: сила → цвет, между ними линейно в RGB. 0 — нейтральный. */
+export const painStops = { 0: '#ffe9cf', 5: brand.tiger, 10: '#8a3015' } as const;
 
-/** Цвет цифры на светлом фоне: тот же hue и saturation, lightness 40%. */
-export function painTextHsl(v: number): [h: number, s: number, l: number] {
-  const [h, s] = painHsl(v);
-  return [h, s, 40];
-}
+/** С этой силы фон тёмный, и цифра на нём белая. */
+export const PAIN_DARK_FROM = 8;
 
 /** Переменные темы Telegram и фолбэк — светлая тема Telegram (как в макете). */
 export const telegram = {
@@ -42,6 +40,12 @@ export const telegram = {
   buttonText: ['--tg-theme-button-text-color', '#ffffff'],
   separator: ['--tg-theme-section-separator-color', '#e3e3e8'],
 } as const;
+
+/** Доля зелёного в заливке дня без боли, остальное — фон темы. */
+export const FREE_SHARE = 45;
+
+/** На почти чёрном экране тёмные шаги шкалы не читаются: цифра в тихом режиме дальше не темнеет. */
+export const QUIET_PAIN_MAX = 6;
 
 /** Доля цвета подписей темы в --mg-hint, остальное — цвет текста. */
 export const HINT_SHARE = 70;
@@ -64,7 +68,7 @@ export const telegramThemes = {
 
 /** Служебные цвета из макета, которых нет в themeParams. */
 export const ui = {
-  /** Тёмные чернила на цветном фоне шкалы боли (цифры в кружках, календарь). */
+  /** Тёмные чернила на светлых шагах шкалы боли (цифры в кружках, календарь). */
   inkOnPain: '#1d1838',
   /** Градиент кнопки «Болит сейчас»; текст на нём — inkOnPain. */
   bigFrom: '#f2a07f',
@@ -144,7 +148,6 @@ export const type = {
 export const motion = { default: '200ms ease', quietMode: 'none' } as const;
 
 const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
-const hsl = ([h, s, l]: readonly number[]) => `hsl(${h} ${s}% ${l}%)`;
 
 /** Пары «CSS-переменная → значение» для tokens.css. */
 export function cssVariables(): [string, string][] {
@@ -156,7 +159,8 @@ export function cssVariables(): [string, string][] {
   }
   for (const [k, v] of Object.entries(brand)) vars.push([`--mg-${kebab(k)}`, v]);
   pain.forEach((v, i) => vars.push([`--mg-pain-${i}`, v]));
-  pain.forEach((_, i) => vars.push([`--mg-pain-text-${i}`, hsl(painTextHsl(i))]));
+  pain.forEach((_, i) => vars.push([`--mg-pain-ink-${i}`, i >= PAIN_DARK_FROM ? ui.onBrand : ui.inkOnPain]));
+  vars.push(['--mg-free', `color-mix(in srgb, ${brand.leaf} ${FREE_SHARE}%, var(--mg-bg))`]);
   vars.push(['--mg-pain-gradient', `linear-gradient(90deg, ${pain.join(', ')})`]);
   for (const [k, v] of Object.entries(ui)) {
     if (typeof v === 'string') vars.push([`--mg-${kebab(k)}`, v]);

@@ -185,16 +185,18 @@ type WeekDay struct {
 	MaxIntensity *int   `json:"max_intensity"`
 	// HadPain — в день была боль, в том числе с неизвестной силой («болела» в чек-ине).
 	HadPain bool `json:"had_pain"`
+	// PainFree — в чек-ине ответили «не болела»; без обоих флагов о дне ничего не известно.
+	PainFree bool `json:"pain_free"`
 }
 
 // Week — пн–вс недели today.
-func Week(pain map[Date]int, today Date) []WeekDay {
+func Week(pain map[Date]int, free map[Date]bool, today Date) []WeekDay {
 	out := make([]WeekDay, 0, weekDays)
 	start := WeekStart(today)
 
 	for i := range weekDays {
 		day := start.AddDate(0, 0, i)
-		w := WeekDay{Date: day.Format(time.DateOnly)}
+		w := WeekDay{Date: day.Format(time.DateOnly), PainFree: free[day]}
 
 		if v, ok := pain[day]; ok {
 			w.HadPain = true
@@ -215,6 +217,8 @@ type MonthSummary struct {
 	AvgIntensity *float64     `json:"avg_intensity"`
 	MedDays      int          `json:"med_days"`
 	Warning      *PillWarning `json:"warning"`
+	// Fill — сколько дней заполнено: считает только календарь.
+	*Fill
 }
 
 // Summarize — итоги за [from, to].

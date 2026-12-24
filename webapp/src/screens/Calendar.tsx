@@ -9,16 +9,17 @@ import { Card, Query } from '../components/ui';
 import { t } from '../i18n/ru';
 import { attackDetails, attackTitle } from '../lib/attackText';
 import { dayFactorsText } from '../lib/checkin';
-import { painVar } from '../lib/pain';
+import { painStyle } from '../lib/pain';
 import { longDay, nowIn } from '../lib/time';
 import { useToast } from '../components/useToast';
 import { useHiddenAttacks } from '../lib/undo';
 import { haptic } from '../telegram/init';
 
-const LEGEND = [0, 3, 6, 8, 10];
-
 /** Состояние дня без приступов: без боли, «болела» без приступа или без отметок (до сегодня). */
 type DayState = 'free' | 'pain' | 'none' | 'future';
+
+/** Что стоит в клетке дня без записанной силы. */
+const MARKS = { free: '✓', pain: '•', none: '?' };
 
 function dayState(day: CalendarDay, today: string): DayState {
   if (day.pain_free) return 'free';
@@ -83,7 +84,7 @@ function DayCard({ day: full, today, triggers }: { day: CalendarDay; today: stri
     <Card>
       {day.attacks.map((a) => (
         <button key={a.id} type="button" className="cell" onClick={() => nav(`/record/${a.id}`)}>
-          <span className="dot" style={{ background: painVar(a.intensity) }}>{a.intensity}</span>
+          <span className="dot" style={painStyle(a.intensity)}>{a.intensity}</span>
           <div className="grow">
             <b>{longDay(day.date)}</b>
             <div>{attackTitle(a)}</div>
@@ -138,33 +139,34 @@ function Month({ cal, today, sel, onSelect, triggers, trackCycle }: {
           const v = d.max_intensity;
           const n = Number(d.date.slice(8));
           const st = d.attacks.length ? null : dayState(d, today);
-          const mark = st === 'free' || st === 'none' ? st : null;
+          const mark = st === 'future' ? null : st;
           return (
             <button key={d.date} type="button"
-              className={[v != null && 'p', d.had_med && 'm', d.date === sel && 'sel', d.date === today && 'today', mark, d.cycle_start && 'cy'].filter(Boolean).join(' ')}
-              style={v != null ? { background: painVar(v) } : undefined}
-              aria-label={t.calendar.dayAria(`${n} ${t.monthsGen[first.month - 1]}`, v, d.cycle_start, mark)}
+              className={[v != null && 'p', d.date === sel && 'sel', d.date === today && 'today', mark && `d-${mark}`, d.cycle_start && 'cy'].filter(Boolean).join(' ')}
+              style={v != null ? painStyle(v) : undefined}
+              aria-label={t.calendar.dayAria(`${n} ${t.monthsGen[first.month - 1]}`, v, d.cycle_start, mark, d.had_med)}
               aria-pressed={d.date === sel}
               onClick={() => {
                 haptic.selection();
                 onSelect(d.date);
               }}>
-              {n}
+              <em>{n}</em>
+              {v != null ? <b>{v}</b> : mark && <b>{MARKS[mark]}</b>}
+              {d.had_med && <u />}
             </button>
           );
         })}
       </div>
       <div className="legend" aria-hidden="true">
-        {t.calendar.legendWeak}
-        {LEGEND.map((v) => <i key={v} style={{ background: painVar(v) }} />)}
-        {t.calendar.legendStrong}
-        {trackCycle && <> · <span className="cy-dot" />{t.calendar.legendCycle}</>}
-      </div>
-      <div className="legend second" aria-hidden="true">
-        <span><i className="free-l" />{t.calendar.legendFree}</span>
-        <span><i className="none-l" />{t.calendar.legendNone}</span>
+        <span><i style={painStyle(6)}>6</i>{t.calendar.legendPain}</span>
+        <span><i className="free-l">{MARKS.free}</i>{t.calendar.legendFree}</span>
+        <span><i className="none-l">{MARKS.none}</i>{t.calendar.legendNone}</span>
         <span><i className="med-l" />{t.calendar.legendMed}</span>
+        {trackCycle && <span><i className="cy-dot" />{t.calendar.legendCycle}</span>}
       </div>
+      {s.days != null && s.filled_days != null && s.filled_days < s.days && (
+        <p className="hint cal-fill">{t.calendar.filled(s.filled_days, s.days)}</p>
+      )}
       <div className="cal-after">
         {selected && <DayCard day={selected} today={today} triggers={triggers} />}
         {trackCycle && selected && selected.date <= today && <CycleCard key={selected.date} day={selected} today={today} />}

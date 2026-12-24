@@ -3,7 +3,7 @@
 Дневник головной боли внутри Telegram: Mini App + бот [@migryonok_bot](https://t.me/migryonok_bot).
 
 Приступ записывается за 3 тапа, вечером бот сам спрашивает «Как голова сегодня?», а календарь и
-динамика показывают то, что нужно врачу: дни с болью, дни с таблетками, среднюю интенсивность,
+выводы показывают то, что нужно врачу: дни с болью, дни с таблетками, среднюю интенсивность,
 эффект лечения.
 
 > Мигрёнок не медицинское изделие, не ставит диагнозов и не советует препараты.
@@ -14,7 +14,7 @@
 - Триггеры: системный набор и свои, частые первыми.
 - Аптечка, приём в 1 тап, вопрос «помогло?» через 2 часа, счётчик дней с обезболивающими.
 - Напоминания в выбранное локальное время с учётом часового пояса и перехода на летнее время.
-- Календарь-тепловая карта и месячная динамика.
+- Календарь-тепловая карта и выводы по месяцам.
 
 Требования описаны в [`openspec/specs`](openspec/specs), исследование ниши и макеты — по ссылкам в
 [AGENTS.md](AGENTS.md#источники).
@@ -24,7 +24,7 @@
 | Часть | Технологии |
 | --- | --- |
 | Backend, бот, планировщик | Go, [chi](https://github.com/go-chi/chi), [go-telegram/bot](https://github.com/go-telegram/bot), PostgreSQL, [pgx](https://github.com/jackc/pgx), [sqlc](https://sqlc.dev), [goose](https://github.com/pressly/goose) |
-| Mini App | React 19, TypeScript, [Vite](https://vite.dev), [@tma.js/sdk-react](https://docs.telegram-mini-apps.com), react-router, TanStack Query, three.js + @react-three/fiber, recharts, Luxon |
+| Mini App | React 19, TypeScript, [Vite](https://vite.dev), [@tma.js/sdk-react](https://docs.telegram-mini-apps.com), react-router, TanStack Query, three.js + @react-three/fiber, Luxon |
 | Требования | [OpenSpec](https://github.com/Fission-AI/OpenSpec) |
 
 ## Структура
@@ -146,7 +146,7 @@ cloudflared tunnel --url http://localhost:5173
 - `&theme=dark` — тёмная тема Telegram, `&active=1` — идущий приступ, `&empty=1` — пустой
   дневник, `&onboarding=1` — онбординг, `&fail=1` — экран ошибки, `&flat=1` — плоская схема
   зон вместо 3D;
-- экран сразу: `#/record`, `#/quiet`, `#/calendar`, `#/dynamics`, `#/kit`, `#/notifications`.
+- экран сразу: `#/record`, `#/quiet`, `#/calendar`, `#/insights`, `#/kit`, `#/notifications`.
 
 ### Тесты
 
@@ -172,7 +172,7 @@ chromium` или уже установленный Google Chrome — `PW_CHANNEL
 3. «Болит сейчас» → шкала → «Сохранить запись»; 3D-голова, «Свет раздражает» → тихий режим.
 4. Тихий режим: «Принял …» (через 2 ч бот спросит «Помогло?»), «Лягу полежать» (через час
    «Прошёл час. Как вы?»), «Прошло».
-5. Календарь, динамика, «Отчёт для врача (PDF)» приходит в чат.
+5. Календарь, выводы, «Отчёт для врача (PDF)» приходит в чат.
 6. Уведомления: поставьте время на ближайшие минуты — придёт «Как голова сегодня?».
 7. `/delete` удаляет все данные.
 

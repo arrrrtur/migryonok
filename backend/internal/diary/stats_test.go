@@ -42,21 +42,21 @@ func TestComputeStats(t *testing.T) {
 		Today: date("2026-11-30"),
 		First: date("2026-08-01"),
 		Attacks: []StatAttack{
-			{date("2026-11-03"), date("2026-11-03"), 3, []string{"Стресс"}},
-			{date("2026-11-10"), date("2026-11-10"), 5, []string{"Стресс", "Недосып"}},
-			{date("2026-11-10"), date("2026-11-10"), 4, []string{"Стресс"}}, // второй приступ в тот же день
-			{date("2026-11-12"), date("2026-11-12"), 5, nil},
-			{date("2026-11-20"), date("2026-11-20"), 6, []string{"Недосып"}},
-			{date("2026-11-25"), date("2026-11-25"), 7, []string{"Стресс"}},
-			{date("2026-11-28"), date("2026-11-28"), 4, nil},
-			{date("2026-10-05"), date("2026-10-05"), 8, []string{"Погода"}}, // прошлый период
+			{Date: date("2026-11-03"), Last: date("2026-11-03"), Intensity: 3, Triggers: []string{"Стресс"}},
+			{Date: date("2026-11-10"), Last: date("2026-11-10"), Intensity: 5, Triggers: []string{"Стресс", "Недосып"}},
+			{Date: date("2026-11-10"), Last: date("2026-11-10"), Intensity: 4, Triggers: []string{"Стресс"}}, // второй приступ в тот же день
+			{Date: date("2026-11-12"), Last: date("2026-11-12"), Intensity: 5, Triggers: nil},
+			{Date: date("2026-11-20"), Last: date("2026-11-20"), Intensity: 6, Triggers: []string{"Недосып"}},
+			{Date: date("2026-11-25"), Last: date("2026-11-25"), Intensity: 7, Triggers: []string{"Стресс"}},
+			{Date: date("2026-11-28"), Last: date("2026-11-28"), Intensity: 4, Triggers: nil},
+			{Date: date("2026-10-05"), Last: date("2026-10-05"), Intensity: 8, Triggers: []string{"Погода"}}, // прошлый период
 		},
 		Intakes: []StatIntake{
-			{date("2026-11-10"), "Ибупрофен 400 мг", new("full")},
-			{date("2026-11-12"), "Ибупрофен 400 мг", new("full")},
-			{date("2026-11-20"), "Ибупрофен 400 мг", new("partial")},
-			{date("2026-11-25"), "Ибупрофен 400 мг", new("full")},
-			{date("2026-11-28"), "Суматриптан 50 мг", nil}, // без ответа не считаем
+			{Date: date("2026-11-10"), Medication: "Ибупрофен 400 мг", Relief: new("full")},
+			{Date: date("2026-11-12"), Medication: "Ибупрофен 400 мг", Relief: new("full")},
+			{Date: date("2026-11-20"), Medication: "Ибупрофен 400 мг", Relief: new("partial")},
+			{Date: date("2026-11-25"), Medication: "Ибупрофен 400 мг", Relief: new("full")},
+			{Date: date("2026-11-28"), Medication: "Суматриптан 50 мг", Relief: nil}, // без ответа не считаем
 		},
 	}
 

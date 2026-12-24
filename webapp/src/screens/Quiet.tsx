@@ -8,9 +8,10 @@ import { refreshDiary, useAttack, useMe, useMedications, useToday } from '../api
 import type { Attack, Medication } from '../api/types';
 import { Mascot } from '../components/Mascot';
 import { PainSlider } from '../components/PainSlider';
-import { quiet } from '../design/tokens';
+import { quiet, QUIET_PAIN_MAX } from '../design/tokens';
 import { t } from '../i18n/ru';
 import { newClientId } from '../lib/id';
+import { painVar } from '../lib/pain';
 import { currentPain } from '../lib/readings';
 import { serverId } from '../lib/outbox';
 import { isOngoing } from '../lib/span';
@@ -174,7 +175,7 @@ function QuietScreen({ initial, tz, med }: { initial: Attack | null; tz: string;
         </div>
         <Mascot state={tookText ? 'pill' : restText ? 'sleep' : 'quiet'} pain={tookText || restText ? undefined : value} still className="qm" />
         <div className="qnum">
-          <b className="num" style={{ ['--q-pain' as string]: `var(--mg-pain-${value})` }}>{value}</b>
+          <b className="num" style={{ ['--q-pain' as string]: painVar(Math.min(value, QUIET_PAIN_MAX)) }}>{value}</b>
           <span>{t.quiet.now}</span>
           <PainSlider variant="quiet" value={value} onChange={onSlide} ariaLabel={t.quiet.aria} />
           <div className="qt" aria-hidden="true"><span>{t.quiet.min}</span><span>{t.quiet.max}</span></div>

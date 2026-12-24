@@ -676,6 +676,8 @@ func (q *Queries) ReleaseOngoing(ctx context.Context, userID int64) error {
 
 const statAttacks = `-- name: StatAttacks :many
 SELECT a.id, s.first_date, s.last_date, a.intensity,
+       extract(hour FROM a.started_at AT TIME ZONE a.tz)::int AS start_hour,
+       a.started_at, a.ended_at,
        coalesce(array_agg(t.title ORDER BY t.sort, t.title) FILTER (WHERE t.id IS NOT NULL), '{}')::text[] AS triggers
 FROM attacks a
 JOIN attack_spans s ON s.attack_id = a.id
@@ -693,14 +695,18 @@ type StatAttacksParams struct {
 }
 
 type StatAttacksRow struct {
-	ID        int64     `json:"id"`
-	FirstDate time.Time `json:"first_date"`
-	LastDate  time.Time `json:"last_date"`
-	Intensity int16     `json:"intensity"`
-	Triggers  []string  `json:"triggers"`
+	ID        int64      `json:"id"`
+	FirstDate time.Time  `json:"first_date"`
+	LastDate  time.Time  `json:"last_date"`
+	Intensity int16      `json:"intensity"`
+	StartHour int32      `json:"start_hour"`
+	StartedAt time.Time  `json:"started_at"`
+	EndedAt   *time.Time `json:"ended_at"`
+	Triggers  []string   `json:"triggers"`
 }
 
-// Приступы периода с названиями триггеров: для статистики и отчёта.
+// Приступы периода с названиями триггеров, часом начала по часам пользователя и длительностью (null —
+// идёт или конец неизвестен): для статистики и отчёта.
 func (q *Queries) StatAttacks(ctx context.Context, arg StatAttacksParams) ([]StatAttacksRow, error) {
 	rows, err := q.db.Query(ctx, statAttacks, arg.UserID, arg.ToDate, arg.FromDate)
 	if err != nil {
@@ -715,6 +721,9 @@ func (q *Queries) StatAttacks(ctx context.Context, arg StatAttacksParams) ([]Sta
 			&i.FirstDate,
 			&i.LastDate,
 			&i.Intensity,
+			&i.StartHour,
+			&i.StartedAt,
+			&i.EndedAt,
 			&i.Triggers,
 		); err != nil {
 			return nil, err
