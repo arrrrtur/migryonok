@@ -86,10 +86,10 @@ func TestAttacksAPI(t *testing.T) {
 		t.Fatal("followup must be disabled after answer")
 	}
 
-	// PATCH: смена силы пишется в журнал, end закрывает приступ, null очищает сторону.
+	// PATCH: смена силы меняет максимум замеров, end закрывает приступ, null очищает сторону.
 	c.do(http.MethodPatch, "/attacks/"+itoa(a.ID), map[string]any{"intensity": 4, "end": true}, http.StatusOK, &a)
 
-	if a.Intensity != 4 || len(a.IntensityLog) != 1 || a.EndedAt == nil || !a.EndedAt.Equal(now) {
+	if a.Intensity != 4 || len(a.Readings) != 1 || a.Readings[0].Intensity != 4 || a.EndedAt == nil || !a.EndedAt.Equal(now) {
 		t.Fatalf("patched: %+v", a)
 	}
 

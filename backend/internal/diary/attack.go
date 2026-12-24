@@ -134,8 +134,8 @@ func LocalDate(t time.Time, loc *time.Location) time.Time {
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
-// IntensityPoint — изменение силы боли (тихий режим, редактирование).
-type IntensityPoint struct {
+// Reading — замер боли в приступе.
+type Reading struct {
 	At        time.Time `json:"at"`
 	Intensity int       `json:"intensity"`
 }

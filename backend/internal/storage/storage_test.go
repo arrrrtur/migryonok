@@ -14,6 +14,9 @@ import (
 // beforeHonestData — последняя миграция версии 0.6.0.
 const beforeHonestData = 20261224105959
 
+// beforeReadings — последняя миграция версии 0.7.0.
+const beforeReadings = 20261224110200
+
 // oldDB — отдельная база со схемой до указанной миграции: миграции данных проверяются на старых
 // строках, не трогая общую тестовую базу.
 func oldDB(t *testing.T, version int64) *pgxpool.Pool {
@@ -160,6 +163,67 @@ func TestHonestDataMigration(t *testing.T) {
 	}
 
 	if _, err := p.DownTo(ctx, beforeHonestData); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReadingsMigration(t *testing.T) {
+	pool := oldDB(t, beforeReadings)
+	ctx := context.Background()
+
+	_, err := pool.Exec(ctx, `
+		INSERT INTO users (id, first_name, locale, tz) VALUES (1, 'T', 'ru', 'Europe/Moscow');
+		INSERT INTO attacks (id, user_id, started_at, ended_at, tz, local_date, intensity, duration_bucket, intensity_log, end_unknown) VALUES
+			(1, 1, '2026-11-01 09:00+03', '2026-11-01 13:00+03', 'Europe/Moscow', '2026-11-01', 2, '1to4h',
+				'[{"at": "2026-11-01T07:00:00Z", "intensity": 7}, {"at": "2026-11-01T08:00:00Z", "intensity": 2}]', false),
+			(2, 1, '2026-11-02 09:00+03', '2026-11-02 10:00+03', 'Europe/Moscow', '2026-11-02', 5, 'lt1h', '[]', false),
+			-- Сила исправлена через неделю после конца: это правка, а не замер во время приступа.
+			(3, 1, '2026-11-03 09:00+03', '2026-11-03 10:00+03', 'Europe/Moscow', '2026-11-03', 4, 'lt1h',
+				'[{"at": "2026-11-10T07:00:00Z", "intensity": 4}]', false),
+			(4, 1, '2026-12-01 23:00+03', NULL, 'Mars/Olympus', '2026-12-01', 3, 'ongoing',
+				'[{"at": "2026-12-01T22:30:00Z", "intensity": 3}]', false),
+			(5, 1, '2026-11-30 23:00+03', NULL, 'Europe/Moscow', '2026-11-30', 3, 'ongoing', '[]', false);
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+
+	var got string
+
+	err = pool.QueryRow(ctx, `SELECT string_agg(concat_ws(' ', a.id, a.intensity, a.end_unknown, a.seen_at IS NOT NULL,
+		(SELECT string_agg(r.local_date || '=' || r.intensity, ',' ORDER BY r.at) FROM attack_readings r WHERE r.attack_id = a.id)), '; ' ORDER BY a.id)
+		FROM attacks a`).Scan(&got)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "1 7 f f 2026-11-01=7,2026-11-01=2; 2 5 f f 2026-11-02=5; 3 4 f f 2026-11-10=4; 4 3 f t 2026-12-01=3; 5 3 t f 2026-11-30=3"
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+
+	// Второй идущий приступ база не примет.
+	if _, err := pool.Exec(ctx, `INSERT INTO attacks (user_id, started_at, tz, local_date, intensity) VALUES (1, now(), 'UTC', current_date, 5)`); err == nil {
+		t.Error("second ongoing attack must be rejected")
+	}
+
+	db := stdlib.OpenDBFromPool(pool)
+	defer db.Close()
+
+	p, err := newProvider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.DownTo(ctx, beforeReadings); err != nil {
 		t.Fatal(err)
 	}
 

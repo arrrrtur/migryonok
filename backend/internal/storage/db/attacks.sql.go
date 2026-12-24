@@ -13,8 +13,8 @@ import (
 )
 
 const activeAttack = `-- name: ActiveAttack :one
-SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date FROM attacks
-WHERE user_id = $1 AND ended_at IS NULL AND NOT end_unknown AND started_at >= $2
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed FROM attacks
+WHERE user_id = $1 AND ended_at IS NULL AND NOT end_unknown AND coalesce(seen_at, started_at) >= $2::timestamptz
 ORDER BY started_at DESC LIMIT 1
 `
 
@@ -23,7 +23,7 @@ type ActiveAttackParams struct {
 	Since  time.Time `json:"since"`
 }
 
-// Идущий приступ для главной: начат не раньше @since (72 ч назад).
+// Идущий приступ для главной: последняя отметка не раньше @since (72 ч назад).
 func (q *Queries) ActiveAttack(ctx context.Context, arg ActiveAttackParams) (Attack, error) {
 	row := q.db.QueryRow(ctx, activeAttack, arg.UserID, arg.Since)
 	var i Attack
@@ -53,6 +53,8 @@ func (q *Queries) ActiveAttack(ctx context.Context, arg ActiveAttackParams) (Att
 		&i.ClientID,
 		&i.EndUnknown,
 		&i.LastDate,
+		&i.SeenAt,
+		&i.EndDismissed,
 	)
 	return i, err
 }
@@ -77,7 +79,7 @@ func (q *Queries) AddAttackTriggers(ctx context.Context, arg AddAttackTriggersPa
 }
 
 const attackByStart = `-- name: AttackByStart :one
-SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date FROM attacks
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed FROM attacks
 WHERE user_id = $1 AND started_at = $2
 ORDER BY id LIMIT 1
 `
@@ -117,6 +119,8 @@ func (q *Queries) AttackByStart(ctx context.Context, arg AttackByStartParams) (A
 		&i.ClientID,
 		&i.EndUnknown,
 		&i.LastDate,
+		&i.SeenAt,
+		&i.EndDismissed,
 	)
 	return i, err
 }
@@ -133,16 +137,16 @@ func (q *Queries) ClearAttackTriggers(ctx context.Context, attackID int64) error
 const createAttack = `-- name: CreateAttack :one
 INSERT INTO attacks (
     user_id, started_at, ended_at, tz, local_date, intensity, duration_bucket, zones, side_pattern,
-    radiates, character, symptoms, note, intensity_log, quiet_mode_used, impact, aura_types, aura_duration,
+    radiates, character, symptoms, note, quiet_mode_used, impact, aura_types, aura_duration,
     aura_timing, client_id, end_unknown, last_date
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7,
-    $8, $9, $10, $11, $12, $13, $14, $15,
-    $16, $17, $18, $19, $20,
-    $21, $22
+    $8, $9, $10, $11, $12, $13, $14,
+    $15, $16, $17, $18, $19,
+    $20, $21
 )
 ON CONFLICT (user_id, client_id) WHERE client_id IS NOT NULL DO NOTHING
-RETURNING id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date
+RETURNING id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed
 `
 
 type CreateAttackParams struct {
@@ -159,7 +163,6 @@ type CreateAttackParams struct {
 	Character      []string    `json:"character"`
 	Symptoms       []string    `json:"symptoms"`
 	Note           string      `json:"note"`
-	IntensityLog   []byte      `json:"intensity_log"`
 	QuietModeUsed  bool        `json:"quiet_mode_used"`
 	Impact         *string     `json:"impact"`
 	AuraTypes      []string    `json:"aura_types"`
@@ -187,7 +190,6 @@ func (q *Queries) CreateAttack(ctx context.Context, arg CreateAttackParams) (Att
 		arg.Character,
 		arg.Symptoms,
 		arg.Note,
-		arg.IntensityLog,
 		arg.QuietModeUsed,
 		arg.Impact,
 		arg.AuraTypes,
@@ -224,6 +226,8 @@ func (q *Queries) CreateAttack(ctx context.Context, arg CreateAttackParams) (Att
 		&i.ClientID,
 		&i.EndUnknown,
 		&i.LastDate,
+		&i.SeenAt,
+		&i.EndDismissed,
 	)
 	return i, err
 }
@@ -277,11 +281,12 @@ func (q *Queries) EndAttackIfOngoing(ctx context.Context, arg EndAttackIfOngoing
 const expireOngoing = `-- name: ExpireOngoing :execrows
 UPDATE attacks a
 SET end_unknown = true, duration_bucket = NULL, updated_at = now(),
-    last_date = greatest(a.local_date, (SELECT max(i.local_date) FROM med_intakes i WHERE i.attack_id = a.id))
-WHERE a.ended_at IS NULL AND NOT a.end_unknown AND a.started_at < $1
+    last_date = greatest(a.local_date, (SELECT max(i.local_date) FROM med_intakes i WHERE i.attack_id = a.id),
+                         (SELECT max(r.local_date) FROM attack_readings r WHERE r.attack_id = a.id))
+WHERE a.ended_at IS NULL AND NOT a.end_unknown AND coalesce(a.seen_at, a.started_at) < $1::timestamptz
 `
 
-// Приступ, открытый с момента раньше @before (72 ч назад), забыли закрыть.
+// Приступ, в котором ничего не отмечали с момента раньше @before (72 ч назад), забыли закрыть.
 func (q *Queries) ExpireOngoing(ctx context.Context, before time.Time) (int64, error) {
 	result, err := q.db.Exec(ctx, expireOngoing, before)
 	if err != nil {
@@ -306,7 +311,7 @@ func (q *Queries) FirstAttackDate(ctx context.Context, userID int64) (time.Time,
 }
 
 const getAttack = `-- name: GetAttack :one
-SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date FROM attacks WHERE id = $1 AND user_id = $2
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed FROM attacks WHERE id = $1 AND user_id = $2
 `
 
 type GetAttackParams struct {
@@ -343,12 +348,14 @@ func (q *Queries) GetAttack(ctx context.Context, arg GetAttackParams) (Attack, e
 		&i.ClientID,
 		&i.EndUnknown,
 		&i.LastDate,
+		&i.SeenAt,
+		&i.EndDismissed,
 	)
 	return i, err
 }
 
 const getAttackByClientID = `-- name: GetAttackByClientID :one
-SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date FROM attacks WHERE user_id = $1 AND client_id = $2
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed FROM attacks WHERE user_id = $1 AND client_id = $2
 `
 
 type GetAttackByClientIDParams struct {
@@ -385,6 +392,8 @@ func (q *Queries) GetAttackByClientID(ctx context.Context, arg GetAttackByClient
 		&i.ClientID,
 		&i.EndUnknown,
 		&i.LastDate,
+		&i.SeenAt,
+		&i.EndDismissed,
 	)
 	return i, err
 }
@@ -412,18 +421,17 @@ func (q *Queries) HasLaterOngoing(ctx context.Context, arg HasLaterOngoingParams
 const hasOtherOngoing = `-- name: HasOtherOngoing :one
 SELECT EXISTS (
     SELECT 1 FROM attacks
-    WHERE user_id = $1 AND id <> $2 AND ended_at IS NULL AND NOT end_unknown AND started_at >= $3
+    WHERE user_id = $1 AND id <> $2 AND ended_at IS NULL AND NOT end_unknown
 )
 `
 
 type HasOtherOngoingParams struct {
-	UserID int64     `json:"user_id"`
-	ID     int64     `json:"id"`
-	Since  time.Time `json:"since"`
+	UserID int64 `json:"user_id"`
+	ID     int64 `json:"id"`
 }
 
 func (q *Queries) HasOtherOngoing(ctx context.Context, arg HasOtherOngoingParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasOtherOngoing, arg.UserID, arg.ID, arg.Since)
+	row := q.db.QueryRow(ctx, hasOtherOngoing, arg.UserID, arg.ID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -469,7 +477,7 @@ func (q *Queries) ImpactSpans(ctx context.Context, arg ImpactSpansParams) ([]Imp
 }
 
 const lastAttack = `-- name: LastAttack :one
-SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date FROM attacks WHERE user_id = $1 ORDER BY started_at DESC LIMIT 1
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed FROM attacks WHERE user_id = $1 ORDER BY started_at DESC LIMIT 1
 `
 
 func (q *Queries) LastAttack(ctx context.Context, userID int64) (Attack, error) {
@@ -501,6 +509,8 @@ func (q *Queries) LastAttack(ctx context.Context, userID int64) (Attack, error) 
 		&i.ClientID,
 		&i.EndUnknown,
 		&i.LastDate,
+		&i.SeenAt,
+		&i.EndDismissed,
 	)
 	return i, err
 }
@@ -530,7 +540,7 @@ func (q *Queries) ListAttackTriggers(ctx context.Context, attackIds []int64) ([]
 }
 
 const listAttacksByDates = `-- name: ListAttacksByDates :many
-SELECT a.id, a.user_id, a.started_at, a.ended_at, a.tz, a.local_date, a.intensity, a.symptoms, a.note, a.created_at, a.updated_at, a.duration_bucket, a.zones, a.side_pattern, a.radiates, a.character, a.intensity_log, a.quiet_mode_used, a.impact, a.aura_types, a.aura_duration, a.aura_timing, a.client_id, a.end_unknown, a.last_date, s.last_date AS span_end FROM attacks a
+SELECT a.id, a.user_id, a.started_at, a.ended_at, a.tz, a.local_date, a.intensity, a.symptoms, a.note, a.created_at, a.updated_at, a.duration_bucket, a.zones, a.side_pattern, a.radiates, a.character, a.intensity_log, a.quiet_mode_used, a.impact, a.aura_types, a.aura_duration, a.aura_timing, a.client_id, a.end_unknown, a.last_date, a.seen_at, a.end_dismissed, s.last_date AS span_end FROM attacks a
 JOIN attack_spans s ON s.attack_id = a.id
 WHERE a.user_id = $1 AND s.first_date <= $2 AND s.last_date >= $3::date
 ORDER BY a.started_at
@@ -583,6 +593,8 @@ func (q *Queries) ListAttacksByDates(ctx context.Context, arg ListAttacksByDates
 			&i.Attack.ClientID,
 			&i.Attack.EndUnknown,
 			&i.Attack.LastDate,
+			&i.Attack.SeenAt,
+			&i.Attack.EndDismissed,
 			&i.SpanEnd,
 		); err != nil {
 			return nil, err
@@ -636,11 +648,12 @@ func (q *Queries) PainDays(ctx context.Context, arg PainDaysParams) ([]PainDaysR
 
 const refreshUnknownSpan = `-- name: RefreshUnknownSpan :exec
 UPDATE attacks a
-SET last_date = greatest(a.local_date, (SELECT max(i.local_date) FROM med_intakes i WHERE i.attack_id = a.id))
+SET last_date = greatest(a.local_date, (SELECT max(i.local_date) FROM med_intakes i WHERE i.attack_id = a.id),
+                         (SELECT max(r.local_date) FROM attack_readings r WHERE r.attack_id = a.id))
 WHERE a.id = $1 AND a.end_unknown
 `
 
-// Приёмы приступа с неизвестным концом изменились: пересчитать последний день боли.
+// Приёмы или замеры приступа с неизвестным концом изменились: пересчитать последний день боли.
 func (q *Queries) RefreshUnknownSpan(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, refreshUnknownSpan, id)
 	return err
@@ -649,12 +662,13 @@ func (q *Queries) RefreshUnknownSpan(ctx context.Context, id int64) error {
 const releaseOngoing = `-- name: ReleaseOngoing :exec
 UPDATE attacks a
 SET end_unknown = true, duration_bucket = NULL, updated_at = now(),
-    last_date = greatest(a.local_date, (SELECT max(i.local_date) FROM med_intakes i WHERE i.attack_id = a.id))
+    last_date = greatest(a.local_date, (SELECT max(i.local_date) FROM med_intakes i WHERE i.attack_id = a.id),
+                         (SELECT max(r.local_date) FROM attack_readings r WHERE r.attack_id = a.id))
 WHERE a.user_id = $1 AND a.ended_at IS NULL AND NOT a.end_unknown
 `
 
 // Новый приступ вытесняет идущий: когда тот закончился, неизвестно. Днями боли остаются день начала
-// и дни до последнего приёма лекарства в нём.
+// и дни до последнего замера или приёма лекарства в нём.
 func (q *Queries) ReleaseOngoing(ctx context.Context, userID int64) error {
 	_, err := q.db.Exec(ctx, releaseOngoing, userID)
 	return err
@@ -713,17 +727,81 @@ func (q *Queries) StatAttacks(ctx context.Context, arg StatAttacksParams) ([]Sta
 	return items, nil
 }
 
+const touchAttack = `-- name: TouchAttack :exec
+UPDATE attacks SET seen_at = greatest(coalesce(seen_at, started_at), $1::timestamptz)
+WHERE id = $2 AND ended_at IS NULL AND NOT end_unknown
+`
+
+type TouchAttackParams struct {
+	At time.Time `json:"at"`
+	ID int64     `json:"id"`
+}
+
+// Отметка, что приступ ещё идёт: от неё считаются 72 часа.
+func (q *Queries) TouchAttack(ctx context.Context, arg TouchAttackParams) error {
+	_, err := q.db.Exec(ctx, touchAttack, arg.At, arg.ID)
+	return err
+}
+
+const unfinishedAttack = `-- name: UnfinishedAttack :one
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed FROM attacks
+WHERE user_id = $1 AND end_unknown AND NOT end_dismissed AND duration_bucket IS NULL AND started_at >= $2
+ORDER BY started_at DESC LIMIT 1
+`
+
+type UnfinishedAttackParams struct {
+	UserID int64     `json:"user_id"`
+	Since  time.Time `json:"since"`
+}
+
+// Последний приступ, который закрылся без конца сам (забыли или вытеснил новый): главная спросит, когда
+// он прошёл. Если пользователь выбрал чип «4–72 ч», конец он не указал сознательно.
+func (q *Queries) UnfinishedAttack(ctx context.Context, arg UnfinishedAttackParams) (Attack, error) {
+	row := q.db.QueryRow(ctx, unfinishedAttack, arg.UserID, arg.Since)
+	var i Attack
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.Tz,
+		&i.LocalDate,
+		&i.Intensity,
+		&i.Symptoms,
+		&i.Note,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DurationBucket,
+		&i.Zones,
+		&i.SidePattern,
+		&i.Radiates,
+		&i.Character,
+		&i.IntensityLog,
+		&i.QuietModeUsed,
+		&i.Impact,
+		&i.AuraTypes,
+		&i.AuraDuration,
+		&i.AuraTiming,
+		&i.ClientID,
+		&i.EndUnknown,
+		&i.LastDate,
+		&i.SeenAt,
+		&i.EndDismissed,
+	)
+	return i, err
+}
+
 const updateAttack = `-- name: UpdateAttack :one
 UPDATE attacks
 SET started_at = $1, ended_at = $2, local_date = $3,
     intensity = $4, duration_bucket = $5, zones = $6,
     side_pattern = $7, radiates = $8, character = $9,
-    symptoms = $10, note = $11, intensity_log = $12,
-    quiet_mode_used = $13, impact = $14, aura_types = $15,
-    aura_duration = $16, aura_timing = $17,
-    end_unknown = $18, last_date = $19, updated_at = now()
+    symptoms = $10, note = $11,
+    quiet_mode_used = $12, impact = $13, aura_types = $14,
+    aura_duration = $15, aura_timing = $16,
+    end_unknown = $17, last_date = $18, end_dismissed = $19, updated_at = now()
 WHERE id = $20 AND user_id = $21
-RETURNING id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date
+RETURNING id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed
 `
 
 type UpdateAttackParams struct {
@@ -738,7 +816,6 @@ type UpdateAttackParams struct {
 	Character      []string   `json:"character"`
 	Symptoms       []string   `json:"symptoms"`
 	Note           string     `json:"note"`
-	IntensityLog   []byte     `json:"intensity_log"`
 	QuietModeUsed  bool       `json:"quiet_mode_used"`
 	Impact         *string    `json:"impact"`
 	AuraTypes      []string   `json:"aura_types"`
@@ -746,6 +823,7 @@ type UpdateAttackParams struct {
 	AuraTiming     *string    `json:"aura_timing"`
 	EndUnknown     bool       `json:"end_unknown"`
 	LastDate       *time.Time `json:"last_date"`
+	EndDismissed   bool       `json:"end_dismissed"`
 	ID             int64      `json:"id"`
 	UserID         int64      `json:"user_id"`
 }
@@ -764,7 +842,6 @@ func (q *Queries) UpdateAttack(ctx context.Context, arg UpdateAttackParams) (Att
 		arg.Character,
 		arg.Symptoms,
 		arg.Note,
-		arg.IntensityLog,
 		arg.QuietModeUsed,
 		arg.Impact,
 		arg.AuraTypes,
@@ -772,6 +849,7 @@ func (q *Queries) UpdateAttack(ctx context.Context, arg UpdateAttackParams) (Att
 		arg.AuraTiming,
 		arg.EndUnknown,
 		arg.LastDate,
+		arg.EndDismissed,
 		arg.ID,
 		arg.UserID,
 	)
@@ -802,6 +880,8 @@ func (q *Queries) UpdateAttack(ctx context.Context, arg UpdateAttackParams) (Att
 		&i.ClientID,
 		&i.EndUnknown,
 		&i.LastDate,
+		&i.SeenAt,
+		&i.EndDismissed,
 	)
 	return i, err
 }
