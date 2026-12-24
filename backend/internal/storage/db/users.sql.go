@@ -35,7 +35,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id int64) error {
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure, track_cycle, notify_checkin_factors, missed_asked_through, bot_blocked_at FROM users WHERE id = $1
+SELECT id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure, track_cycle, notify_checkin_factors, missed_asked_through, bot_blocked_at, consent_version, consent_at FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
@@ -57,6 +57,8 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 		&i.NotifyCheckinFactors,
 		&i.MissedAskedThrough,
 		&i.BotBlockedAt,
+		&i.ConsentVersion,
+		&i.ConsentAt,
 	)
 	return i, err
 }
@@ -96,6 +98,23 @@ type SetUserCheckinFactorsParams struct {
 
 func (q *Queries) SetUserCheckinFactors(ctx context.Context, arg SetUserCheckinFactorsParams) error {
 	_, err := q.db.Exec(ctx, setUserCheckinFactors, arg.NotifyCheckinFactors, arg.ID)
+	return err
+}
+
+const setUserConsent = `-- name: SetUserConsent :exec
+UPDATE users SET consent_version = $1::smallint, consent_at = $2::timestamptz, updated_at = now()
+WHERE id = $3 AND coalesce(consent_version, 0) < $1::smallint
+`
+
+type SetUserConsentParams struct {
+	Version int16     `json:"version"`
+	At      time.Time `json:"at"`
+	ID      int64     `json:"id"`
+}
+
+// Согласие со старым текстом не заменяет согласия с новым.
+func (q *Queries) SetUserConsent(ctx context.Context, arg SetUserConsentParams) error {
+	_, err := q.db.Exec(ctx, setUserConsent, arg.Version, arg.At, arg.ID)
 	return err
 }
 
@@ -191,7 +210,7 @@ SET first_name = EXCLUDED.first_name,
     username   = EXCLUDED.username,
     locale     = EXCLUDED.locale,
     updated_at = now()
-RETURNING id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure, track_cycle, notify_checkin_factors, missed_asked_through, bot_blocked_at
+RETURNING id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure, track_cycle, notify_checkin_factors, missed_asked_through, bot_blocked_at, consent_version, consent_at
 `
 
 type UpsertUserParams struct {
@@ -229,6 +248,8 @@ func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (User, e
 		&i.NotifyCheckinFactors,
 		&i.MissedAskedThrough,
 		&i.BotBlockedAt,
+		&i.ConsentVersion,
+		&i.ConsentAt,
 	)
 	return i, err
 }

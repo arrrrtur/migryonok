@@ -35,6 +35,7 @@ type Server struct {
 
 	reportLimit cooldown
 	tablesLimit cooldown
+	exportLimit cooldown
 }
 
 func (s *Server) Router() http.Handler {
@@ -65,7 +66,9 @@ func (s *Server) Router() http.Handler {
 		r.Patch("/me", s.patchMe)
 		r.Delete("/me", s.deleteMe)
 		r.Put("/me/timezone", s.putTimezone)
+		r.Put("/me/consent", s.putConsent)
 		r.Post("/onboarding", s.postOnboarding)
+		r.Post("/export", s.postExport)
 
 		r.Get("/medications", s.listMedications)
 		r.Post("/medications", s.postMedication)

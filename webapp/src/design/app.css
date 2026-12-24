@@ -572,6 +572,89 @@ textarea.field {
   color: var(--mg-link);
 }
 
+/* Первый экран: обещание продукта на фирменном зелёном. */
+.ob-hello {
+  background: var(--mg-leaf);
+  color: var(--mg-ink-on-pain);
+}
+
+.ob-hello .ob {
+  justify-content: center;
+}
+
+.ob-hello .ob-dots {
+  display: none;
+}
+
+.ob-hello .mascot {
+  width: 210px;
+}
+
+.ob-hello h1 {
+  font: 800 32px/1.12 var(--mg-font-display);
+  text-wrap: balance;
+  margin: 18px 0 10px;
+}
+
+.ob-hello p {
+  font: 400 17px/1.4 var(--mg-font-text);
+  margin: 0;
+}
+
+.ob-sample {
+  margin: 20px 0 0;
+  padding: 14px var(--mg-space-card);
+  border-radius: var(--mg-radius-card);
+  background: var(--mg-bg);
+  color: var(--mg-text);
+}
+
+.ob-sample figcaption {
+  color: var(--mg-hint);
+  font: var(--mg-type-label);
+  margin-bottom: 8px;
+}
+
+.ob-sample .row {
+  align-items: flex-start;
+  gap: 12px;
+}
+
+/* Согласие: что хранится, кто видит, сколько */
+.points {
+  margin: 0 0 12px;
+}
+
+.points div {
+  background: var(--mg-bg);
+  border-radius: var(--mg-radius-card);
+  padding: 14px var(--mg-space-card);
+  margin-bottom: 8px;
+}
+
+.points dt {
+  font: var(--mg-type-title);
+  margin-bottom: 4px;
+}
+
+.points dd {
+  margin: 0;
+}
+
+.points + .linkbtn {
+  min-height: var(--mg-touch);
+  padding: 0;
+}
+
+.policy h3 {
+  font: var(--mg-type-title);
+  margin: 18px 0 6px;
+}
+
+.policy p {
+  margin: 0 0 8px;
+}
+
 /* ---------- аптечка ---------- */
 .med {
   display: flex;

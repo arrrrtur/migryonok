@@ -28,7 +28,7 @@ async function server(page: Page) {
   });
   const answers: Record<string, () => unknown> = {
     'GET /me': () => ({
-      id: 1, first_name: 'Аня', tz: 'Europe/Moscow', onboarded: true, tz_mismatch: false, write_access: true, track_cycle: false,
+      id: 1, first_name: 'Аня', tz: 'Europe/Moscow', onboarded: true, tz_mismatch: false, write_access: true, track_cycle: false, consent_needed: false,
     }),
     'GET /medications': () => [med],
     'GET /triggers': () => [],

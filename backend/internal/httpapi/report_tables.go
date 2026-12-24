@@ -17,8 +17,6 @@ const (
 	csvTime = "15:04"
 )
 
-// reportTables — приступы, приёмы и дни периода тремя таблицами. Время — по часам пользователя в
-// момент записи, как в дневнике.
 func (s *Server) reportTables(ctx context.Context, u db.User, period string) ([]report.File, error) {
 	q := db.New(s.Pool)
 
@@ -27,6 +25,12 @@ func (s *Server) reportTables(ctx context.Context, u db.User, period string) ([]
 		return nil, err
 	}
 
+	return s.tables(ctx, q, u, rep)
+}
+
+// tables — приступы, приёмы и дни отчёта тремя таблицами. Время — по часам пользователя в момент
+// записи, как в дневнике.
+func (s *Server) tables(ctx context.Context, q *db.Queries, u db.User, rep diary.Report) ([]report.File, error) {
 	attacks, triggers, err := reportAttacks(ctx, q, u.ID, rep)
 	if err != nil {
 		return nil, err

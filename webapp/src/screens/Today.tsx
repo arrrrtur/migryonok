@@ -6,6 +6,7 @@ import { diary } from '../api/diary';
 import { refreshDiary, keys, useMe, useMedications, useToday, useTriggers } from '../api/hooks';
 import { useTakeMed } from '../api/useTakeMed';
 import type { Attack, Me, Medication, Today as TodayData, Trigger } from '../api/types';
+import { ConsentCard } from '../components/ConsentCard';
 import { Mascot } from '../components/Mascot';
 import { PillGauge } from '../components/PillGauge';
 import { PillSheet } from '../components/PillSheet';
@@ -304,6 +305,7 @@ export function Today() {
                   <Unfinished key={d.unfinished_attack.id} a={d.unfinished_attack} tz={me.data.tz}
                     onError={() => showToast(t.common.saveError)} />
                 )}
+                {me.data.consent_needed && <ConsentCard onError={() => showToast(t.common.saveError)} />}
                 <Hero d={d} me={me.data} pill={pill} onMarkFree={markFree} />
                 <button type="button" className="big" onClick={() => nav('/record')}>
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">

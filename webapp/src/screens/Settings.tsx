@@ -1,7 +1,10 @@
+import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { keys, useMe } from '../api/hooks';
+import { useSendReport } from '../api/useSendReport';
+import { PolicySheet } from '../components/Policy';
 import { Card, Label, Query, Toggle } from '../components/ui';
 import { useToast } from '../components/useToast';
 import { t } from '../i18n/ru';
@@ -13,10 +16,9 @@ import { dropUndo } from '../lib/undo';
 import { useBackButton } from '../telegram/buttons';
 import { confirmDialog, haptic } from '../telegram/init';
 
-function Cell({ title, hint, to }: { title: string; hint: string; to: string }) {
-  const nav = useNavigate();
+function Cell({ title, hint, busy, onClick }: { title: string; hint: string; busy?: boolean; onClick: () => void }) {
   return (
-    <button type="button" className="cell" onClick={() => nav(to)}>
+    <button type="button" className="cell" disabled={busy} aria-busy={busy} onClick={onClick}>
       <div className="grow">
         {title}
         <div className="hint">{hint}</div>
@@ -31,6 +33,9 @@ export function Settings() {
   const qc = useQueryClient();
   const nav = useNavigate();
   const [toast, showToast] = useToast();
+  const [policy, setPolicy] = useState(false);
+  const closePolicy = useCallback(() => setPolicy(false), []);
+  const { sendAll, sending } = useSendReport(showToast);
   useBackButton(() => nav(-1));
 
   const changeTz = async (tz: string) => {
@@ -79,7 +84,7 @@ export function Settings() {
         {(m) => (
           <>
             <Card>
-              <Cell title={t.settings.notifications} hint={t.settings.notificationsHint} to="/notifications" />
+              <Cell title={t.settings.notifications} hint={t.settings.notificationsHint} onClick={() => nav('/notifications')} />
             </Card>
 
             <Card>
@@ -108,6 +113,13 @@ export function Settings() {
               </div>
             </Card>
 
+            <Label>{t.settings.data}</Label>
+            <Card>
+              <Cell title={t.settings.exportAll} hint={sending ? t.settings.exporting : t.settings.exportHint}
+                busy={sending !== null} onClick={() => void sendAll()} />
+              <Cell title={t.policy.title} hint={t.settings.policyHint} onClick={() => setPolicy(true)} />
+            </Card>
+
             <p className="hint" style={{ margin: '14px 4px' }}>{t.settings.about}</p>
             <button type="button" className="btn danger" onClick={() => void deleteAll()}>
               {t.settings.deleteAll}
@@ -115,6 +127,7 @@ export function Settings() {
           </>
         )}
       </Query>
+      {policy && <PolicySheet onClose={closePolicy} />}
       {toast}
     </main>
   );

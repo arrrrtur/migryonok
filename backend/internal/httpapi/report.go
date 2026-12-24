@@ -150,6 +150,21 @@ func (s *Server) sendReport(
 		return
 	}
 
+	if _, _, err := diary.PeriodWindow(s.Now(), in.Period); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, badPeriod)
+		return
+	}
+
+	s.sendFiles(w, r, limit, caption, func(ctx context.Context, u db.User) ([]report.File, error) {
+		return build(ctx, u, in.Period)
+	})
+}
+
+// sendFiles собирает файлы и отправляет их в чат, не чаще reportCooldown.
+func (s *Server) sendFiles(
+	w http.ResponseWriter, r *http.Request, limit *cooldown, caption string,
+	build func(ctx context.Context, u db.User) ([]report.File, error),
+) {
 	if s.Reports == nil {
 		writeError(w, http.StatusServiceUnavailable, "reports are not configured")
 		return
@@ -163,17 +178,12 @@ func (s *Server) sendReport(
 		return
 	}
 
-	if _, _, err := diary.PeriodWindow(s.Now(), in.Period); err != nil {
-		writeError(w, http.StatusUnprocessableEntity, badPeriod)
-		return
-	}
-
 	if !limit.allow(u.ID, s.Now()) {
 		writeError(w, http.StatusTooManyRequests, "report was sent recently")
 		return
 	}
 
-	files, err := build(ctx, u, in.Period)
+	files, err := build(ctx, u)
 	if err != nil {
 		limit.last.Delete(u.ID)
 		s.fail(w, r, "build report", err)

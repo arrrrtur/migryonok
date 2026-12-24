@@ -1,13 +1,15 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { api } from '../api/client';
+import { api, POLICY_VERSION } from '../api/client';
 import { keys, useMe } from '../api/hooks';
 import type { MedicationInput } from '../api/types';
 import { AddChip } from '../components/AddChip';
 import { Mascot } from '../components/Mascot';
+import { PolicyPoints, PolicySheet } from '../components/Policy';
 import { useToast } from '../components/useToast';
 import { t } from '../i18n/ru';
+import { painStyle } from '../lib/pain';
 import { tzLabel, tzOptions } from '../lib/time';
 import { useBackButton, useMainButton } from '../telegram/buttons';
 import { askWriteAccess, deviceTimezone, haptic } from '../telegram/init';
@@ -22,11 +24,29 @@ const POPULAR: (MedicationInput & { label: string })[] = [
   { label: 'Золмитриптан', name: 'Золмитриптан', dose: '2,5 мг', kind: 'triptan' },
 ];
 
-const STEPS = 3;
+const STEPS = 4;
+const CONSENT = 1;
 
 function StepBack({ onBack }: { onBack: () => void }) {
   useBackButton(onBack);
   return null;
+}
+
+/** Пример записи: что получится после трёх касаний. */
+function Sample() {
+  const s = t.onboarding.sample;
+  return (
+    <figure className="ob-sample">
+      <figcaption>{s.caption}</figcaption>
+      <div className="row">
+        <span className="dot" style={painStyle(s.intensity)}>{s.intensity}</span>
+        <div className="grow">
+          <b>{s.title}</b>
+          <div className="hint">{s.details}</div>
+        </div>
+      </div>
+    </figure>
+  );
 }
 
 export function Onboarding() {
@@ -41,6 +61,8 @@ export function Onboarding() {
   const [tz, setTz] = useState(() => me.data?.device_tz || me.data?.tz || deviceTimezone());
   const [editTz, setEditTz] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [policy, setPolicy] = useState(false);
+  const closePolicy = useCallback(() => setPolicy(false), []);
 
   const finish = async () => {
     setSaving(true);
@@ -50,7 +72,7 @@ export function Onboarding() {
         ...POPULAR.filter((p) => picked.includes(p.label)).map(({ name, dose, kind }) => ({ name, dose, kind })),
         ...custom.map((name) => ({ name, kind: 'other' as const })),
       ];
-      const updated = await api.onboarding({ tz, checkin_time: time, write_access: writeAccess, medications });
+      const updated = await api.onboarding({ tz, checkin_time: time, write_access: writeAccess, medications, consent_version: POLICY_VERSION });
       qc.setQueryData(keys.me, updated);
       await qc.invalidateQueries();
       haptic.success();
@@ -63,11 +85,12 @@ export function Onboarding() {
   };
 
   useMainButton({
-    text: step === STEPS - 1 ? t.onboarding.start : t.onboarding.next,
+    text: step === STEPS - 1 ? t.onboarding.start : step === CONSENT ? t.onboarding.agree : t.onboarding.next,
     loading: saving,
     onClick: () => {
       if (step < STEPS - 1) {
         haptic.selection();
+        closePolicy();
         setStep(step + 1);
       } else {
         void finish();
@@ -81,7 +104,7 @@ export function Onboarding() {
   };
 
   return (
-    <main className="screen with-main">
+    <main className={`screen with-main ${step === 0 ? 'ob-hello' : ''}`}>
       {step > 0 && <StepBack onBack={() => setStep(step - 1)} />}
       <div className="ob">
         <div className="ob-dots" role="progressbar" aria-valuemin={1} aria-valuemax={STEPS} aria-valuenow={step + 1}
@@ -91,14 +114,24 @@ export function Onboarding() {
 
         {step === 0 && (
           <section>
-            <Mascot state="calm" />
-            <p className="h-xl" style={{ marginTop: 10 }}>{t.onboarding.helloTitle}</p>
-            <p className="hint lead">{t.onboarding.helloText}</p>
+            <Mascot state="happy" />
+            <h1>{t.onboarding.helloTitle}</h1>
+            <p>{t.onboarding.helloText}</p>
+            <Sample />
+          </section>
+        )}
+
+        {step === CONSENT && (
+          <section>
+            <h1 className="h-xl">{t.consent.title}</h1>
+            <p className="hint lead">{t.consent.text}</p>
+            <PolicyPoints />
+            <button type="button" className="linkbtn" onClick={() => setPolicy(true)}>{t.consent.full}</button>
             <p className="hint">{t.onboarding.disclaimer}</p>
           </section>
         )}
 
-        {step === 1 && (
+        {step === 2 && (
           <section>
             <p className="h-xl">{t.onboarding.medsTitle}</p>
             <p className="hint lead">{t.onboarding.medsText}</p>
@@ -121,7 +154,7 @@ export function Onboarding() {
           </section>
         )}
 
-        {step === 2 && (
+        {step === 3 && (
           <section>
             <p className="h-xl">{t.onboarding.timeTitle}</p>
             <p className="hint lead">{t.onboarding.timeText}</p>
@@ -150,6 +183,7 @@ export function Onboarding() {
           </section>
         )}
       </div>
+      {policy && <PolicySheet onClose={closePolicy} />}
       {toast}
     </main>
   );

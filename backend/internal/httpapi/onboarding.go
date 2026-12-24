@@ -12,6 +12,8 @@ type onboardingInput struct {
 	CheckinTime string            `json:"checkin_time"`
 	WriteAccess bool              `json:"write_access"`
 	Medications []medicationInput `json:"medications"`
+	// ConsentVersion — версия текста, с которым согласился человек; нет — приложение открыли до его появления.
+	ConsentVersion *int16 `json:"consent_version"`
 }
 
 const maxOnboardingMeds = 20
@@ -40,6 +42,11 @@ func (s *Server) postOnboarding(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if in.ConsentVersion != nil && !validConsent(*in.ConsentVersion) {
+		writeError(w, http.StatusUnprocessableEntity, badConsent)
+		return
+	}
+
 	if len(in.Medications) > maxOnboardingMeds {
 		writeError(w, http.StatusUnprocessableEntity, "too many medications")
 		return
@@ -65,6 +72,12 @@ func (s *Server) postOnboarding(w http.ResponseWriter, r *http.Request) {
 
 		if err := q.SetUserWriteAccess(ctx, db.SetUserWriteAccessParams{ID: uid, WriteAccess: in.WriteAccess}); err != nil {
 			return err
+		}
+
+		if in.ConsentVersion != nil {
+			if err := q.SetUserConsent(ctx, db.SetUserConsentParams{ID: uid, Version: *in.ConsentVersion, At: now}); err != nil {
+				return err
+			}
 		}
 
 		for _, m := range in.Medications {
