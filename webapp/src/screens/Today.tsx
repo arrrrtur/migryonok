@@ -185,7 +185,7 @@ function whenOf(item: Op, tz: string) {
 /** «Отметка не принята»: замер, приём или правка, которые сервер отклонил. */
 function RejectedMark({ item, tz }: { item: Op; tz: string }) {
   return (
-    <Card>
+    <Card className="stack">
       <p className="h">{t.rejected.markTitle}</p>
       <p className="hint muted-p">{t.rejected.mark(t.rejected.what[item.kind], whenOf(item, tz))}</p>
       <button type="button" className="btn ghost" onClick={() => {
