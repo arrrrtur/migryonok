@@ -2,7 +2,9 @@ package bot
 
 import (
 	"context"
+	"errors"
 	"strconv"
+	"strings"
 
 	tgbot "github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -43,19 +45,30 @@ func (b *Bot) onDeleteConfirm(ctx context.Context, api *tgbot.Bot, u *models.Upd
 	b.editOrSend(ctx, cq, text, nil)
 }
 
-// editOrSend заменяет текст сообщения с кнопками (старые кнопки пропадают, markup — новые),
-// а если это невозможно — отправляет новое сообщение.
-func (b *Bot) editOrSend(ctx context.Context, cq *models.CallbackQuery, text string, markup models.ReplyMarkup) {
+// editOrSend заменяет текст сообщения с кнопками (старые кнопки пропадают, markup — новые), а если это
+// невозможно — отправляет новое сообщение. Возвращает id сообщения с этим текстом, 0 — не вышло.
+func (b *Bot) editOrSend(ctx context.Context, cq *models.CallbackQuery, text string, markup models.ReplyMarkup) int {
 	if msg := cq.Message.Message; msg != nil {
 		_, err := b.api.EditMessageText(ctx, &tgbot.EditMessageTextParams{
 			ChatID: msg.Chat.ID, MessageID: msg.ID, Text: text, ReplyMarkup: markup,
 		})
-		if err == nil {
-			return
+		if err == nil || notModified(err) {
+			return msg.ID
 		}
 	}
 
-	_, _ = b.api.SendMessage(ctx, &tgbot.SendMessageParams{ChatID: cq.From.ID, Text: text, ReplyMarkup: markup})
+	m, err := b.api.SendMessage(ctx, &tgbot.SendMessageParams{ChatID: cq.From.ID, Text: text, ReplyMarkup: markup})
+	if err != nil {
+		b.log.Warn("answer", "err", err)
+		return 0
+	}
+
+	return m.ID
+}
+
+// notModified — сообщение уже такое, каким его хотели сделать: второе быстрое нажатие.
+func notModified(err error) bool {
+	return errors.Is(err, tgbot.ErrorBadRequest) && strings.Contains(err.Error(), "message is not modified")
 }
 
 func itoa(v int64) string { return strconv.FormatInt(v, 10) }

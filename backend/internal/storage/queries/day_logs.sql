@@ -52,3 +52,17 @@ SET had_headache = false, updated_at = now();
 -- «Снять отметку»: день снова без данных. Ответ «болела» не трогаем.
 DELETE FROM day_logs
 WHERE user_id = @user_id AND local_date = @local_date AND NOT had_headache;
+
+-- name: AnswerCheckin :exec
+-- Ответ на вечерний вопрос в чате. Время первого ответа не меняется, когда ответ исправляют.
+INSERT INTO day_logs (user_id, local_date, had_headache, answered_at)
+VALUES (@user_id, @local_date, @had_headache, @answered_at::timestamptz)
+ON CONFLICT (user_id, local_date) DO UPDATE
+SET had_headache = EXCLUDED.had_headache, updated_at = now(),
+    answered_at = coalesce(day_logs.answered_at, EXCLUDED.answered_at);
+
+-- name: CheckinAnswers :many
+-- Последние ответы на вечерний вопрос: день вопроса и момент ответа.
+SELECT local_date, answered_at::timestamptz AS answered_at FROM day_logs
+WHERE user_id = @user_id AND answered_at IS NOT NULL
+ORDER BY local_date DESC LIMIT 14;

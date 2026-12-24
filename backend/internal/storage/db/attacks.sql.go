@@ -13,7 +13,7 @@ import (
 )
 
 const activeAttack = `-- name: ActiveAttack :one
-SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed FROM attacks
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed, card_message_id FROM attacks
 WHERE user_id = $1 AND ended_at IS NULL AND NOT end_unknown AND coalesce(seen_at, started_at) >= $2::timestamptz
 ORDER BY started_at DESC LIMIT 1
 `
@@ -55,6 +55,7 @@ func (q *Queries) ActiveAttack(ctx context.Context, arg ActiveAttackParams) (Att
 		&i.LastDate,
 		&i.SeenAt,
 		&i.EndDismissed,
+		&i.CardMessageID,
 	)
 	return i, err
 }
@@ -79,7 +80,7 @@ func (q *Queries) AddAttackTriggers(ctx context.Context, arg AddAttackTriggersPa
 }
 
 const attackByStart = `-- name: AttackByStart :one
-SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed FROM attacks
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed, card_message_id FROM attacks
 WHERE user_id = $1 AND started_at = $2
 ORDER BY id LIMIT 1
 `
@@ -121,6 +122,7 @@ func (q *Queries) AttackByStart(ctx context.Context, arg AttackByStartParams) (A
 		&i.LastDate,
 		&i.SeenAt,
 		&i.EndDismissed,
+		&i.CardMessageID,
 	)
 	return i, err
 }
@@ -146,7 +148,7 @@ INSERT INTO attacks (
     $20, $21
 )
 ON CONFLICT (user_id, client_id) WHERE client_id IS NOT NULL DO NOTHING
-RETURNING id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed
+RETURNING id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed, card_message_id
 `
 
 type CreateAttackParams struct {
@@ -228,6 +230,7 @@ func (q *Queries) CreateAttack(ctx context.Context, arg CreateAttackParams) (Att
 		&i.LastDate,
 		&i.SeenAt,
 		&i.EndDismissed,
+		&i.CardMessageID,
 	)
 	return i, err
 }
@@ -311,7 +314,7 @@ func (q *Queries) FirstAttackDate(ctx context.Context, userID int64) (time.Time,
 }
 
 const getAttack = `-- name: GetAttack :one
-SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed FROM attacks WHERE id = $1 AND user_id = $2
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed, card_message_id FROM attacks WHERE id = $1 AND user_id = $2
 `
 
 type GetAttackParams struct {
@@ -350,12 +353,13 @@ func (q *Queries) GetAttack(ctx context.Context, arg GetAttackParams) (Attack, e
 		&i.LastDate,
 		&i.SeenAt,
 		&i.EndDismissed,
+		&i.CardMessageID,
 	)
 	return i, err
 }
 
 const getAttackByClientID = `-- name: GetAttackByClientID :one
-SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed FROM attacks WHERE user_id = $1 AND client_id = $2
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed, card_message_id FROM attacks WHERE user_id = $1 AND client_id = $2
 `
 
 type GetAttackByClientIDParams struct {
@@ -394,6 +398,7 @@ func (q *Queries) GetAttackByClientID(ctx context.Context, arg GetAttackByClient
 		&i.LastDate,
 		&i.SeenAt,
 		&i.EndDismissed,
+		&i.CardMessageID,
 	)
 	return i, err
 }
@@ -477,7 +482,7 @@ func (q *Queries) ImpactSpans(ctx context.Context, arg ImpactSpansParams) ([]Imp
 }
 
 const lastAttack = `-- name: LastAttack :one
-SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed FROM attacks WHERE user_id = $1 ORDER BY started_at DESC LIMIT 1
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed, card_message_id FROM attacks WHERE user_id = $1 ORDER BY started_at DESC LIMIT 1
 `
 
 func (q *Queries) LastAttack(ctx context.Context, userID int64) (Attack, error) {
@@ -511,6 +516,7 @@ func (q *Queries) LastAttack(ctx context.Context, userID int64) (Attack, error) 
 		&i.LastDate,
 		&i.SeenAt,
 		&i.EndDismissed,
+		&i.CardMessageID,
 	)
 	return i, err
 }
@@ -540,7 +546,7 @@ func (q *Queries) ListAttackTriggers(ctx context.Context, attackIds []int64) ([]
 }
 
 const listAttacksByDates = `-- name: ListAttacksByDates :many
-SELECT a.id, a.user_id, a.started_at, a.ended_at, a.tz, a.local_date, a.intensity, a.symptoms, a.note, a.created_at, a.updated_at, a.duration_bucket, a.zones, a.side_pattern, a.radiates, a.character, a.intensity_log, a.quiet_mode_used, a.impact, a.aura_types, a.aura_duration, a.aura_timing, a.client_id, a.end_unknown, a.last_date, a.seen_at, a.end_dismissed, s.last_date AS span_end FROM attacks a
+SELECT a.id, a.user_id, a.started_at, a.ended_at, a.tz, a.local_date, a.intensity, a.symptoms, a.note, a.created_at, a.updated_at, a.duration_bucket, a.zones, a.side_pattern, a.radiates, a.character, a.intensity_log, a.quiet_mode_used, a.impact, a.aura_types, a.aura_duration, a.aura_timing, a.client_id, a.end_unknown, a.last_date, a.seen_at, a.end_dismissed, a.card_message_id, s.last_date AS span_end FROM attacks a
 JOIN attack_spans s ON s.attack_id = a.id
 WHERE a.user_id = $1 AND s.first_date <= $2 AND s.last_date >= $3::date
 ORDER BY a.started_at
@@ -595,6 +601,7 @@ func (q *Queries) ListAttacksByDates(ctx context.Context, arg ListAttacksByDates
 			&i.Attack.LastDate,
 			&i.Attack.SeenAt,
 			&i.Attack.EndDismissed,
+			&i.Attack.CardMessageID,
 			&i.SpanEnd,
 		); err != nil {
 			return nil, err
@@ -672,6 +679,26 @@ WHERE a.user_id = $1 AND a.ended_at IS NULL AND NOT a.end_unknown
 func (q *Queries) ReleaseOngoing(ctx context.Context, userID int64) error {
 	_, err := q.db.Exec(ctx, releaseOngoing, userID)
 	return err
+}
+
+const setAttackCard = `-- name: SetAttackCard :one
+UPDATE attacks a SET card_message_id = $1::bigint
+FROM (SELECT o.id, o.card_message_id FROM attacks o WHERE o.id = $2 FOR UPDATE) old
+WHERE a.id = old.id
+RETURNING old.card_message_id
+`
+
+type SetAttackCardParams struct {
+	MessageID int64 `json:"message_id"`
+	ID        int64 `json:"id"`
+}
+
+// Запоминает сообщение с карточкой приступа и возвращает прежнее: у него пора убрать кнопки.
+func (q *Queries) SetAttackCard(ctx context.Context, arg SetAttackCardParams) (*int64, error) {
+	row := q.db.QueryRow(ctx, setAttackCard, arg.MessageID, arg.ID)
+	var card_message_id *int64
+	err := row.Scan(&card_message_id)
+	return card_message_id, err
 }
 
 const statAttacks = `-- name: StatAttacks :many
@@ -753,7 +780,7 @@ func (q *Queries) TouchAttack(ctx context.Context, arg TouchAttackParams) error 
 }
 
 const unfinishedAttack = `-- name: UnfinishedAttack :one
-SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed FROM attacks
+SELECT id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed, card_message_id FROM attacks
 WHERE user_id = $1 AND end_unknown AND NOT end_dismissed AND duration_bucket IS NULL AND started_at >= $2
 ORDER BY started_at DESC LIMIT 1
 `
@@ -796,6 +823,7 @@ func (q *Queries) UnfinishedAttack(ctx context.Context, arg UnfinishedAttackPara
 		&i.LastDate,
 		&i.SeenAt,
 		&i.EndDismissed,
+		&i.CardMessageID,
 	)
 	return i, err
 }
@@ -810,7 +838,7 @@ SET started_at = $1, ended_at = $2, local_date = $3,
     aura_duration = $15, aura_timing = $16,
     end_unknown = $17, last_date = $18, end_dismissed = $19, updated_at = now()
 WHERE id = $20 AND user_id = $21
-RETURNING id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed
+RETURNING id, user_id, started_at, ended_at, tz, local_date, intensity, symptoms, note, created_at, updated_at, duration_bucket, zones, side_pattern, radiates, character, intensity_log, quiet_mode_used, impact, aura_types, aura_duration, aura_timing, client_id, end_unknown, last_date, seen_at, end_dismissed, card_message_id
 `
 
 type UpdateAttackParams struct {
@@ -891,6 +919,7 @@ func (q *Queries) UpdateAttack(ctx context.Context, arg UpdateAttackParams) (Att
 		&i.LastDate,
 		&i.SeenAt,
 		&i.EndDismissed,
+		&i.CardMessageID,
 	)
 	return i, err
 }

@@ -10,13 +10,8 @@ import (
 	"github.com/go-telegram/bot/models"
 )
 
-// Стикеры тигрёнка по настроению: состояния маскота из mascot/moods, WEBP 512×512.
-const (
-	moodMedium = "medium"
-	moodPill   = "pill"
-	moodSleep  = "sleep"
-	moodNoPain = "no_pain"
-)
+// moodMedium — стикер тигрёнка к «Болит»: состояние маскота из mascot/moods, WEBP 512×512.
+const moodMedium = "medium"
 
 //go:embed stickers/*.webp
 var stickerFiles embed.FS

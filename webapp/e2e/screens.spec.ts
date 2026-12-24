@@ -615,3 +615,8 @@ test('все данные выгружаются из настроек', async (
   await page.getByRole('button', { name: /Выгрузить все данные/ }).click();
   await expect(page.getByText('Данные отправлены в чат с ботом')).toBeVisible();
 });
+
+test('ссылка из чата открывает запись за нужный день', async ({ page }) => {
+  await page.goto('/?mock=1&screen=day-2026-11-25#/');
+  await expect(page).toHaveURL(/#\/record\?date=2026-11-25$/);
+});

@@ -12,6 +12,64 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const answerCheckin = `-- name: AnswerCheckin :exec
+INSERT INTO day_logs (user_id, local_date, had_headache, answered_at)
+VALUES ($1, $2, $3, $4::timestamptz)
+ON CONFLICT (user_id, local_date) DO UPDATE
+SET had_headache = EXCLUDED.had_headache, updated_at = now(),
+    answered_at = coalesce(day_logs.answered_at, EXCLUDED.answered_at)
+`
+
+type AnswerCheckinParams struct {
+	UserID      int64     `json:"user_id"`
+	LocalDate   time.Time `json:"local_date"`
+	HadHeadache bool      `json:"had_headache"`
+	AnsweredAt  time.Time `json:"answered_at"`
+}
+
+// Ответ на вечерний вопрос в чате. Время первого ответа не меняется, когда ответ исправляют.
+func (q *Queries) AnswerCheckin(ctx context.Context, arg AnswerCheckinParams) error {
+	_, err := q.db.Exec(ctx, answerCheckin,
+		arg.UserID,
+		arg.LocalDate,
+		arg.HadHeadache,
+		arg.AnsweredAt,
+	)
+	return err
+}
+
+const checkinAnswers = `-- name: CheckinAnswers :many
+SELECT local_date, answered_at::timestamptz AS answered_at FROM day_logs
+WHERE user_id = $1 AND answered_at IS NOT NULL
+ORDER BY local_date DESC LIMIT 14
+`
+
+type CheckinAnswersRow struct {
+	LocalDate  time.Time `json:"local_date"`
+	AnsweredAt time.Time `json:"answered_at"`
+}
+
+// Последние ответы на вечерний вопрос: день вопроса и момент ответа.
+func (q *Queries) CheckinAnswers(ctx context.Context, userID int64) ([]CheckinAnswersRow, error) {
+	rows, err := q.db.Query(ctx, checkinAnswers, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CheckinAnswersRow{}
+	for rows.Next() {
+		var i CheckinAnswersRow
+		if err := rows.Scan(&i.LocalDate, &i.AnsweredAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const dayLogs = `-- name: DayLogs :many
 SELECT local_date, had_headache, sleep_hours, stress FROM day_logs
 WHERE user_id = $1 AND local_date BETWEEN $2 AND $3

@@ -35,6 +35,8 @@ func factorOffRow() []models.InlineKeyboardButton {
 	return []models.InlineKeyboardButton{{Text: "Пропустить и больше не спрашивать", CallbackData: factorOffData}}
 }
 
+const factorsReply = "Спасибо, записал. Сон и стресс видны в календаре дневника 🌿"
+
 // onFactor — ответы о сне и стрессе и «больше не спрашивать».
 func (b *Bot) onFactor(ctx context.Context, api *tgbot.Bot, u *models.Update) {
 	cq := u.CallbackQuery
@@ -74,7 +76,15 @@ func (b *Bot) onFactor(ctx context.Context, api *tgbot.Bot, u *models.Update) {
 	case factorStress:
 		_, err = q.SetDayLogStress(ctx, db.SetDayLogStressParams{UserID: cq.From.ID, LocalDate: day, Stress: stressAnswers[value].level})
 		if err == nil {
-			b.editOrSend(ctx, cq, "Спасибо, записал. Сон и стресс видны в календаре дневника 🌿", nil)
+			usr, uerr := q.GetUser(ctx, cq.From.ID)
+			if uerr != nil {
+				b.log.Warn("factor: user", "err", uerr)
+				b.editOrSend(ctx, cq, factorsReply, nil)
+
+				return
+			}
+
+			b.finalAnswer(ctx, cq, usr, day, factorsReply)
 		}
 	}
 

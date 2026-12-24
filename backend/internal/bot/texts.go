@@ -7,13 +7,26 @@ import (
 	"time"
 
 	"github.com/arrrrtur/migryonok/backend/internal/diary"
+	"github.com/arrrrtur/migryonok/backend/internal/reminders"
 )
 
 // Ответы на ежедневный вопрос.
 const (
-	answerNone   = "none"
+	answerNone = "none"
+	answerPast = "past"
+	answerNow  = "now"
+	answerAsk  = "ask" // «Изменить ответ»: задать вопрос снова
+	// Кнопки прежних версий: день с болью.
 	answerMild   = "mild"
 	answerStrong = "strong"
+
+	checkinQuestion  = "Как голова сегодня?"
+	checkinPainReply = "Записал день с болью."
+	checkinErrReply  = "Не получилось записать ответ. Откройте дневник, чтобы отметить день."
+
+	habitPrefix = "ctime:"
+	habitKeep   = "keep"
+	habitKept   = "Хорошо, оставлю как есть. Поменять время можно в настройках уведомлений."
 )
 
 // checkinData — callback «Как голова сегодня?»: ответ и дата, за которую задан вопрос.
@@ -29,7 +42,7 @@ func parseCheckin(data string) (answer string, day time.Time, ok bool) {
 	}
 
 	switch parts[0] {
-	case answerNone, answerMild, answerStrong:
+	case answerNone, answerPast, answerNow, answerAsk, answerMild, answerStrong:
 	default:
 		return "", time.Time{}, false
 	}
@@ -111,19 +124,30 @@ func reliefReply(relief, name string) string {
 	}
 }
 
-func checkinReply(answer string, streak int) string {
-	switch answer {
-	case answerNone:
-		if streak > 1 {
-			return fmt.Sprintf("Отлично! Серия без боли: %d %s 🌿", streak, daysWord(streak))
-		}
-
-		return "Отлично, отметил спокойный день 🌿"
-	case answerStrong:
-		return "Сочувствую. Записал. Если свет мешает, откройте тихий режим, а детали можно добавить позже."
-	default:
-		return "Записал. Если захочется, добавьте детали в дневнике."
+// checkinFreeReply — ответ на «Не болела».
+func checkinFreeReply(streak int) string {
+	if streak > 1 {
+		return fmt.Sprintf("Записал день без боли. Серия: %d %s 🌿", streak, daysWord(streak))
 	}
+
+	return "Записал день без боли 🌿"
+}
+
+// dayQuestion — вопрос о дне day, когда ответ меняют: это бывает и на следующий день.
+func dayQuestion(day, today time.Time) string {
+	if day.Equal(today) {
+		return checkinQuestion
+	}
+
+	return "Как голова была " + dayMonth(day) + "?"
+}
+
+func habitQuestion(habit reminders.LocalTime) string {
+	return fmt.Sprintf("Чаще всего вы отвечаете около %s. Перенести вопрос?", habit)
+}
+
+func habitMoved(lt reminders.LocalTime) string {
+	return fmt.Sprintf("Готово, буду спрашивать в %s.", lt)
 }
 
 // weeklyText — итоги недели без оценок и советов.
@@ -243,7 +267,7 @@ func calmDaysWord(n int) string {
 	return "спокойных " + daysWord(n)
 }
 
-// Вопросы о сне и стрессе после «Не болит».
+// Вопросы о сне и стрессе после «Не болела».
 const (
 	factorSleep   = "sleep"
 	factorStress  = "stress"

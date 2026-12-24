@@ -53,8 +53,13 @@ func TestTexts(t *testing.T) {
 		}
 	}
 
-	if got := checkinReply(answerNone, 3); got != "Отлично! Серия без боли: 3 дня 🌿" {
+	if got := checkinFreeReply(3); got != "Записал день без боли. Серия: 3 дня 🌿" {
 		t.Errorf("checkin: %q", got)
+	}
+
+	day := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
+	if got := dayQuestion(day, day.AddDate(0, 0, 1)); got != "Как голова была 28 ноября?" {
+		t.Errorf("day question: %q", got)
 	}
 }
 

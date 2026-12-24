@@ -38,6 +38,7 @@ type Attack struct {
 	LastDate       *time.Time  `json:"last_date"`
 	SeenAt         *time.Time  `json:"seen_at"`
 	EndDismissed   bool        `json:"end_dismissed"`
+	CardMessageID  *int64      `json:"card_message_id"`
 }
 
 type AttackReading struct {
@@ -77,6 +78,7 @@ type DayLog struct {
 	Factors     []string       `json:"factors"`
 	CreatedAt   time.Time      `json:"created_at"`
 	UpdatedAt   time.Time      `json:"updated_at"`
+	AnsweredAt  *time.Time     `json:"answered_at"`
 }
 
 type DoctorLink struct {
@@ -202,6 +204,7 @@ type User struct {
 	BotBlockedAt         *time.Time `json:"bot_blocked_at"`
 	ConsentVersion       *int16     `json:"consent_version"`
 	ConsentAt            *time.Time `json:"consent_at"`
+	CheckinTimeOfferedOn *time.Time `json:"checkin_time_offered_on"`
 }
 
 type VisitQuestion struct {

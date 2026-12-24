@@ -123,3 +123,8 @@ SELECT * FROM reminders
 WHERE user_id = @user_id AND kind = @kind AND enabled
 ORDER BY id DESC
 LIMIT 1;
+
+-- name: MoveAttackCheck :execrows
+-- Человек отметил, что болит: вопрос «Как голова?» отсчитывается от этой отметки.
+UPDATE reminders SET next_fire_at = @next_fire_at, updated_at = now()
+WHERE attack_id = @attack_id AND kind = 'attack_check' AND enabled;
