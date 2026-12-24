@@ -35,6 +35,8 @@ const screens: { name: string; path: string; query?: string; storage?: Record<st
   { name: 'onboarding', path: '/onboarding', query: 'onboarding=1' },
   { name: 'today', path: '/' },
   { name: 'today-active', path: '/', query: 'active=1' },
+  { name: 'today-stale', path: '/', query: 'stale=1' },
+  { name: 'today-unfinished', path: '/', query: 'unfinished=1' },
   { name: 'today-draft', path: '/', storage: draftSeed },
   { name: 'today-offline', path: '/', query: 'offline=1', storage: outboxSeed },
   { name: 'today-rejected', path: '/', storage: rejectedSeed },
@@ -128,6 +130,77 @@ for (const theme of ['light', 'dark'] as const) {
     await page.screenshot({ path: `e2e/__screenshots__/today-pill-sheet-${theme}.png`, animations: 'disabled' });
   });
 }
+
+// «Прошло» на главной: шторка «Когда прошло?»; линия приступа видна и в его записи.
+for (const theme of ['light', 'dark'] as const) {
+  test(`today-end-sheet ${theme}`, async ({ page }) => {
+    await page.goto(`/?mock=1&theme=${theme}&active=1#/`);
+    await page.getByRole('button', { name: 'Прошло', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Когда прошло?' });
+    // Последний замер был в 18:00, сейчас 18:40: «Час назад» не подходит.
+    await expect(sheet.getByRole('button', { name: '30 минут назад' })).toBeVisible();
+    await expect(sheet.getByRole('button', { name: 'Час назад' })).toHaveCount(0);
+    await page.screenshot({ path: `e2e/__screenshots__/today-end-sheet-${theme}.png`, animations: 'disabled' });
+    await sheet.getByLabel('Другое время').fill('2026-11-29T15:00');
+    await expect(sheet.getByRole('alert')).toHaveText('Конец раньше начала');
+    await sheet.getByRole('button', { name: '30 минут назад' }).click();
+    await expect(page.getByRole('button', { name: 'Болит сейчас' })).toBeVisible();
+    await page.locator('.cell').first().click();
+    await expect(page.getByRole('img', { name: /Сила боли по времени: 16:10 — 4/ })).toBeVisible();
+  });
+}
+
+test('замер на главной меняет силу сейчас, ноль ведёт к «Когда прошло?»', async ({ page }) => {
+  await page.goto('/?mock=1&active=1#/');
+  await expect(page.getByRole('button', { name: 'Болит сейчас' })).toHaveCount(0);
+  await page.getByRole('slider', { name: 'Сила боли сейчас' }).fill('3');
+  await page.getByRole('button', { name: 'Записать 3' }).click();
+  await expect(page.locator('.live-now')).toHaveText('3');
+  await expect(page.getByRole('img', { name: /18:00 — 6, 18:40 — 3/ })).toBeVisible();
+  await page.getByRole('slider', { name: 'Сила боли сейчас' }).fill('0');
+  await page.getByRole('button', { name: 'Прошло', exact: true }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Сейчас' }).click();
+  await expect(page.getByRole('button', { name: 'Болит сейчас' })).toBeVisible();
+  // В списке сила приступа — самая сильная боль.
+  await expect(page.locator('.cell .dot').first()).toHaveText('7');
+});
+
+test('«Помогло?» на главной записывает ответ', async ({ page }) => {
+  await page.goto('/?mock=1&active=1#/');
+  await page.getByRole('button', { name: 'Частично' }).click();
+  await expect(page.getByText('помогло частично')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Частично' })).toHaveCount(0);
+});
+
+test('забытый приступ: «Ещё болит» возвращает обычный вид', async ({ page }) => {
+  await page.goto('/?mock=1&stale=1#/');
+  await page.getByRole('button', { name: 'Ещё болит' }).click();
+  await expect(page.getByText('Как сейчас?')).toBeVisible();
+});
+
+test('закрылся без конца: «Не помню» убирает вопрос', async ({ page }) => {
+  await page.goto('/?mock=1&unfinished=1#/');
+  await page.getByRole('button', { name: 'Не помню' }).click();
+  await expect(page.getByText('Когда прошёл приступ?')).toHaveCount(0);
+});
+
+test('приступ закрылся без конца: «На следующий день» добавляет день боли', async ({ page }) => {
+  await page.goto('/?mock=1&unfinished=1#/');
+  await expect(page.locator('.week b.p')).toHaveCount(4);
+  await page.getByRole('button', { name: /На следующий день/ }).click();
+  await expect(page.getByText('Когда прошёл приступ?')).toHaveCount(0);
+  await expect(page.locator('.week b.p')).toHaveCount(5);
+});
+
+test('лекарство без приступа считается, «Отменить» его удаляет', async ({ page }) => {
+  await page.goto('/?mock=1&empty=1#/');
+  await expect(page.getByText('0 из 10')).toBeVisible();
+  await page.getByRole('button', { name: 'Принял лекарство' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /Ибупрофен/ }).click();
+  await expect(page.getByText('1 из 10')).toBeVisible();
+  await page.getByRole('button', { name: 'Отменить' }).click();
+  await expect(page.getByText('0 из 10')).toBeVisible();
+});
 
 // Подробности ауры раскрываются по чипу «Аура»; затяжная аура показывает предупреждение.
 for (const theme of ['light', 'dark'] as const) {

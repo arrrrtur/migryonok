@@ -9,6 +9,7 @@ import type {
 } from '../api/types';
 import { AddChip } from '../components/AddChip';
 import { HeadMini, HeadPicker } from '../components/HeadPicker';
+import { AttackCurve } from '../components/AttackCurve';
 import { Mascot } from '../components/Mascot';
 import { PainScale } from '../components/PainScale';
 import { PillIcon } from '../components/PillIcon';
@@ -309,6 +310,13 @@ function Form({ tz, attack, meds, triggers, last, source }: {
       <p className="rec-title">{attack ? t.record.editTitle : t.record.titleAt(when)}</p>
 
       <PainScale value={s.intensity} onChange={(intensity) => set({ intensity })} />
+      {attack && attack.readings.length > 1 && (
+        <Card>
+          <p className="h">{t.live.curveTitle}</p>
+          <p className="hint muted-p">{t.live.peakHint}</p>
+          <AttackCurve a={attack} tz={tz} />
+        </Card>
+      )}
 
       {!attack && last && (
         <button type="button" className="btn ghost" style={{ marginBottom: 'var(--mg-space-gap)' }}

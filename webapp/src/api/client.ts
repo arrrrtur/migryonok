@@ -2,7 +2,7 @@ import { deviceTimezone, isMock, rawInitData } from '../telegram/init';
 import type {
   Attack, AttackInput, AttackPatch, CalendarMonth, DoctorLinkState, Intake, IntakeInput, Me,
   Medication, MedicationInput, MedReminderInput, MidasResult, MidasState, OnboardingInput, Period,
-  Relief, ReminderPatch, ReminderSettings, Stats, Today, Trigger, VisitQuestion, VisitState,
+  ReadingInput, Relief, ReminderPatch, ReminderSettings, Stats, Today, Trigger, VisitQuestion, VisitState,
 } from './types';
 
 const BASE = (import.meta.env.VITE_API_URL ?? '') + '/api/v1';
@@ -80,6 +80,10 @@ export const api = {
   deleteAttack: (id: number) => request<void>('DELETE', `/attacks/${id}`),
   addIntake: (attackId: number, p: IntakeInput) =>
     request<Intake>('POST', `/attacks/${attackId}/intakes`, p),
+  /** Сила боли в идущем приступе; ответ — приступ со всеми замерами. */
+  addReading: (attackId: number, p: ReadingInput) => request<Attack>('POST', `/attacks/${attackId}/readings`, p),
+  /** Лекарство без приступа. */
+  addLooseIntake: (p: IntakeInput) => request<Intake>('POST', '/intakes', p),
   updateIntake: (id: number, p: { qty?: number; relief?: Relief | null; taken_at?: string }) =>
     request<Intake>('PATCH', `/intakes/${id}`, p),
   deleteIntake: (id: number) => request<void>('DELETE', `/intakes/${id}`),

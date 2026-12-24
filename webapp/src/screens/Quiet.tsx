@@ -10,6 +10,7 @@ import { PainSlider } from '../components/PainSlider';
 import { quiet } from '../design/tokens';
 import { t } from '../i18n/ru';
 import { newClientId } from '../lib/id';
+import { currentPain } from '../lib/readings';
 import { isOngoing } from '../lib/span';
 import { formatDuration, hhmm, inTz, now } from '../lib/time';
 import { useBackButton } from '../telegram/buttons';
@@ -34,7 +35,7 @@ const Icon = {
 function QuietScreen({ initial, tz, med }: { initial: Attack | null; tz: string; med: Medication | null }) {
   const nav = useNavigate();
   const [attack, setAttack] = useState<Attack | null>(initial);
-  const [value, setValue] = useState(initial?.intensity ?? 6);
+  const [value, setValue] = useState(initial ? currentPain(initial) : 6);
   const [tookText, setTookText] = useState<string | null>(null);
   const [restText, setRestText] = useState<string | null>(null);
   const [over, setOver] = useState(false);
@@ -103,13 +104,13 @@ function QuietScreen({ initial, tz, med }: { initial: Attack | null; tz: string;
   const onSlide = (v: number) => {
     setValue(v);
     if (pending.current) clearTimeout(pending.current);
-    // Сохраняем, когда палец остановился: не каждый шаг становится точкой журнала.
+    // Сохраняем, когда палец остановился: не каждый шаг становится замером.
     pending.current = setTimeout(() => {
       pending.current = null;
       void (async () => {
         try {
           const a = await ensure();
-          if (a.intensity !== v) setAttack(await api.updateAttack(a.id, { intensity: v }));
+          if (currentPain(a) !== v) setAttack(await api.addReading(a.id, { intensity: v, client_id: newClientId() }));
           setError(false);
         } catch {
           setError(true);
@@ -147,6 +148,12 @@ function QuietScreen({ initial, tz, med }: { initial: Attack | null; tz: string;
       return;
     }
     const a = await ensure();
+    // Сила, которую только что сдвинули, уходит до конца: после него сервер замер не примет.
+    if (pending.current) {
+      clearTimeout(pending.current);
+      pending.current = null;
+      if (currentPain(a) !== value) await api.addReading(a.id, { intensity: value, client_id: newClientId() });
+    }
     await api.updateAttack(a.id, { end: true });
     haptic.success();
     setOver(true);

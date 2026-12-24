@@ -1,7 +1,7 @@
 // Подсчёты дневника по локальным датам. Источник правды — backend (internal/diary);
 // эта копия логики нужна моковому режиму и покрыта тестами на тех же примерах.
 import { DateTime } from 'luxon';
-import type { Attack, CalendarMonth, CycleShare, Medication, Period, PillWarning, Stats, Today, Trigger } from '../api/types';
+import type { Attack, CalendarMonth, CycleShare, Intake, Medication, Period, PillWarning, Stats, Today, Trigger } from '../api/types';
 import { t } from '../i18n/ru';
 import { isOngoing, spanDays } from './span';
 
@@ -25,7 +25,20 @@ export interface DiaryInput {
   /** Отслеживание цикла и даты начала месячных. */
   trackCycle?: boolean;
   cycleStarts?: Set<string>;
+  /** Приёмы без приступа и зона, в которой они записаны. */
+  loose?: { intake: Intake; tz: string }[];
+  /** Приступы, о конце которых ответили «Не помню». */
+  dismissed?: Set<number>;
 }
+
+/** Все приёмы дневника с локальной датой: в приступах и без них. */
+function intakesByDate(d: DiaryInput) {
+  return [...d.attacks.flatMap((a) => a.intakes.map((intake) => ({ intake, tz: a.tz }))), ...(d.loose ?? [])]
+    .map(({ intake, tz }) => ({ intake, date: DateTime.fromISO(intake.taken_at, { zone: 'utc' }).setZone(tz).toISODate()! }));
+}
+
+/** О приступах старше не спрашиваем, когда они прошли: этого уже не вспомнить. */
+const UNFINISHED_DAYS = 14;
 
 /** Окно «около начала месячных»: от −2 до +3 дней. */
 export const CYCLE_DAYS_BEFORE = 2;
@@ -67,15 +80,12 @@ export function pillDays(d: DiaryInput, from: string, to: string) {
   const all = new Set<string>();
   /** Дни с лекарствами, у которых порог 10 дней: триптаны и комбинированные. */
   const strict = new Set<string>();
-  for (const a of d.attacks) {
-    for (const i of a.intakes) {
-      const date = DateTime.fromISO(i.taken_at, { zone: 'utc' }).setZone(a.tz).toISODate()!;
-      if (date < from || date > to) continue;
-      const med = byId.get(i.medication_id);
-      if (!isPainkiller(med)) continue;
-      all.add(date);
-      if (med!.kind === 'triptan' || med!.kind === 'combination') strict.add(date);
-    }
+  for (const { intake, date } of intakesByDate(d)) {
+    if (date < from || date > to) continue;
+    const med = byId.get(intake.medication_id);
+    if (!isPainkiller(med)) continue;
+    all.add(date);
+    if (med!.kind === 'triptan' || med!.kind === 'combination') strict.add(date);
   }
   return { all, strict };
 }
@@ -122,6 +132,7 @@ export function computeToday(d: DiaryInput): Today {
     .map((m) => m.monthly_limit_days!);
 
   const sorted = [...d.attacks].sort((a, b) => b.started_at.localeCompare(a.started_at));
+  const active = sorted.find(isOngoing) ?? null;
   return {
     streak,
     best_streak_month: best,
@@ -132,7 +143,10 @@ export function computeToday(d: DiaryInput): Today {
       warning: pillWarning(pills.all.size, pills.strict.size > 0),
     },
     last_attack: sorted[0] ?? null,
-    active_attack: sorted.find(isOngoing) ?? null,
+    active_attack: active,
+    unfinished_attack: active
+      ? null
+      : sorted.find((a) => a.end_unknown && a.local_date >= shiftDate(d.today, -UNFINISHED_DAYS) && !d.dismissed?.has(a.id)) ?? null,
     pressure: null,
   };
 }
@@ -280,13 +294,10 @@ export function computeStats(d: DiaryInput, period: Period): Stats {
 export function medDaysThisMonth(d: DiaryInput): Map<number, number> {
   const monthStart = DateTime.fromISO(d.today).startOf('month').toISODate()!;
   const sets = new Map<number, Set<string>>();
-  for (const a of d.attacks) {
-    for (const i of a.intakes) {
-      const date = DateTime.fromISO(i.taken_at, { zone: 'utc' }).setZone(a.tz).toISODate()!;
-      if (date < monthStart || date > d.today) continue;
-      if (!sets.has(i.medication_id)) sets.set(i.medication_id, new Set());
-      sets.get(i.medication_id)!.add(date);
-    }
+  for (const { intake, date } of intakesByDate(d)) {
+    if (date < monthStart || date > d.today) continue;
+    if (!sets.has(intake.medication_id)) sets.set(intake.medication_id, new Set());
+    sets.get(intake.medication_id)!.add(date);
   }
   return new Map([...sets].map(([k, v]) => [k, v.size]));
 }

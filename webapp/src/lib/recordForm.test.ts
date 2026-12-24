@@ -13,7 +13,7 @@ afterEach(() => setFixedNow(null));
 
 const attack = (p: Partial<Attack>): Attack => ({
   id: 7, started_at: '2026-12-01T07:00:30Z', ended_at: '2026-12-01T10:00:10Z', end_unknown: false, last_date: '2026-12-01',
-  local_date: '2026-12-01', tz: TZ, duration_bucket: '1to4h', intensity: 6, intensity_log: [], zones: [], side_pattern: null,
+  local_date: '2026-12-01', tz: TZ, duration_bucket: '1to4h', intensity: 6, readings: [], seen_at: '2026-12-01T06:00:00Z', zones: [], side_pattern: null,
   radiates: [], character: [], symptoms: [], impact: null, aura_types: [], aura_duration: null, aura_timing: null,
   trigger_ids: [], note: '', quiet_mode_used: false, intakes: [], ...p,
 });

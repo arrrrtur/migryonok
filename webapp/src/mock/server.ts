@@ -4,10 +4,11 @@ import { DateTime } from 'luxon';
 import { ApiError } from '../api/client';
 import type {
   Attack, AttackInput, AttackPatch, Course, DurationBucket, Intake, IntakeInput, Me, Medication, MedicationInput, MedReminderInput,
-  OnboardingInput, Period, ReminderPatch, ReminderSettings, Trigger,
+  OnboardingInput, Period, ReadingInput, ReminderPatch, ReminderSettings, Trigger,
 } from '../api/types';
 import { computeCourse, nextDose } from '../lib/course';
 import { computeCalendar, computeStats, computeToday, medDaysThisMonth, painByDay, type DiaryInput } from '../lib/diary';
+import { peakOf, withPeak, withReading } from '../lib/readings';
 import { bucketFor, endFor, isOngoing, lastDate, type End } from '../lib/span';
 import { now, setFixedNow } from '../lib/time';
 import {
@@ -62,7 +63,8 @@ function seed(s: SeedAttack): Attack {
     tz: MOCK_TZ,
     duration_bucket: s.bucket,
     intensity: s.intensity,
-    intensity_log: [],
+    readings: [{ at: start.toUTC().toISO()!, intensity: s.intensity }],
+    seen_at: start.toUTC().toISO()!,
     zones: s.zones.map(([zid, level]) => ({ id: zid, level })),
     side_pattern: null,
     radiates: [],
@@ -98,14 +100,34 @@ if (params.get('empty') !== '1') {
     .filter((a) => !short || a.date >= '2026-11-16').map(seed);
 }
 if (params.get('active') === '1') {
-  // Идущий приступ: начался в 16:10, как на макете тихого режима.
-  const a = seed({ ...novemberAttacks[8], date: '2026-11-29', start: '16:10', intensity: 6, note: '' });
-  Object.assign(a, { ended_at: null, last_date: null, duration_bucket: 'ongoing' });
+  // Идущий приступ: начался в 16:10, как на макете тихого режима; ответа «помогло?» ещё нет.
+  const a = seed({ ...novemberAttacks[8], date: '2026-11-29', start: '16:10', intensity: 7, note: '' });
+  Object.assign(a, { ended_at: null, last_date: null, duration_bucket: 'ongoing', seen_at: '2026-11-29T15:00:00.000Z' });
+  a.intakes[0].relief = null;
+  a.readings = [[a.started_at, 4], ['2026-11-29T14:15:00.000Z', 7], ['2026-11-29T15:00:00.000Z', 6]]
+    .map(([at, intensity]) => ({ at: at as string, intensity: intensity as number }));
   attacks.push(a);
 }
+if (params.get('stale') === '1') {
+  // Сутки без отметок: «Приступ всё ещё идёт?»
+  const a = seed({ ...novemberAttacks[9], date: '2026-11-28', start: '15:00', med: undefined });
+  attacks.push(Object.assign(a, { ended_at: null, last_date: null, duration_bucket: 'ongoing' }));
+}
+if (params.get('unfinished') === '1') {
+  // Приступ закрылся сам, без конца: «Когда прошёл приступ?»
+  const a = seed({ ...novemberAttacks[8], date: '2026-11-25', start: '09:00', med: undefined });
+  attacks.push(Object.assign(a, { ended_at: null, end_unknown: true, last_date: a.local_date, duration_bucket: null }));
+}
+
+/** Приёмы без приступа. */
+let loose: { intake: Intake; tz: string }[] = [];
+/** Приступы с ответом «Не помню» о конце. */
+const dismissed = new Set<number>();
 
 const diary = (): DiaryInput => ({
   attacks,
+  loose,
+  dismissed,
   medications,
   triggers,
   today: now().setZone(me.tz).toISODate()!,
@@ -119,10 +141,8 @@ const diary = (): DiaryInput => ({
 function withUsage(list: Medication[]): Medication[] {
   const usage = medDaysThisMonth(diary());
   const last = new Map<number, string>();
-  for (const a of attacks) {
-    for (const i of a.intakes) {
-      if ((last.get(i.medication_id) ?? '') < i.taken_at) last.set(i.medication_id, i.taken_at);
-    }
+  for (const i of [...attacks.flatMap((a) => a.intakes), ...loose.map((l) => l.intake)]) {
+    if ((last.get(i.medication_id) ?? '') < i.taken_at) last.set(i.medication_id, i.taken_at);
   }
   return list.map((m) => ({ ...m, days_this_month: usage.get(m.id) ?? 0, last_taken_at: last.get(m.id) ?? null }));
 }
@@ -133,7 +153,7 @@ function findAttack(attackId: number): Attack {
   return a;
 }
 
-function makeIntake(attackId: number, p: IntakeInput): Intake {
+function makeIntake(attackId: number | null, p: IntakeInput): Intake {
   const med = medications.find((m) => m.id === p.medication_id);
   if (!med) throw new ApiError(422, 'unknown medication');
   return {
@@ -177,7 +197,8 @@ function createAttack(p: AttackInput): Attack {
     local_date: DateTime.fromISO(started).setZone(me.tz).toISODate()!,
     tz: me.tz,
     intensity: p.intensity,
-    intensity_log: [],
+    readings: [{ at: started, intensity: p.intensity }],
+    seen_at: started,
     zones: p.zones ?? [],
     side_pattern: p.side_pattern ?? null,
     radiates: p.radiates ?? [],
@@ -202,11 +223,18 @@ function createAttack(p: AttackInput): Attack {
   return a;
 }
 
+function addReading(a: Attack, p: ReadingInput): Attack {
+  const at = p.at ? DateTime.fromISO(p.at) : now();
+  a.readings = withReading(a.readings, at, p.intensity);
+  a.intensity = peakOf(a.readings);
+  a.seen_at = at.toUTC().toISO()!;
+  return a;
+}
+
 function patchAttack(a: Attack, p: AttackPatch): Attack {
-  if (p.intensity != null && p.intensity !== a.intensity) {
-    a.intensity_log.push({ at: now().toISO()!, intensity: p.intensity });
-  }
-  const { end, ended_at: endedAt, duration_bucket: bucket, ...rest } = p;
+  if (p.intensity != null && p.intensity !== a.intensity) a.readings = withPeak(a.readings, a.intensity, p.intensity);
+  if (p.end_dismissed) dismissed.add(a.id);
+  const { end, end_dismissed: _, ended_at: endedAt, duration_bucket: bucket, ...rest } = p;
   Object.assign(a, Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)));
   if (p.started_at) a.local_date = DateTime.fromISO(p.started_at).setZone(a.tz).toISODate()!;
   if (end) Object.assign(a, endOf(a.started_at, null, now().toISO()!));
@@ -284,6 +312,7 @@ const routes: [string, RegExp, Handler][] = [
   }],
   ['DELETE', /^\/me$/, () => {
     attacks = [];
+    loose = [];
     medications = [];
     triggers = structuredClone(mockTriggers);
     me.onboarded = false;
@@ -356,6 +385,12 @@ const routes: [string, RegExp, Handler][] = [
     a.intakes.push(i);
     return i;
   }],
+  ['POST', /^\/attacks\/(\d+)\/readings$/, (m, b) => addReading(findAttack(+m[1]), b as ReadingInput)],
+  ['POST', /^\/intakes$/, (_, b) => {
+    const intake = makeIntake(null, b as IntakeInput);
+    loose.push({ intake, tz: me.tz });
+    return intake;
+  }],
   ['POST', /^\/attacks\/(\d+)\/rest$/, () => ({ fire_at: now().plus({ hours: 1 }).toISO() })],
   ['PATCH', /^\/intakes\/(\d+)$/, (m, b) => {
     for (const a of attacks) {
@@ -366,6 +401,7 @@ const routes: [string, RegExp, Handler][] = [
   }],
   ['DELETE', /^\/intakes\/(\d+)$/, (m) => {
     for (const a of attacks) a.intakes = a.intakes.filter((x) => x.id !== +m[1]);
+    loose = loose.filter((l) => l.intake.id !== +m[1]);
   }],
   ['GET', /^\/reminders$/, () => reminders],
   ['PATCH', /^\/reminders$/, (_, b) => patchReminders(b as ReminderPatch)],
