@@ -10,10 +10,11 @@ const icons = {
     </>
   ),
   insights: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
-  settings: (
+  kit: <path d="M7.5 16.5l9-9a4 4 0 015.7 5.7l-9 9a4 4 0 01-5.7-5.7zM12 12l5.7 5.7" transform="translate(-2.8 -2.8)" />,
+  doctor: (
     <>
-      <circle cx="12" cy="12" r="3" />
-      <path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" />
+      <path d="M6 3h8l4 4v14H6z" />
+      <path d="M12 10v7M8.5 13.5h7" />
     </>
   ),
 };
@@ -21,8 +22,9 @@ const icons = {
 const tabs = [
   { to: '/', key: 'today' },
   { to: '/calendar', key: 'calendar' },
+  { to: '/kit', key: 'kit' },
   { to: '/insights', key: 'insights' },
-  { to: '/settings', key: 'settings' },
+  { to: '/doctor', key: 'doctor' },
 ] as const;
 
 /** Корневые вкладки с нижней навигацией. */
@@ -32,7 +34,7 @@ export function TabsLayout() {
       <Outlet />
       <nav className="tabs" aria-label={t.appName}>
         {tabs.map((tab) => (
-          <NavLink key={tab.key} to={tab.to} end={tab.to === '/'}>
+          <NavLink key={tab.key} to={tab.to} end>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               {icons[tab.key]}
             </svg>

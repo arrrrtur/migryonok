@@ -63,6 +63,11 @@ const screens: { name: string; path: string; query?: string; storage?: Record<st
   { name: 'kit', path: '/kit' },
   { name: 'kit-preventive', path: '/kit/5' },
   { name: 'notifications', path: '/notifications' },
+  { name: 'doctor', path: '/doctor' },
+  { name: 'doctor-month', path: '/doctor?p=1m' },
+  { name: 'doctor-year', path: '/doctor?p=1y' },
+  { name: 'doctor-short', path: '/doctor', query: 'short=1' },
+  { name: 'doctor-empty', path: '/doctor', query: 'empty=1' },
   { name: 'visit', path: '/visit' },
   { name: 'midas', path: '/midas' },
   { name: 'empty-today', path: '/', query: 'empty=1' },
@@ -207,12 +212,12 @@ test('приступ закрылся без конца: «На следующи
 
 test('лекарство без приступа считается, «Отменить» его удаляет', async ({ page }) => {
   await page.goto('/?mock=1&empty=1#/');
-  await expect(page.getByText('0 из 10')).toBeVisible();
+  await expect(page.getByText('Обезболивающих не было')).toBeVisible();
   await page.getByRole('button', { name: 'Принял лекарство' }).click();
   await page.getByRole('dialog').getByRole('button', { name: /Ибупрофен/ }).click();
-  await expect(page.getByText('1 из 10')).toBeVisible();
+  await expect(page.getByText('1 день с обезболивающим')).toBeVisible();
   await page.getByRole('button', { name: 'Отменить' }).click();
-  await expect(page.getByText('0 из 10')).toBeVisible();
+  await expect(page.getByText('Обезболивающих не было')).toBeVisible();
 });
 
 // Подробности ауры раскрываются по чипу «Аура»; затяжная аура показывает предупреждение.
@@ -276,7 +281,7 @@ test('неизвестный путь ведёт на главную', async ({ 
   await expect(page.getByRole('button', { name: 'Болит сейчас' })).toBeVisible();
 });
 
-test('экран «К врачу»: вопрос, ссылка и MIDAS', async ({ page }) => {
+test('подготовка к приёму: вопрос и MIDAS', async ({ page }) => {
   await page.goto('/?mock=1#/visit');
   await page.getByRole('button', { name: '+ Вопрос' }).click();
   await page.getByPlaceholder('Ваш вопрос врачу').fill('Нужна ли МРТ?');
@@ -286,9 +291,6 @@ test('экран «К врачу»: вопрос, ссылка и MIDAS', async 
   await page.getByRole('button', { name: 'Убрать отмеченные' }).click();
   await expect(page.getByRole('checkbox', { name: 'Нужна ли МРТ?' })).toHaveCount(0);
 
-  await page.getByRole('button', { name: /Ссылка на 7 дней/ }).click();
-  await expect(page.getByText(/Ссылка действует до/)).toBeVisible();
-
   await page.getByRole('button', { name: 'Пройти опросник' }).click();
   for (let i = 0; i < 4; i++) {
     await page.getByRole('button', { name: 'Больше' }).click();
@@ -297,6 +299,46 @@ test('экран «К врачу»: вопрос, ссылка и MIDAS', async 
   await page.getByRole('button', { name: 'Сохранить' }).click();
   await expect(page.locator('.midas-done .display')).toHaveText('4 балла');
   await expect(page.locator('.midas-prev')).toContainText('21 балл');
+});
+
+test('врачу: период меняет отчёт, ссылка за выбранный период, таблицы', async ({ page }) => {
+  await page.goto('/?mock=1#/');
+  await page.getByRole('link', { name: 'Врачу' }).click();
+  await expect(page.getByRole('radio', { name: '3 месяца' })).toBeChecked();
+  await expect(page.getByText(/^30 августа 2026 – 29 ноября 2026/)).toBeVisible();
+  await page.getByRole('radio', { name: 'Месяц', exact: true }).click();
+  await expect(page.getByText(/^30 октября 2026 – 29 ноября 2026/)).toBeVisible();
+
+  await page.getByRole('button', { name: /Ссылка на 7 дней/ }).click();
+  await expect(page.getByText(/Ссылка на отчёт за месяц действует до/)).toBeVisible();
+  await page.getByRole('button', { name: /Таблицы CSV/ }).click();
+  await expect(page.getByText('Таблицы отправлены в чат с ботом')).toBeVisible();
+
+  // Выбор периода остаётся после вложенного экрана.
+  await page.getByRole('button', { name: /Подготовка к приёму/ }).click();
+  await page.getByRole('button', { name: /Назад/ }).click();
+  await expect(page.getByRole('radio', { name: 'Месяц', exact: true })).toBeChecked();
+  await page.getByRole('button', { name: 'Отправить PDF в чат' }).click();
+  await expect(page.getByText('Отчёт отправлен в чат с ботом')).toBeVisible();
+});
+
+test('аптечка: «Принять» без приступа и «Отменить», объяснение порога', async ({ page }) => {
+  await page.goto('/?mock=1#/kit');
+  await expect(page.getByText('7 дней с обезболивающим', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Принять: Парацетамол' }).click();
+  await expect(page.getByText('8 дней с обезболивающим', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Отменить' }).click();
+  await expect(page.getByText('7 дней с обезболивающим', { exact: true })).toBeVisible();
+  await page.locator('.gauge').click();
+  await expect(page.getByRole('dialog', { name: 'Почему здесь порог' })).toBeVisible();
+});
+
+test('настройки открываются с главной', async ({ page }) => {
+  await page.goto('/?mock=1#/');
+  await page.getByRole('button', { name: 'Настройки' }).click();
+  await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible();
+  await page.getByRole('button', { name: /Назад/ }).click();
+  await expect(page.getByRole('button', { name: 'Болит сейчас' })).toBeVisible();
 });
 
 test('отметка начала месячных ставится и снимается на выбранный день', async ({ page }) => {

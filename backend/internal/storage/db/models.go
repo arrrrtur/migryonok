@@ -80,14 +80,15 @@ type DayLog struct {
 }
 
 type DoctorLink struct {
-	ID        int64      `json:"id"`
-	UserID    int64      `json:"user_id"`
-	TokenSalt []byte     `json:"token_salt"`
-	TokenHash []byte     `json:"token_hash"`
-	Period    string     `json:"period"`
-	CreatedAt time.Time  `json:"created_at"`
-	ExpiresAt time.Time  `json:"expires_at"`
-	RevokedAt *time.Time `json:"revoked_at"`
+	ID         int64      `json:"id"`
+	UserID     int64      `json:"user_id"`
+	TokenSalt  []byte     `json:"token_salt"`
+	TokenHash  []byte     `json:"token_hash"`
+	Period     string     `json:"period"`
+	CreatedAt  time.Time  `json:"created_at"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	RevokedAt  *time.Time `json:"revoked_at"`
+	KeyVersion int16      `json:"key_version"`
 }
 
 type DoctorVisit struct {

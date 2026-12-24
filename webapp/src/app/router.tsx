@@ -5,6 +5,7 @@ import { Root } from './Root';
 import { Today } from '../screens/Today';
 import { Insights } from '../screens/Insights';
 import { Calendar } from '../screens/Calendar';
+import { Doctor } from '../screens/Doctor';
 import { Settings } from '../screens/Settings';
 import { Onboarding } from '../screens/Onboarding';
 import { Kit } from '../screens/Kit';
@@ -28,11 +29,12 @@ export const createRouter = () => createHashRouter([
           { path: '/', element: <Today /> },
           { path: '/calendar', element: <Calendar /> },
           { path: '/insights', element: <Insights /> },
-          { path: '/settings', element: <Settings /> },
+          { path: '/kit', element: <Kit /> },
+          { path: '/doctor', element: <Doctor /> },
         ],
       },
       { path: '/onboarding', element: <Onboarding /> },
-      { path: '/kit', element: <Kit /> },
+      { path: '/settings', element: <Settings /> },
       { path: '/kit/:id', element: <KitEdit /> },
       { path: '/notifications', element: <Notifications /> },
       { path: '/record', element: <Record /> },

@@ -169,10 +169,11 @@ function StaleNote({ at, onRetry }: { at: number; onRetry: () => void }) {
   );
 }
 
-export function EmptyState({ text, children }: { text: string; children?: ReactNode }) {
+export function EmptyState({ text, title, children }: { text: string; title?: string; children?: ReactNode }) {
   return (
     <Card className="state">
       <Mascot state="calm" />
+      {title && <p className="h">{title}</p>}
       <p className="hint">{text}</p>
       {children}
     </Card>

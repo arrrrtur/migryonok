@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,15 +15,15 @@ import (
 	"github.com/arrrrtur/migryonok/backend/internal/storage/db"
 )
 
-// ReportSender отправляет PDF пользователю в чат (реализует бот).
+// ReportSender отправляет файлы пользователю в чат одним сообщением (реализует бот).
 type ReportSender interface {
-	SendReport(ctx context.Context, chatID int64, filename string, pdf []byte, caption string) error
+	SendFiles(ctx context.Context, chatID int64, files []report.File, caption string) error
 }
 
 // ErrBotBlocked — бот не может писать пользователю (403 от Bot API).
 var ErrBotBlocked = errors.New("bot cannot write to the user")
 
-// reportCooldown — не больше одного отчёта за это время на пользователя.
+// reportCooldown — не больше одного PDF и одного набора таблиц за это время на пользователя.
 const reportCooldown = 30 * time.Second
 
 type cooldown struct{ last sync.Map }
@@ -43,7 +44,105 @@ func (c *cooldown) allow(userID int64, now time.Time) bool {
 	return true
 }
 
+// recentAttacks — столько последних приступов показывает экран «Врачу»; в PDF все.
+const recentAttacks = 5
+
+type prepJSON struct {
+	Midas     *prepMidasJSON `json:"midas"`
+	VisitAt   *time.Time     `json:"visit_at"`
+	Questions []string       `json:"questions"`
+}
+
+type prepMidasJSON struct {
+	Score int    `json:"score"`
+	Date  string `json:"date"`
+}
+
+type reportJSON struct {
+	diary.Report
+	Prep prepJSON `json:"prep"`
+	// RecentAttacks — последние приступы периода, новые первыми.
+	RecentAttacks []attackJSON `json:"recent_attacks"`
+}
+
+// getReport — отчёт врачу на экране: те же данные, что в PDF.
+func (s *Server) getReport(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	q := db.New(s.Pool)
+
+	u, err := s.user(ctx)
+	if err != nil {
+		s.fail(w, r, "get user", err)
+		return
+	}
+
+	rep, err := s.computeReport(ctx, q, u, r.URL.Query().Get("period"))
+	if errors.Is(err, diary.ErrPeriod) {
+		writeError(w, http.StatusUnprocessableEntity, badPeriod)
+		return
+	}
+
+	if err != nil {
+		s.fail(w, r, "report", err)
+		return
+	}
+
+	list, err := attacksByDates(ctx, q, u.ID, dateOnly(rep.From), dateOnly(rep.To))
+	if err != nil {
+		s.fail(w, r, "report attacks", err)
+		return
+	}
+
+	list = list[max(0, len(list)-recentAttacks):]
+	slices.Reverse(list)
+
+	attacks, err := attacksJSON(ctx, q, list)
+	if err != nil {
+		s.fail(w, r, "report attacks", err)
+		return
+	}
+
+	p, err := s.reportPrep(ctx, q, u.ID)
+	if err != nil {
+		s.fail(w, r, "report prep", err)
+		return
+	}
+
+	out := reportJSON{Report: rep, RecentAttacks: attacks, Prep: prepJSON{VisitAt: p.VisitAt, Questions: p.Questions}}
+	if p.Midas != nil {
+		out.Prep.Midas = &prepMidasJSON{Score: p.Midas.Score, Date: p.Midas.Date.Format(time.DateOnly)}
+	}
+
+	writeJSON(w, http.StatusOK, out)
+}
+
+const badPeriod = "period must be 1m, 3m or 1y"
+
 func (s *Server) postReport(w http.ResponseWriter, r *http.Request) {
+	s.sendReport(w, r, &s.reportLimit, "Отчёт для врача из дневника головной боли. Можно переслать врачу.",
+		func(ctx context.Context, u db.User, period string) ([]report.File, error) {
+			pdf, err := s.buildReport(ctx, u, period)
+			if err != nil {
+				return nil, err
+			}
+
+			return []report.File{{Name: fmt.Sprintf("migryonok-%s.pdf", s.localToday(u)), Data: pdf}}, nil
+		})
+}
+
+func (s *Server) postReportCSV(w http.ResponseWriter, r *http.Request) {
+	s.sendReport(w, r, &s.tablesLimit, "Таблицы дневника: приступы, приёмы лекарств и дни. В таблице приступов есть ваши заметки.", s.reportTables)
+}
+
+func (s *Server) localToday(u db.User) string {
+	return diary.LocalDate(s.Now(), loadLocation(u.Tz)).Format(time.DateOnly)
+}
+
+// sendReport собирает файлы за период из тела запроса и отправляет их в чат с ботом.
+func (s *Server) sendReport(
+	w http.ResponseWriter, r *http.Request, limit *cooldown, caption string,
+	build func(ctx context.Context, u db.User, period string) ([]report.File, error),
+) {
 	var in struct {
 		Period string `json:"period"`
 	}
@@ -65,35 +164,33 @@ func (s *Server) postReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if _, _, err := diary.PeriodWindow(s.Now(), in.Period); err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "period must be 1m, 3m or 1y")
+		writeError(w, http.StatusUnprocessableEntity, badPeriod)
 		return
 	}
 
-	if !s.reportLimit.allow(u.ID, s.Now()) {
+	if !limit.allow(u.ID, s.Now()) {
 		writeError(w, http.StatusTooManyRequests, "report was sent recently")
 		return
 	}
 
-	pdf, err := s.buildReport(ctx, u, in.Period)
+	files, err := build(ctx, u, in.Period)
 	if err != nil {
-		s.reportLimit.last.Delete(u.ID)
+		limit.last.Delete(u.ID)
 		s.fail(w, r, "build report", err)
 
 		return
 	}
 
-	name := fmt.Sprintf("migryonok-%s.pdf", diary.LocalDate(s.Now(), loadLocation(u.Tz)).Format(time.DateOnly))
-
-	err = s.Reports.SendReport(ctx, u.ID, name, pdf, "Отчёт для врача из дневника головной боли. Можно переслать врачу.")
+	err = s.Reports.SendFiles(ctx, u.ID, files, caption)
 	if errors.Is(err, ErrBotBlocked) {
-		s.reportLimit.last.Delete(u.ID)
+		limit.last.Delete(u.ID)
 		writeError(w, http.StatusConflict, "bot cannot write to the user")
 
 		return
 	}
 
 	if err != nil {
-		s.reportLimit.last.Delete(u.ID)
+		limit.last.Delete(u.ID)
 		s.fail(w, r, "send report", err)
 
 		return
@@ -111,72 +208,72 @@ func (s *Server) buildReport(ctx context.Context, u db.User, period string) ([]b
 	return report.Build(data)
 }
 
-// reportData собирает содержимое отчёта за период: одно и то же для PDF и страницы врача.
+// computeReport считает итоги периода: одни и те же для экрана, PDF и страницы врача.
+func (s *Server) computeReport(ctx context.Context, q *db.Queries, u db.User, period string) (diary.Report, error) {
+	in := diary.StatsInput{Today: diary.LocalDate(s.Now(), loadLocation(u.Tz))}
+
+	cur, _, err := diary.PeriodWindow(in.Today, period)
+	if err != nil {
+		return diary.Report{}, err
+	}
+
+	if err := loadStats(ctx, q, u, cur[0], &in); err != nil {
+		return diary.Report{}, err
+	}
+
+	return diary.ComputeReport(in, period)
+}
+
+// reportData собирает содержимое PDF и страницы врача.
 func (s *Server) reportData(ctx context.Context, u db.User, period string) (report.Data, error) {
 	q := db.New(s.Pool)
 	loc := loadLocation(u.Tz)
 
-	in, err := s.statsInput(ctx, q, u, period)
+	rep, err := s.computeReport(ctx, q, u, period)
 	if err != nil {
 		return report.Data{}, err
 	}
 
-	st, err := diary.ComputeStats(in, period)
+	attacks, triggers, err := reportAttacks(ctx, q, u.ID, rep)
 	if err != nil {
 		return report.Data{}, err
 	}
 
-	from, to := dateOnly(st.From), dateOnly(st.To)
+	data := report.Data{Name: u.FirstName, Tz: u.Tz, Generated: diary.LocalDate(s.Now(), loc), Report: rep}
+	for _, a := range attacks {
+		data.Attacks = append(data.Attacks, reportRow(a, triggers[a.ID], loc))
+	}
 
-	list, err := attacksByDates(ctx, q, u.ID, from, to)
+	data.Prep, err = s.reportPrep(ctx, q, u.ID)
+
+	return data, err
+}
+
+// reportAttacks — все приступы отчёта и названия их триггеров.
+func reportAttacks(ctx context.Context, q *db.Queries, userID int64, rep diary.Report) ([]attackJSON, map[int64][]string, error) {
+	from, to := dateOnly(rep.From), dateOnly(rep.To)
+
+	list, err := attacksByDates(ctx, q, userID, from, to)
 	if err != nil {
-		return report.Data{}, err
+		return nil, nil, err
 	}
 
 	attacks, err := attacksJSON(ctx, q, list)
 	if err != nil {
-		return report.Data{}, err
+		return nil, nil, err
 	}
 
-	stat, err := q.StatAttacks(ctx, db.StatAttacksParams{UserID: u.ID, FromDate: from, ToDate: to})
+	stat, err := q.StatAttacks(ctx, db.StatAttacksParams{UserID: userID, FromDate: from, ToDate: to})
 	if err != nil {
-		return report.Data{}, err
+		return nil, nil, err
 	}
 
-	trigByAttack := map[int64][]string{}
+	triggers := make(map[int64][]string, len(stat))
 	for _, a := range stat {
-		trigByAttack[a.ID] = a.Triggers
+		triggers[a.ID] = a.Triggers
 	}
 
-	data := report.Data{
-		Name: u.FirstName, Tz: u.Tz, From: from, To: to, Generated: diary.LocalDate(s.Now(), loc), Stats: st,
-	}
-
-	for _, a := range attacks {
-		data.Attacks = append(data.Attacks, reportRow(a, trigByAttack[a.ID], loc))
-	}
-
-	// Дни с обезболивающими по месяцам периода.
-	intakes, err := q.IntakeDays(ctx, db.IntakeDaysParams{UserID: u.ID, FromDate: from, ToDate: to})
-	if err != nil {
-		return report.Data{}, err
-	}
-
-	var d diary.Days
-	for _, i := range intakes {
-		d.Intakes = append(d.Intakes, diary.DayIntake{Date: i.LocalDate, Kind: i.Kind})
-	}
-
-	for m := diary.MonthStart(from); !m.After(to); m = m.AddDate(0, 1, 0) {
-		days, _ := d.PillDays(maxDate(m, from), minDate(diary.MonthEnd(m), to))
-		data.PillDays = append(data.PillDays, report.MonthDays{Month: report.MonthName(int(m.Month()), m.Year()), Days: len(days)})
-	}
-
-	if data.Prep, err = s.reportPrep(ctx, q, u.ID); err != nil {
-		return report.Data{}, err
-	}
-
-	return data, nil
+	return attacks, triggers, nil
 }
 
 func reportRow(a attackJSON, triggers []string, loc *time.Location) report.Attack {
@@ -195,29 +292,41 @@ func reportRow(a attackJSON, triggers []string, loc *time.Location) report.Attac
 		row.Duration = "идёт"
 	}
 
-	var zones []string
+	row.Zones, row.Character = zoneText(a.Zones), names(a.Character, report.CharacterNames)
 
-	for _, z := range a.Zones {
+	row.Meds = medsText(a.Intakes)
+
+	return row
+}
+
+func zoneText(zones []diary.Zone) string {
+	out := make([]string, 0, len(zones))
+
+	for _, z := range zones {
 		name := report.ZoneNames[z.ID]
 		if z.Level == diary.ZoneEpicenter {
 			name += " (сильнее всего)"
 		}
 
-		zones = append(zones, name)
+		out = append(out, name)
 	}
 
-	row.Zones = strings.Join(zones, ", ")
+	return strings.Join(out, ", ")
+}
 
-	var ch []string
-	for _, c := range a.Character {
-		ch = append(ch, report.CharacterNames[c])
+func names(codes []string, by map[string]string) string {
+	out := make([]string, len(codes))
+	for i, c := range codes {
+		out[i] = by[c]
 	}
 
-	row.Character = strings.Join(ch, ", ")
+	return strings.Join(out, ", ")
+}
 
-	var meds []string
+func medsText(intakes []intakeJSON) string {
+	out := make([]string, 0, len(intakes))
 
-	for _, i := range a.Intakes {
+	for _, i := range intakes {
 		m := strings.TrimSpace(i.MedicationName + " " + i.Dose)
 		if i.Qty > 1 {
 			m += fmt.Sprintf(" ×%d", i.Qty)
@@ -227,12 +336,10 @@ func reportRow(a attackJSON, triggers []string, loc *time.Location) report.Attac
 			m += " — " + report.ReliefNames[*i.Relief]
 		}
 
-		meds = append(meds, m)
+		out = append(out, m)
 	}
 
-	row.Meds = strings.Join(meds, "; ")
-
-	return row
+	return strings.Join(out, "; ")
 }
 
 func humanDuration(d time.Duration) string {
@@ -246,14 +353,6 @@ func humanDuration(d time.Duration) string {
 	default:
 		return fmt.Sprintf("%d ч %d мин", h, m)
 	}
-}
-
-func maxDate(a, b time.Time) time.Time {
-	if a.After(b) {
-		return a
-	}
-
-	return b
 }
 
 func minDate(a, b time.Time) time.Time {

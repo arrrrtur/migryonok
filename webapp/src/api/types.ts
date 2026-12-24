@@ -249,6 +249,29 @@ export interface CalendarMonth {
 
 export type Period = '1m' | '3m' | '1y';
 
+/** Отчёт врачу: те же числа, что в PDF и на странице по ссылке. */
+export interface DoctorReport extends Fill {
+  period: Period;
+  /** Начало периода, но не раньше начала дневника. */
+  from: string;
+  to: string;
+  pain_days: number;
+  /** В среднем на месяц; null — дневник вёлся не дольше месяца. */
+  pain_days_per_month: number | null;
+  med_days: number;
+  attacks_count: number;
+  avg_intensity: number | null;
+  /** По порядку от from до to. */
+  calendar: { date: string; state: 'pain' | 'free' | 'none'; intensity: number | null }[];
+  months: { month: string; pain_days: number; med_days: number }[];
+  /** Обезболивающие без профилактики; answered — на сколько приёмов есть ответ «помогло?». */
+  medicines: { medication: string; days: number; intakes: number; helped: number; partial: number; answered: number }[];
+  top_triggers: { title: string; count: number }[];
+  prep: { midas: { score: number; date: string } | null; visit_at: string | null; questions: string[] | null };
+  /** Последние приступы периода, новые первыми. */
+  recent_attacks: Attack[];
+}
+
 /** Сколько дней дневника заполнено: известно, была ли боль. */
 export interface Fill {
   days: number;
@@ -388,8 +411,11 @@ export interface VisitState {
 }
 
 export interface DoctorLinkState {
-  /** url — полный адрес или путь /d/<токен>, если сервер не знает свой адрес. */
-  link: { url: string; expires_at: string } | null;
+  /**
+   * url — полный адрес или путь /d/<токен>, если сервер не знает свой адрес. Пустой — ключ сервера
+   * сменился: ссылка работает, но показать её снова нельзя.
+   */
+  link: { url: string; period: Period; expires_at: string } | null;
 }
 
 /** Ошибка приложения без данных дневника: имя, очищенное сообщение, экран и места в коде. */

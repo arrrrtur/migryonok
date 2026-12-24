@@ -1,4 +1,4 @@
-// Package report собирает PDF-отчёт для врача (ТЗ 4.6) в памяти.
+// Package report собирает отчёт врачу: PDF, страницу по ссылке и таблицы CSV.
 package report
 
 import (
@@ -32,22 +32,20 @@ type Attack struct {
 	Meds      string
 }
 
-// MonthDays — дни с обезболивающими в месяце.
-type MonthDays struct {
-	Month string
-	Days  int
-}
-
 // Data — содержимое отчёта.
 type Data struct {
 	Name      string
 	Tz        string
-	From, To  time.Time
 	Generated time.Time
-	Stats     diary.Stats
-	PillDays  []MonthDays
-	Attacks   []Attack
-	Prep      Prep
+	// Report — итоги, полоса дней и лекарства: те же, что на экране приложения.
+	Report  diary.Report
+	Attacks []Attack
+	Prep    Prep
+}
+
+// Period — «25 сентября 2026 – 24 декабря 2026 (часовой пояс Europe/Moscow)».
+func (d Data) Period() string {
+	return fmt.Sprintf("%s – %s (часовой пояс %s)", isoDate(d.Report.From), isoDate(d.Report.To), d.Tz)
 }
 
 const (
@@ -81,11 +79,23 @@ func Build(d Data) ([]byte, error) {
 
 	heading(pdf, "Дневник головной боли", 16)
 	text(pdf, "Пациент: "+nonEmpty(d.Name, "—"))
-	text(pdf, fmt.Sprintf("Период: %s – %s (часовой пояс %s)", ruDate(d.From), ruDate(d.To), d.Tz))
-	text(pdf, "Составлен: "+ruDate(d.Generated))
+	text(pdf, "Период: "+d.Period())
+	text(pdf, "Составлен: "+ruDate(d.Generated)+". "+FillLine(d.Report))
 	pdf.Ln(3)
 
-	for _, s := range Sections(d) {
+	numbers(pdf, Numbers(d.Report))
+	strip(pdf, d.Report)
+
+	if !d.Prep.Empty() {
+		sectionBlock(pdf, prepSection(d.Prep))
+	}
+
+	if meds := MedRows(d.Report); len(meds) > 0 {
+		section(pdf, medsTitle)
+		medsTable(pdf, meds)
+	}
+
+	if s := triggersSection(d.Report); len(s.Lines) > 0 {
 		sectionBlock(pdf, s)
 	}
 
@@ -148,7 +158,48 @@ var cols = []struct {
 	{"Дата", 17}, {"Начало", 13}, {"Длит.", 15}, {"Сила", 10}, {"Где", 34}, {"Характер", 25}, {"Триггеры", 30}, {"Лекарства", 38},
 }
 
+// Высоты таблицы и нижняя граница страницы, мм.
+const (
+	headH      = 6.0
+	cellLineH  = 4.0
+	minRowH    = 5.0
+	pageBottom = 297.0 - 18
+	// attacksTitleH — отступ и заголовок блока «Приступы».
+	attacksTitleH = 11.0
+	// footnoteH — дисклеймер под таблицей.
+	footnoteH = 14.0
+)
+
+func (a Attack) cells() []string {
+	return []string{a.Date, a.Start, a.Duration, strconv.Itoa(a.Intensity), a.Zones, a.Character, a.Triggers, a.Meds}
+}
+
+func rowHeight(pdf *fpdf.Fpdf, cells []string) float64 {
+	h := minRowH
+	for i, c := range cells {
+		h = max(h, float64(len(pdf.SplitText(c, cols[i].w-2)))*cellLineH)
+	}
+
+	return h
+}
+
+// attacks выводит список приступов. Если он не помещается под итогами целиком, начинаем с новой
+// страницы: первая остаётся сводкой.
 func attacks(pdf *fpdf.Fpdf, list []Attack) {
+	pdf.SetFont(font, "", 8)
+
+	heights := make([]float64, len(list))
+	total := attacksTitleH + headH + footnoteH
+
+	for i, a := range list {
+		heights[i] = rowHeight(pdf, a.cells())
+		total += heights[i]
+	}
+
+	if pdf.GetY()+total > pageBottom {
+		pdf.AddPage()
+	}
+
 	section(pdf, "Приступы")
 
 	if len(list) == 0 {
@@ -161,36 +212,27 @@ func attacks(pdf *fpdf.Fpdf, list []Attack) {
 		pdf.SetFillColor(238, 236, 246)
 
 		for _, c := range cols {
-			pdf.CellFormat(c.w, 6, c.title, "1", 0, "L", true, 0, "")
+			pdf.CellFormat(c.w, headH, c.title, "1", 0, "L", true, 0, "")
 		}
 
 		pdf.Ln(-1)
+		pdf.SetFont(font, "", 8)
 	}
 	header()
 
-	pdf.SetFont(font, "", 8)
+	for n, a := range list {
+		h := heights[n]
 
-	for _, a := range list {
-		cells := []string{a.Date, a.Start, a.Duration, strconv.Itoa(a.Intensity), a.Zones, a.Character, a.Triggers, a.Meds}
-
-		h := 0.0
-		for i, c := range cells {
-			h = max(h, float64(len(pdf.SplitText(c, cols[i].w-2)))*4)
-		}
-
-		h = max(h, 5)
-
-		if pdf.GetY()+h > 297-18 {
+		if pdf.GetY()+h > pageBottom {
 			pdf.AddPage()
 			header()
-			pdf.SetFont(font, "", 8)
 		}
 
 		x, y := pdf.GetX(), pdf.GetY()
-		for i, c := range cells {
+		for i, c := range a.cells() {
 			pdf.Rect(x, y, cols[i].w, h, "D")
 			pdf.SetXY(x+1, y+0.5)
-			pdf.MultiCell(cols[i].w-2, 4, c, "", "L", false)
+			pdf.MultiCell(cols[i].w-2, cellLineH, c, "", "L", false)
 			x += cols[i].w
 		}
 
@@ -208,6 +250,16 @@ func optNum(v *float64) string {
 	}
 
 	return num(*v)
+}
+
+// isoDate — «24 декабря 2026» из даты YYYY-MM-DD.
+func isoDate(s string) string {
+	t, err := time.Parse(time.DateOnly, s)
+	if err != nil {
+		return s
+	}
+
+	return ruDate(t)
 }
 
 func nonEmpty(s, def string) string {

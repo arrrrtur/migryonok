@@ -23,7 +23,9 @@ type Server struct {
 	CORSOrigins []string
 	// BotWebhook — обработчик webhook бота, если бот работает не через long polling.
 	BotWebhook http.Handler
-	// Reports отправляет PDF-отчёт в чат (бот).
+	// LinkSecret — секрет ссылок врачу; пусто — ключ выводится из токена бота.
+	LinkSecret string
+	// Reports отправляет отчёт и таблицы в чат (бот).
 	Reports ReportSender
 	// PublicURL — публичный адрес сервиса (WEBAPP_URL) для ссылок врачу; пусто — только путь.
 	PublicURL string
@@ -32,6 +34,7 @@ type Server struct {
 	Alert func(what string)
 
 	reportLimit cooldown
+	tablesLimit cooldown
 }
 
 func (s *Server) Router() http.Handler {
@@ -76,7 +79,9 @@ func (s *Server) Router() http.Handler {
 		r.Get("/calendar", s.getCalendar)
 		r.Get("/insights", s.getInsights)
 		r.Get("/stats", s.getStats) // для приложений, открытых до появления /insights
+		r.Get("/report", s.getReport)
 		r.Post("/reports/pdf", s.postReport)
+		r.Post("/reports/csv", s.postReportCSV)
 
 		r.Get("/midas", s.getMidas)
 		r.Post("/midas", s.postMidas)

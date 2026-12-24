@@ -10,6 +10,7 @@ import { clearCache } from '../lib/offlineCache';
 import { clearOutbox } from '../lib/outbox';
 import { tzOptions } from '../lib/time';
 import { dropUndo } from '../lib/undo';
+import { useBackButton } from '../telegram/buttons';
 import { confirmDialog, haptic } from '../telegram/init';
 
 function Cell({ title, hint, to }: { title: string; hint: string; to: string }) {
@@ -30,6 +31,7 @@ export function Settings() {
   const qc = useQueryClient();
   const nav = useNavigate();
   const [toast, showToast] = useToast();
+  useBackButton(() => nav(-1));
 
   const changeTz = async (tz: string) => {
     try {
@@ -71,13 +73,12 @@ export function Settings() {
   };
 
   return (
-    <main className="screen with-tabs">
-      <p className="h-xl">{t.settings.title}</p>
+    <main className="screen">
+      <h1 className="h-xl">{t.settings.title}</h1>
       <Query q={me}>
         {(m) => (
           <>
             <Card>
-              <Cell title={t.settings.kit} hint={t.settings.kitHint} to="/kit" />
               <Cell title={t.settings.notifications} hint={t.settings.notificationsHint} to="/notifications" />
             </Card>
 

@@ -2,7 +2,8 @@
 //
 // Токен не хранится в БД. Для каждой ссылки хранится случайная соль, а токен — это
 // HMAC-SHA256(ключ сервера, соль): так пользователь может снова увидеть свою ссылку, а утечка
-// одной базы не даёт её открыть. Для поиска по токену в БД лежит sha256(токен).
+// одной базы не даёт её открыть. Для поиска по токену в БД лежит sha256(токен), поэтому ссылка
+// открывается и после смены ключа.
 package doctorlink
 
 import (
@@ -16,8 +17,8 @@ import (
 const (
 	// TTL — сколько живёт ссылка.
 	TTL = 7 * 24 * time.Hour
-	// Period — за какой период ссылка показывает отчёт.
-	Period = "3m"
+	// DefaultPeriod — за какой период отчёт, если приложение его не назвало (открыто до обновления).
+	DefaultPeriod = "3m"
 	// PathPrefix — путь публичной страницы: /d/<токен>.
 	PathPrefix = "/d/"
 
@@ -27,11 +28,48 @@ const (
 
 var enc = base64.RawURLEncoding
 
-// Key — ключ HMAC, выведенный из секрета сервера (токена бота), чтобы не заводить ещё один секрет.
+// Версии ключа: из чего он выведен. Хранятся в doctor_links.key_version.
+const (
+	keyFromBot    int16 = 1 // токен бота
+	keyFromSecret int16 = 2 // LINK_SECRET
+)
+
+// Key — ключ HMAC, выведенный из секрета сервера.
 type Key []byte
 
-// DeriveKey выводит ключ ссылок из секрета сервера.
-func DeriveKey(secret string) Key {
+// Keys — ключи сервера по версиям: новые ссылки выпускаются на Current.
+type Keys struct {
+	Current int16
+	by      map[int16]Key
+}
+
+// NewKeys выводит ключи из токена бота и отдельного секрета ссылок. Без secret остаётся первый.
+func NewKeys(botToken, secret string) Keys {
+	k := Keys{Current: keyFromBot, by: map[int16]Key{keyFromBot: deriveKey(botToken)}}
+	if secret != "" {
+		k.Current = keyFromSecret
+		k.by[keyFromSecret] = deriveKey(secret)
+	}
+
+	return k
+}
+
+// New создаёт ссылку на текущем ключе.
+func (k Keys) New() (salt []byte, token string, hash []byte, err error) { return k.by[k.Current].New() }
+
+// Token восстанавливает токен ссылки; ok = false — ключ с тех пор сменился.
+func (k Keys) Token(version int16, salt, hash []byte) (token string, ok bool) {
+	key := k.by[version]
+	if key == nil {
+		return "", false
+	}
+
+	token = key.Token(salt)
+
+	return token, hmac.Equal(Hash(token), hash)
+}
+
+func deriveKey(secret string) Key {
 	m := hmac.New(sha256.New, []byte("migryonok/doctor-link/v1"))
 	m.Write([]byte(secret))
 

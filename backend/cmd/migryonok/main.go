@@ -67,6 +67,7 @@ func run(log *slog.Logger, alerts *alert.Notifier) error {
 		Pool:        pool,
 		Log:         log,
 		BotToken:    cfg.BotToken,
+		LinkSecret:  cfg.LinkSecret,
 		InitDataTTL: cfg.InitDataTTL,
 		CORSOrigins: cfg.CORSOrigins,
 		Reports:     b,

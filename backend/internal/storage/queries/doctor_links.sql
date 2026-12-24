@@ -4,8 +4,8 @@ UPDATE doctor_links SET revoked_at = @now::timestamptz
 WHERE user_id = @user_id AND revoked_at IS NULL;
 
 -- name: CreateDoctorLink :one
-INSERT INTO doctor_links (user_id, token_salt, token_hash, period, created_at, expires_at)
-VALUES (@user_id, @token_salt, @token_hash, @period, @created_at, @expires_at)
+INSERT INTO doctor_links (user_id, token_salt, token_hash, key_version, period, created_at, expires_at)
+VALUES (@user_id, @token_salt, @token_hash, @key_version, @period, @created_at, @expires_at)
 RETURNING *;
 
 -- name: GetActiveDoctorLink :one

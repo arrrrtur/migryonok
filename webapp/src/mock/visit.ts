@@ -1,7 +1,7 @@
 // Моки подготовки к приёму: MIDAS, дата приёма, вопросы и ссылка для врача.
 import { DateTime } from 'luxon';
 import { ApiError } from '../api/client';
-import type { Attack, DoctorLinkState, MidasResult, MidasState, VisitQuestion, VisitState } from '../api/types';
+import type { Attack, DoctorLinkState, DoctorReport, MidasResult, MidasState, Period, VisitQuestion, VisitState } from '../api/types';
 import { now } from '../lib/time';
 
 export type MockHandler = (m: RegExpMatchArray, body: unknown, query: URLSearchParams) => unknown;
@@ -36,6 +36,16 @@ let state = initial();
 /** Сброс при «Удалить все мои данные». */
 export function resetVisit() {
   state = { midas: [], visit: null, questions: [], link: null };
+}
+
+/** Блок «К приёму» отчёта: последний MIDAS, приём и неотмеченные вопросы. */
+export function prepState(): DoctorReport['prep'] {
+  const last = state.midas[0];
+  return {
+    midas: last ? { score: last.score, date: last.local_date } : null,
+    visit_at: state.visit?.visit_at ?? null,
+    questions: state.questions.filter((q) => !q.done).map((q) => q.text),
+  };
 }
 
 function visitState(): VisitState {
@@ -104,8 +114,8 @@ export function visitRoutes(ctx: Ctx): [string, RegExp, MockHandler][] {
       return q;
     }],
     ['GET', /^\/doctor-link$/, () => ({ link: state.link })],
-    ['POST', /^\/doctor-link$/, () => {
-      state.link = { url: `/d/mock${nextId++}`, expires_at: now().plus({ days: 7 }).toISO()! };
+    ['POST', /^\/doctor-link$/, (_, b) => {
+      state.link = { url: `/d/mock${nextId++}`, period: (b as { period: Period }).period, expires_at: now().plus({ days: 7 }).toISO()! };
       return { link: state.link };
     }],
     ['DELETE', /^\/doctor-link$/, () => {

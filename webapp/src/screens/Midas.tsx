@@ -48,6 +48,7 @@ function Flow({ m, backStepRef }: { m: MidasState; backStepRef: BackStep }) {
     try {
       const r = await api.saveMidas(answers);
       await qc.invalidateQueries({ queryKey: keys.midas });
+      await qc.invalidateQueries({ queryKey: ['report'] });
       haptic.success();
       setSaved(r);
     } catch {

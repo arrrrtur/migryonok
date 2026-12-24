@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -72,25 +73,16 @@ func loadDays(ctx context.Context, q *db.Queries, userID int64, from, to, today 
 	return d, nil
 }
 
-// pillLimit — наименьший лимит среди обезболивающих аптечки, по умолчанию 10.
-func pillLimit(meds []db.Medication) int {
-	limit := 0
-
-	for _, m := range meds {
-		if m.Archived || m.Class == medPreventive || m.MonthlyLimitDays == nil {
-			continue
-		}
-
-		if l := int(*m.MonthlyLimitDays); limit == 0 || l < limit {
-			limit = l
-		}
+// pillLimit — порог общей шкалы обезболивающих: по принятым в этом месяце лекарствам, как у
+// предупреждения; пока приёмов нет — по аптечке.
+func pillLimit(taken int, strict bool, meds []db.Medication) int {
+	if taken == 0 {
+		strict = slices.ContainsFunc(meds, func(m db.Medication) bool {
+			return !m.Archived && (m.Class == diary.MedKindTriptan || m.Class == diary.MedKindCombination)
+		})
 	}
 
-	if limit == 0 {
-		return diary.TriptanLimit
-	}
-
-	return limit
+	return diary.PillLimit(strict)
 }
 
 // optionalAttack — приступ для ответа; nil, если запрос ничего не нашёл.
@@ -140,9 +132,9 @@ func (s *Server) getToday(w http.ResponseWriter, r *http.Request) {
 	resp.BestStreakMonth = diary.BestStreak(free, today)
 	resp.Week = diary.Week(pain, free, today)
 
-	pills, triptan := d.PillDays(diary.MonthStart(today), today)
+	pills, strict := d.PillDays(diary.MonthStart(today), today)
 	resp.PillDays.Count = len(pills)
-	resp.PillDays.Warning = diary.WarnPills(len(pills), triptan)
+	resp.PillDays.Warning = diary.WarnPills(len(pills), strict)
 
 	meds, err := q.ListMedications(ctx, u.ID)
 	if err != nil {
@@ -150,7 +142,7 @@ func (s *Server) getToday(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp.PillDays.Limit = pillLimit(meds)
+	resp.PillDays.Limit = pillLimit(len(pills), strict, meds)
 
 	last, err := q.LastAttack(ctx, u.ID)
 	if resp.LastAttack, err = optionalAttack(ctx, q, last, err); err != nil {

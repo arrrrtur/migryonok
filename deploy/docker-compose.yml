@@ -46,6 +46,8 @@ services:
       BOT_WEBHOOK_SECRET: ${BOT_WEBHOOK_SECRET:-}
       # Кому бот пишет о сбоях и запуске (id в Telegram). Пусто — только журнал.
       ALERT_CHAT_ID: ${ALERT_CHAT_ID:-}
+      # Секрет ссылок врачу; создаёт deploy.sh. Пусто — ключ выводится из BOT_TOKEN.
+      LINK_SECRET: ${LINK_SECRET:-}
       APP_VERSION: ${IMAGE_TAG:-latest}
     mem_limit: 256m
     logging: *logging
