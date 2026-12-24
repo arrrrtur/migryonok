@@ -62,6 +62,13 @@ describe('главная с неотправленными действиями'
     expect(d.active_attack?.intakes).toHaveLength(1);
   });
 
+  it('«Не болело» без сети сразу видно в неделе', () => {
+    const week = [{ date: today, max_intensity: null, had_pain: false, pain_free: false }];
+    const mark = (on: boolean) => applyToToday({ ...base, week }, [{ kind: 'free', key: 'f', at: at('10:00'), date: today, on }], ctx, today);
+    expect(mark(true).week[0].pain_free).toBe(true);
+    expect(mark(false).week[0].pain_free).toBe(false);
+  });
+
   it('отклонённое действие на экран не попадает', () => {
     expect(applyToToday(base, [{ ...create(-1, '10:00'), rejected: true }], ctx, today).active_attack).toBeNull();
   });

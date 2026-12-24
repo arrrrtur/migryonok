@@ -8,7 +8,7 @@ import type { Period } from './types';
 
 /**
  * Отправка PDF-отчёта в чат с ботом: если бот не может писать (409), просит разрешение и
- * повторяет. Общая для «Динамики» и экрана «К врачу».
+ * повторяет.
  */
 export function useSendReport(showToast: (msg: string) => void) {
   const qc = useQueryClient();
@@ -23,7 +23,7 @@ export function useSendReport(showToast: (msg: string) => void) {
         if (!(e instanceof ApiError) || e.status !== 409) throw e;
         // Бот не может писать: просим разрешение и пробуем ещё раз.
         if (!(await askWriteAccess())) {
-          showToast(t.dynamics.reportNeedsWrite);
+          showToast(t.visit.reportNeedsWrite);
           return;
         }
         await api.patchMe({ write_access: true });
@@ -31,9 +31,9 @@ export function useSendReport(showToast: (msg: string) => void) {
         await api.reportPdf(period);
       }
       haptic.success();
-      showToast(t.dynamics.reportSent);
+      showToast(t.visit.reportSent);
     } catch (e) {
-      showToast(e instanceof ApiError && e.status === 429 ? t.dynamics.reportWait : t.common.saveError);
+      showToast(e instanceof ApiError && e.status === 429 ? t.visit.reportWait : t.common.saveError);
     } finally {
       setSending(false);
     }

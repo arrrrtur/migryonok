@@ -74,7 +74,8 @@ func (s *Server) Router() http.Handler {
 
 		r.Get("/today", s.getToday)
 		r.Get("/calendar", s.getCalendar)
-		r.Get("/stats", s.getStats)
+		r.Get("/insights", s.getInsights)
+		r.Get("/stats", s.getStats) // для приложений, открытых до появления /insights
 		r.Post("/reports/pdf", s.postReport)
 
 		r.Get("/midas", s.getMidas)

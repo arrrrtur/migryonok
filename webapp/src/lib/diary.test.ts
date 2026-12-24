@@ -3,7 +3,7 @@ import { DateTime } from 'luxon';
 import type { Attack, Medication } from '../api/types';
 import { earlierAttacks, MOCK_TZ, mockMedications, mockTriggers, novemberAttacks } from '../mock/data';
 import {
-  averagePerMonth, computeCalendar, computeStats, computeToday, cycleShare, periodWindow, pillWarning, type DiaryInput,
+  computeCalendar, computeInsights, computeToday, cycleShare, filled, pillWarning, type DiaryInput,
 } from './diary';
 
 function toAttack(s: (typeof novemberAttacks)[number], i: number): Attack {
@@ -59,14 +59,13 @@ describe('сводки по данным макета (ноябрь 2026)', () =
     expect(t.last_attack?.local_date).toBe('2026-11-28');
   });
 
-  it('динамика: топ триггеров и эффективность за месяц', () => {
-    const s = computeStats(input(), '1m');
-    expect(s.top_triggers[0]).toEqual({ title: 'Недосып', count: 4 });
-    expect(s.effectiveness.find((e) => e.medication === 'Суматриптан 50 мг')).toEqual({
-      medication: 'Суматриптан 50 мг', helped: 3, partial: 0, total: 3,
-    });
-    expect(s.bar_unit).toBe('week');
-    expect(computeStats(input(), '1y').bar_unit).toBe('month');
+  it('выводы: месяцы, время начала, триггеры и эффективность за 3 месяца', () => {
+    const s = computeInsights(input());
+    expect(s.months.map((m) => m.month)).toEqual(['2026-09', '2026-10', '2026-11']);
+    expect(s.months[2]).toMatchObject({ pain_days: 10, med_days: 7, attacks: 10, avg_intensity: 5.3, full: false });
+    expect(Object.values(s.day_parts).reduce((x, y) => x + y)).toBe(s.attacks);
+    expect(s.top_triggers[0].count).toBeGreaterThanOrEqual(s.top_triggers[1].count);
+    expect(s.effectiveness[0].total).toBeGreaterThanOrEqual(3);
   });
 });
 
@@ -86,17 +85,26 @@ describe('честные числа', () => {
     const dec = computeCalendar(d, '2026-12');
     expect(dec.summary.pain_days).toBe(2);
     expect(dec.days[1].attacks).toHaveLength(1);
-    expect(computeStats(d, '1m').top_triggers.every((x) => x.count === 1)).toBe(true);
+    expect(computeInsights(d).top_triggers.every((x) => x.count === 1)).toBe(true);
   });
 
-  // Те же примеры, что в backend/internal/diary/stats_test.go.
+  // Те же примеры, что в backend/internal/diary/insights_test.go.
   it.each([
-    ['две недели, год', '2026-11-17', '1y', 6, { pain_days_per_month: 6, covered_days: 14, averaged: false }],
-    ['46 дней, три месяца', '2026-10-16', '3m', 9, { pain_days_per_month: 6, covered_days: 46, averaged: true }],
-    ['весь период', '2026-01-01', '1m', 3, { pain_days_per_month: 3, covered_days: 31, averaged: true }],
-  ] as const)('среднее: %s', (_, first, period, days, want) => {
-    const months = { '1m': 1, '3m': 3, '1y': 12 }[period];
-    expect(averagePerMonth(days, periodWindow('2026-11-30', period), first, months)).toEqual(want);
+    ['2026-12-24', '2026-12-01', '2026-12-24', '2026-11-01', '2026-11-24'],
+    ['2027-03-31', '2027-03-01', '2027-03-31', '2027-02-01', '2027-02-28'],
+    ['2026-12-06', '2026-11-01', '2026-11-30', '2026-10-01', '2026-10-31'],
+    ['2027-01-10', '2027-01-01', '2027-01-10', '2026-12-01', '2026-12-10'],
+  ])('сравнение %s', (today, curFrom, curTo, prevFrom, prevTo) => {
+    const c = computeInsights({ ...input(today), attacks: [], since: '2026-10-01' }).comparison!;
+    expect([c.cur.from, c.cur.to, c.prev.from, c.prev.to]).toEqual([curFrom, curTo, prevFrom, prevTo]);
+    expect(c.reliable).toBe(false);
+  });
+
+  it('заполненные дни: сегодня без записи не пропуск', () => {
+    const free = new Set(Array.from({ length: 20 }, (_, i) => `2026-12-${String(i + 1).padStart(2, '0')}`));
+    const d = { ...input('2026-12-24'), attacks: [attack('2026-12-22', '2026-12-22')], painFreeDays: free, since: '2026-01-01' };
+    expect(filled(d, '2026-12-01', '2026-12-31')).toEqual({ days: 23, filled_days: 21 });
+    expect(filled({ ...d, today: '2026-12-22' }, '2026-12-01', '2026-12-31')).toEqual({ days: 22, filled_days: 21 });
   });
 });
 
@@ -132,14 +140,14 @@ describe('приступы около начала месячных (−2…+3)'
 
   it('без включённого отслеживания ни точек, ни карточки', () => {
     const d = { ...input(), cycleStarts: new Set(['2026-11-15']) };
-    expect(computeStats(d, '1m').cycle).toBeUndefined();
+    expect(computeInsights(d).cycle).toBeUndefined();
     expect(computeCalendar(d, '2026-11').days.some((x) => x.cycle_start)).toBe(false);
   });
 
-  it('включено: точка в календаре и доля в динамике', () => {
+  it('включено: точка в календаре и доля в выводах', () => {
     const d = { ...input(), trackCycle: true, cycleStarts: new Set(['2026-11-15']) };
     expect(computeCalendar(d, '2026-11').days.filter((x) => x.cycle_start).map((x) => x.date)).toEqual(['2026-11-15']);
     // Ноябрь макета: 16-е и 17-е попадают в окно 13–18 ноября.
-    expect(computeStats(d, '1m').cycle).toMatchObject({ in_window: 2, starts: 1 });
+    expect(computeInsights(d).cycle).toMatchObject({ in_window: 2, starts: 1 });
   });
 });

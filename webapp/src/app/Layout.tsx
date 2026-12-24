@@ -9,7 +9,7 @@ const icons = {
       <path d="M4 10h16M9 3v4M15 3v4" />
     </>
   ),
-  dynamics: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
+  insights: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
   settings: (
     <>
       <circle cx="12" cy="12" r="3" />
@@ -21,7 +21,7 @@ const icons = {
 const tabs = [
   { to: '/', key: 'today' },
   { to: '/calendar', key: 'calendar' },
-  { to: '/dynamics', key: 'dynamics' },
+  { to: '/insights', key: 'insights' },
   { to: '/settings', key: 'settings' },
 ] as const;
 

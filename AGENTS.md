@@ -10,7 +10,7 @@
 - `backend/` — Go 1.27: chi (HTTP), go-telegram/bot, PostgreSQL через pgx/v5 + sqlc, миграции goose
   (встроены в бинарник, применяются при старте). Один процесс: API + бот + планировщик.
 - `webapp/` — React 19 + TypeScript + Vite + `@tma.js/sdk-react` (бывший `@telegram-apps/sdk-react`),
-  react-router, TanStack Query, three.js + @react-three/fiber (3D-голова), recharts, Luxon.
+  react-router, TanStack Query, three.js + @react-three/fiber (3D-голова), Luxon.
   Без UI-кита: свои компоненты на токенах `src/design/tokens.ts`. Тексты — `src/i18n/ru.ts`.
 - `openspec/` — требования (OpenSpec, схема spec-driven).
 - `deploy/` — прод: docker compose + Caddy + DuckDNS на VPS, образы в GHCR. Релиз — тег `v*`,

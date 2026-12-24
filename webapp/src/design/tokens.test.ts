@@ -1,33 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { pain, painHsl, painTextHsl } from './tokens';
+import { pain, painStops } from './tokens';
 
-// hsl → hex, как это делает браузер.
-function hslToHex(h: number, s: number, l: number): string {
-  s /= 100;
-  l /= 100;
-  const k = (n: number) => (n + h / 30) % 12;
-  const a = s * Math.min(l, 1 - l);
-  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
-  return '#' + [f(0), f(8), f(4)].map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
+/** Цвет между двумя опорными. */
+function between(a: string, b: string, share: number) {
+  const [x, y] = [rgb(a), rgb(b)];
+  return x.map((v, i) => Math.round(v + (y[i] - v) * share));
 }
 
-const dist = (a: string, b: string) =>
-  Math.max(...[1, 3, 5].map((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16))));
-
 describe('шкала боли', () => {
-  it('таблица токенов совпадает с painFormula', () => {
+  it('таблица токенов совпадает с опорными цветами', () => {
     pain.forEach((hex, v) => {
-      expect(dist(hslToHex(...painHsl(v)), hex), `pain ${v}`).toBeLessThanOrEqual(2);
+      if (v === 0) return;
+      const want = v <= 5 ? between(painStops[0], painStops[5], v / 5) : between(painStops[5], painStops[10], (v - 5) / 5);
+      expect(rgb(hex), `pain ${v}`).toEqual(want);
     });
   });
 
-  it('от мятного к терракотовому, без красного (hue ≥ 12)', () => {
-    expect(painHsl(0)[0]).toBe(150);
-    expect(painHsl(10)[0]).toBe(12);
-  });
-
-  it('цвет цифры: тот же hue и saturation, lightness 40%', () => {
-    const [h, s] = painHsl(7);
-    expect(painTextHsl(7)).toEqual([h, s, 40]);
+  it('с каждым шагом темнее, и нигде не зелёная', () => {
+    pain.forEach((hex, v) => {
+      const [r, g] = rgb(hex);
+      expect(r, hex).toBeGreaterThan(g);
+      if (v > 1) expect(rgb(hex).reduce((a, b) => a + b), hex).toBeLessThan(rgb(pain[v - 1]).reduce((a, b) => a + b));
+    });
   });
 });

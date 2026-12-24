@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HINT_SHARE, pain, quiet, telegramThemes, ui } from './tokens';
+import { brand, FREE_SHARE, HINT_SHARE, pain, PAIN_DARK_FROM, quiet, QUIET_PAIN_MAX, telegramThemes, ui } from './tokens';
 
 type Rgb = [number, number, number];
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
@@ -25,7 +25,10 @@ describe('контраст текста', () => {
     for (const bg of [ui.bigFrom, ui.bigTo]) expect(contrast(rgb(ui.inkOnPain), rgb(bg))).toBeGreaterThanOrEqual(MIN);
   });
   it('цифра силы на всей шкале боли', () => {
-    for (const bg of pain) expect(contrast(rgb(ui.inkOnPain), rgb(bg)), bg).toBeGreaterThanOrEqual(MIN);
+    pain.forEach((bg, v) => {
+      const ink = v >= PAIN_DARK_FROM ? ui.onBrand : ui.inkOnPain;
+      expect(contrast(rgb(ink), rgb(bg)), bg).toBeGreaterThanOrEqual(MIN);
+    });
   });
   it('подписи на фоне карточки и экрана в обеих темах', () => {
     for (const [name, th] of Object.entries(telegramThemes)) {
@@ -42,6 +45,17 @@ describe('контраст текста', () => {
   it('отметки на 3D-голове отличаются от её цвета яркостью', () => {
     expect(contrast(rgb(ui.zoneOn), rgb(ui.headBase))).toBeGreaterThanOrEqual(3);
     expect(contrast(rgb(ui.zoneEpicenter), rgb(ui.zoneOn))).toBeGreaterThanOrEqual(2);
+  });
+  it('число и галочка на дне без боли в обеих темах', () => {
+    for (const [name, th] of Object.entries(telegramThemes)) {
+      const bg = mix(brand.leaf, th.bg_color, FREE_SHARE / 100);
+      expect(contrast(rgb(th.text_color), bg), name).toBeGreaterThanOrEqual(MIN);
+    }
+  });
+  it('цифра силы в тихом режиме: крупный текст, контраст от 3', () => {
+    for (const c of pain.slice(0, QUIET_PAIN_MAX + 1)) {
+      expect(contrast(mix(c, quiet.bg, 0.65), rgb(quiet.bg)), c).toBeGreaterThanOrEqual(3);
+    }
   });
   it('тихий режим', () => {
     expect(contrast(rgb(quiet.ink), rgb(quiet.bg))).toBeGreaterThanOrEqual(MIN);

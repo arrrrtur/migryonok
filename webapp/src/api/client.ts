@@ -1,8 +1,8 @@
 import { deviceTimezone, isMock, rawInitData } from '../telegram/init';
 import type {
-  Attack, AttackInput, AttackPatch, CalendarMonth, DoctorLinkState, ErrorReport, Intake, IntakeInput, Me,
+  Attack, AttackInput, AttackPatch, CalendarMonth, DoctorLinkState, ErrorReport, Insights, Intake, IntakeInput, Me,
   Medication, MedicationInput, MedReminderInput, MidasResult, MidasState, OnboardingInput, Period,
-  ReadingInput, Relief, ReminderPatch, ReminderSettings, Stats, Today, Trigger, VisitQuestion, VisitState,
+  ReadingInput, Relief, ReminderPatch, ReminderSettings, Today, Trigger, VisitQuestion, VisitState,
 } from './types';
 
 const BASE = (import.meta.env.VITE_API_URL ?? '') + '/api/v1';
@@ -111,7 +111,7 @@ export const api = {
     request<{ fire_at: string }>('POST', `/attacks/${attackId}/rest`),
 
   calendar: (month: string) => request<CalendarMonth>('GET', '/calendar' + q({ month })),
-  stats: (period: Period) => request<Stats>('GET', '/stats' + q({ period })),
+  insights: () => request<Insights>('GET', '/insights'),
   reportPdf: (period: Period) => request<void>('POST', '/reports/pdf', { period }, REPORT_TIMEOUT_MS),
   /** Ставит или снимает отметку «месячные начались» на локальную дату. */
   setCycleStart: (date: string, on: boolean) => request<void>(on ? 'PUT' : 'DELETE', `/cycle/starts/${date}`),

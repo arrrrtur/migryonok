@@ -1,9 +1,9 @@
 import { createHashRouter, Navigate } from 'react-router';
 import { RouteError } from './RouteError';
-import { DynamicsScreen } from './LazyScreens';
 import { TabsLayout } from './Layout';
 import { Root } from './Root';
 import { Today } from '../screens/Today';
+import { Insights } from '../screens/Insights';
 import { Calendar } from '../screens/Calendar';
 import { Settings } from '../screens/Settings';
 import { Onboarding } from '../screens/Onboarding';
@@ -27,7 +27,7 @@ export const createRouter = () => createHashRouter([
         children: [
           { path: '/', element: <Today /> },
           { path: '/calendar', element: <Calendar /> },
-          { path: '/dynamics', element: <DynamicsScreen /> },
+          { path: '/insights', element: <Insights /> },
           { path: '/settings', element: <Settings /> },
         ],
       },

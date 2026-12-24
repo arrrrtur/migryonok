@@ -88,9 +88,13 @@ func TestStreaks(t *testing.T) {
 }
 
 func TestWeek(t *testing.T) {
-	w := Week(mockupNovember().PainByDay(), date("2026-11-29"))
+	w := Week(mockupNovember().PainByDay(), map[Date]bool{date("2026-11-25"): true}, date("2026-11-29"))
 	if len(w) != 7 || w[0].Date != "2026-11-23" || w[6].Date != "2026-11-29" {
 		t.Fatalf("week bounds: %+v", w)
+	}
+
+	if !w[2].PainFree || w[3].PainFree {
+		t.Errorf("pain free: %+v", w)
 	}
 
 	got := make([]int, 7)

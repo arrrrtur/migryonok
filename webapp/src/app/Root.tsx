@@ -19,7 +19,6 @@ function usePreload(ready: boolean) {
     if (!ready) return;
     const timer = setTimeout(() => {
       void import('../components/Head3D').catch(() => {});
-      void import('../screens/Dynamics').catch(() => {});
     }, PRELOAD_DELAY_MS);
     return () => clearTimeout(timer);
   }, [ready]);

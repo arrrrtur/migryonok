@@ -169,7 +169,6 @@ textarea {
   display: grid;
   place-items: center;
   font: 700 14px var(--mg-font-text);
-  color: var(--mg-ink-on-pain);
   flex: none;
 }
 
@@ -1272,14 +1271,21 @@ button.med {
   font-weight: 600;
 }
 
-.week b.p {
-  color: var(--mg-ink-on-pain);
-}
-
 /* Болела, сила не записана: день с болью без цвета шкалы. */
 .week b.u {
   background: var(--mg-hint);
   color: var(--mg-bg);
+}
+
+.week b.f {
+  background: var(--mg-free);
+}
+
+/* Записи нет: пропуск виден так же, как в календаре. */
+.week b.n {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--mg-separator);
+  color: var(--mg-hint);
 }
 
 .week b.today {
@@ -1540,43 +1546,48 @@ button.med {
   min-height: var(--mg-touch);
 }
 
-.cal button.p {
-  color: var(--mg-ink-on-pain);
-  font-weight: 700;
-}
-
-/* День без боли — мятная заливка с галочкой в правом верхнем углу (левый занят точкой цикла). */
-.cal button.free {
-  background: color-mix(in srgb, var(--mg-pain-0) 30%, transparent);
-}
-
-.cal button.free::after {
-  content: '✓';
+.cal button em {
   position: absolute;
   top: 2px;
-  right: 4px;
-  font-size: 13px;
-  line-height: 1;
-  color: var(--mg-pain-text-0);
+  left: 5px;
+  font: 500 13px/1.2 var(--mg-font-text);
 }
 
-/* Прошедший день без отметок — пунктир: пропуск видно сразу. */
-.cal button.none {
-  outline: 1.5px dashed color-mix(in srgb, var(--mg-hint) 60%, transparent);
-  outline-offset: -4px;
-}
-
-.cal button.m::after {
-  content: '';
+.cal button b {
   position: absolute;
-  bottom: 4px;
-  left: 50%;
-  width: 5px;
-  height: 5px;
-  margin-left: -2.5px;
+  inset: 15px 0 0;
+  display: grid;
+  place-items: center;
+  font: 700 17px/1 var(--mg-font-text);
+}
+
+/* День без боли — зелёная заливка с галочкой: на шкале боли зелёного нет. */
+.cal button.d-free {
+  background: var(--mg-free);
+}
+
+/* Болела, сила не записана: точка на светлой заливке шкалы. */
+.cal button.d-pain {
+  background: var(--mg-pain-1);
+  color: var(--mg-pain-ink-1);
+}
+
+/* Прошедший день без отметок — пунктир и «?»: пропуск видно сразу. */
+.cal button.d-none {
+  outline: 1.5px dashed color-mix(in srgb, var(--mg-hint) 60%, transparent);
+  outline-offset: -2px;
+  color: var(--mg-hint);
+}
+
+/* Было лекарство. */
+.cal button u {
+  position: absolute;
+  bottom: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: var(--mg-ink-on-pain);
-  opacity: 0.6;
+  background: currentColor;
 }
 
 .cal button.sel {
@@ -1591,23 +1602,32 @@ button.med {
 
 .legend {
   display: flex;
-  gap: 6px;
+  gap: 6px 14px;
   align-items: center;
   flex-wrap: wrap;
   font-size: 13px;
   color: var(--mg-hint);
-  margin-top: 10px;
+  margin-top: 12px;
+}
+
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .legend i {
-  width: 16px;
-  height: 10px;
-  border-radius: 3px;
-  display: inline-block;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  font: 700 13px/1 var(--mg-font-text);
 }
 
 .legend i.free-l {
-  background: color-mix(in srgb, var(--mg-pain-0) 30%, transparent);
+  background: var(--mg-free);
+  color: var(--mg-text);
 }
 
 .legend i.none-l {
@@ -1615,22 +1635,21 @@ button.med {
   outline-offset: -1.5px;
 }
 
-.legend.second {
-  margin-top: 6px;
-  gap: 4px 14px;
-}
-
-.legend.second span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .legend i.med-l {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--mg-text);
+}
+
+.legend i.cy-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.cal-fill {
+  margin: 10px 0 0;
 }
 
 /* Карточка дня с тигрёнком: «Не болело» / «Был приступ». */
@@ -1704,26 +1723,18 @@ button.med {
   margin-bottom: var(--mg-space-gap);
 }
 
-/* ---------- динамика ---------- */
-.kpi {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-bottom: var(--mg-space-gap);
+/* ---------- выводы ---------- */
+.concl {
+  margin: 4px 4px var(--mg-space-gap);
 }
 
-.kpi .card {
-  margin: 0;
+.concl h1 {
+  font: 800 24px/1.2 var(--mg-font-display);
+  margin: 0 0 6px;
 }
 
-.kpi b {
-  font: 800 26px/1.1 var(--mg-font-display);
-  display: block;
-}
-
-.kpi small {
-  color: var(--mg-hint);
-  font-size: 13px;
+.concl p {
+  margin: 0 0 4px;
 }
 
 .dn {
@@ -1740,69 +1751,110 @@ button.med {
   color: var(--mg-hint);
 }
 
-.chart {
-  margin-top: 4px;
+/* Столбцы месяцев: год не помещается в экран, поэтому полоса прокручивается. */
+.mon {
+  display: flex;
+  gap: 6px;
+  margin: 10px calc(-1 * var(--mg-space-card)) 0;
+  padding: 0 var(--mg-space-card);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mon button {
+  flex: 1 0 60px;
+  max-width: 110px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--mg-text);
+  padding: 8px 2px;
+  text-align: center;
+  font: var(--mg-type-label);
+  cursor: pointer;
+}
+
+.mon button[aria-pressed='true'] {
+  background: var(--mg-secondary-bg);
+  font-weight: 600;
+}
+
+.mon .bar {
+  height: 118px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.mon b {
+  font: 800 20px/1 var(--mg-font-display);
+}
+
+.mon i {
+  display: block;
+  margin-inline: 4px;
+  border-radius: 6px 6px 2px 2px;
+  background: var(--mg-tiger);
+  margin-bottom: 6px;
+}
+
+.mon small {
+  display: block;
+  white-space: nowrap;
+  font: var(--mg-type-label);
+  color: var(--mg-hint);
+  min-height: 18px;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 12px;
+  margin-top: 14px;
+}
+
+.kv b {
+  display: block;
+  font: 800 22px/1.15 var(--mg-font-display);
+}
+
+.kv span {
+  font-size: 13px;
+  color: var(--mg-hint);
 }
 
 .hb {
   display: grid;
-  grid-template-columns: 96px 1fr 30px;
-  gap: 8px;
+  grid-template-columns: 104px 1fr 62px;
+  gap: 10px;
   align-items: center;
-  font-size: 13px;
-  margin: 7px 0;
+  font-size: 14px;
+  margin: 10px 0;
 }
 
 .hb i {
-  height: 10px;
-  border-radius: 5px;
-  background: var(--mg-button);
+  height: 14px;
+  border-radius: 2px 5px 5px 2px;
+  background: var(--mg-tiger);
   display: block;
 }
 
 .hb em {
   font-style: normal;
+  font-weight: 600;
   text-align: right;
-  color: var(--mg-hint);
 }
 
 .eff {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 2px 10px;
-  font-size: 14px;
-  padding: 8px 0;
+  font-size: 15px;
+  padding: 10px 0;
   border-bottom: 1px solid var(--mg-separator);
 }
 
 .eff:last-child {
   border: 0;
-}
-
-.eff .mt {
-  grid-column: 1 / 3;
-  display: flex;
-  gap: 3px;
-}
-
-.eff .mt i {
-  height: 8px;
-  flex: 1;
-  border-radius: 2px;
-  background: var(--mg-separator);
-}
-
-.eff .mt i.y {
-  background: var(--mg-toggle-on);
-}
-
-.eff .mt i.half {
-  background: linear-gradient(90deg, var(--mg-toggle-on) 50%, var(--mg-separator) 50%);
-}
-
-/* Вкладка с MainButton: место и под навигацию, и под кнопку вне Telegram. */
-.with-main-tabs {
-  padding-bottom: 170px;
+  padding-bottom: 0;
 }
 
 /* Вне Telegram заменитель MainButton на вкладке стоит над нижней навигацией. */
@@ -2047,7 +2099,7 @@ button.med {
   color: var(--mg-hint);
 }
 
-/* Отметка «начало месячных»: точка в левом верхнем углу дня (правый занят отметкой «без боли») и в легенде. */
+/* Отметка «начало месячных»: точка в правом верхнем углу дня (в левом число) и в легенде. */
 .cal button.cy::before,
 .cy-dot {
   content: '';
@@ -2059,8 +2111,8 @@ button.med {
 
 .cal button.cy::before {
   position: absolute;
-  top: 4px;
-  left: 5px;
+  top: 5px;
+  right: 5px;
 }
 
 .cy-dot {

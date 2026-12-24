@@ -53,12 +53,12 @@ const screens: { name: string; path: string; query?: string; storage?: Record<st
   { name: 'record-past', path: '/record?date=2026-11-25' },
   { name: 'record-ask-draft', path: '/record', storage: draftSeed },
   { name: 'record-rejected', path: '/record?outbox=0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e', storage: rejectedSeed },
-  { name: 'dynamics-short', path: '/dynamics', query: 'short=1' },
+  { name: 'insights-short', path: '/insights', query: 'short=1' },
   { name: 'quiet', path: '/quiet', query: 'active=1' },
   { name: 'calendar', path: '/calendar' },
-  { name: 'dynamics', path: '/dynamics' },
+  { name: 'insights', path: '/insights' },
   { name: 'calendar-cycle', path: '/calendar', query: 'cycle=1' },
-  { name: 'dynamics-cycle', path: '/dynamics', query: 'cycle=1' },
+  { name: 'insights-cycle', path: '/insights', query: 'cycle=1' },
   { name: 'settings', path: '/settings' },
   { name: 'kit', path: '/kit' },
   { name: 'kit-preventive', path: '/kit/5' },
@@ -336,7 +336,7 @@ test('удаление приступа с «Отменить»', async ({ page 
 
 test('пустой день отмечается «Не болело» и отметка снимается', async ({ page }) => {
   await page.goto('/?mock=1#/calendar');
-  await page.getByRole('button', { name: '7 ноября, нет данных' }).click();
+  await page.getByRole('button', { name: '7 ноября, нет записи' }).click();
   await expect(page.getByText('Нет записей. Как было в этот день?')).toBeVisible();
   await page.waitForTimeout(300);
   await page.screenshot({ path: 'e2e/__screenshots__/calendar-empty-day-light.png', fullPage: true, animations: 'disabled' });
@@ -344,7 +344,7 @@ test('пустой день отмечается «Не болело» и отм
   await expect(page.getByText('7 ноября отмечено без боли')).toBeVisible();
   await expect(page.getByRole('button', { name: '7 ноября, без боли' })).toBeVisible();
   await page.getByRole('button', { name: 'Снять отметку' }).click();
-  await expect(page.getByRole('button', { name: '7 ноября, нет данных' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '7 ноября, нет записи' })).toBeVisible();
 });
 
 const seed = (page: Page, data: Record<string, unknown>) => page.addInitScript((items) => {
@@ -526,3 +526,12 @@ for (const { name, path, query } of screens) {
     expect(bad).toEqual([]);
   });
 }
+
+test('выводы: касание месяца показывает его итоги', async ({ page }) => {
+  await page.goto('/?mock=1#/insights');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Без перемен: 10 дней с болью');
+  await expect(page.getByText('25 из 29')).toBeVisible();
+  await page.getByRole('button', { name: /^октябрь/ }).click();
+  await expect(page.getByRole('button', { name: /^октябрь/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('31 из 31')).toBeVisible();
+});

@@ -15,7 +15,7 @@ import { clearDraft, draftSummary, useDraft, type Draft } from '../lib/draft';
 import { dropOp, useOutbox, waitingOps, type CreateOp } from '../lib/outbox';
 import type { Op } from '../lib/pending';
 import { painMeds } from '../lib/meds';
-import { painVar } from '../lib/pain';
+import { painStyle } from '../lib/pain';
 import { scheduleUndo, useHiddenAttacks, usePendingUndo } from '../lib/undo';
 import { hhmm, inTz, nowIn, shortDay } from '../lib/time';
 import { haptic } from '../telegram/init';
@@ -61,7 +61,7 @@ function Hero({ d, me, pill, onMarkFree }: { d: TodayData; me: Me; pill: boolean
 }
 
 function Week({ d, tz }: { d: TodayData; tz: string }) {
-  const todayStr = nowIn(tz).toISODate();
+  const todayStr = nowIn(tz).toISODate()!;
   const first = inTz(d.week[0].date + 'T12:00:00Z', 'utc');
   const last = inTz(d.week[6].date + 'T12:00:00Z', 'utc');
   const range = first.month === last.month
@@ -74,12 +74,14 @@ function Week({ d, tz }: { d: TodayData; tz: string }) {
         {d.week.map((w, i) => {
           const v = w.max_intensity;
           const day = Number(w.date.slice(8));
+          const state = v != null ? 'p' : w.had_pain ? 'u' : w.pain_free ? 'f' : w.date <= todayStr ? 'n' : '';
+          const says = { p: String(v), u: t.today.hadPain, f: t.today.painFree, n: t.today.noData, '': '' }[state];
           return (
             <div key={w.date}>
               {t.weekdaysShort[i]}
-              <b className={`${v != null ? 'p' : w.had_pain ? 'u' : ''} ${w.date === todayStr ? 'today' : ''}`}
-                style={v != null ? { background: painVar(v) } : undefined}
-                aria-label={`${t.weekdaysShort[i]} ${day}${v != null ? `, ${v}` : w.had_pain ? `, ${t.today.hadPain}` : ''}`}>
+              <b className={`${state} ${w.date === todayStr ? 'today' : ''}`}
+                style={v != null ? painStyle(v) : undefined}
+                aria-label={`${t.weekdaysShort[i]} ${day}${says && `, ${says}`}`}>
                 {day}
               </b>
             </div>
@@ -115,7 +117,7 @@ function Last({ a, triggers }: { a: Attack | null; triggers: Trigger[] }) {
       </div>
       {a ? (
         <button type="button" className="cell" onClick={() => nav(`/record/${a.id}`)}>
-          <span className="dot" style={{ background: painVar(a.intensity) }}>{a.intensity}</span>
+          <span className="dot" style={painStyle(a.intensity)}>{a.intensity}</span>
           <div className="grow">
             {attackTitle(a)}
             <div className="hint">{attackDetails(a, triggers)}</div>

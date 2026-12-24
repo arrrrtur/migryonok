@@ -4,10 +4,10 @@ import { DateTime } from 'luxon';
 import { ApiError } from '../api/client';
 import type {
   Attack, AttackInput, AttackPatch, Course, Intake, IntakeInput, Me, Medication, MedicationInput, MedReminderInput,
-  OnboardingInput, Period, ReadingInput, ReminderPatch, ReminderSettings, Trigger,
+  OnboardingInput, ReadingInput, ReminderPatch, ReminderSettings, Trigger,
 } from '../api/types';
 import { computeCourse, nextDose } from '../lib/course';
-import { computeCalendar, computeStats, computeToday, medDaysThisMonth, painByDay, type DiaryInput } from '../lib/diary';
+import { computeCalendar, computeInsights, computeToday, medDaysThisMonth, painByDay, type DiaryInput } from '../lib/diary';
 import { buildAttack, buildIntake, measured, patched } from '../lib/localAttack';
 import { isOngoing, lastDate } from '../lib/span';
 import { now, setFixedNow } from '../lib/time';
@@ -293,7 +293,7 @@ const routes: [string, RegExp, Handler][] = [
   }],
   ['GET', /^\/today$/, () => computeToday(diary())],
   ['GET', /^\/calendar$/, (_, __, q) => computeCalendar(diary(), q.get('month')!)],
-  ['GET', /^\/stats$/, (_, __, q) => ({ ...computeStats(diary(), q.get('period') as Period), courses: courses() })],
+  ['GET', /^\/insights$/, () => ({ ...computeInsights(diary()), courses: courses() })],
   ['POST', /^\/reports\/pdf$/, () => undefined],
   ['PUT', /^\/cycle\/starts\/(\d{4}-\d{2}-\d{2})$/, (m) => {
     if (m[1] > diary().today) throw new ApiError(422, 'date in the future');

@@ -31,6 +31,10 @@ type StatAttack struct {
 	Last      Date
 	Intensity int
 	Triggers  []string
+	// Hour — час начала по часам пользователя.
+	Hour int
+	// Duration — длительность; nil — идёт или конец неизвестен.
+	Duration *time.Duration
 }
 
 // StatIntake — приём для эффективности: «Суматриптан 50 мг» и ответ «помогло?».
@@ -38,6 +42,8 @@ type StatIntake struct {
 	Date       Date
 	Medication string
 	Relief     *string
+	// Kind — вид лекарства: дни с обезболивающими считаются без профилактики.
+	Kind string
 }
 
 // StatsInput — данные за прошлый и текущий периоды.
@@ -129,6 +135,10 @@ func (in StatsInput) days() Days {
 	d := Days{Logs: in.Logs}
 	for _, a := range in.Attacks {
 		d.AddAttack(a.Date, a.Last, in.Today, a.Intensity)
+	}
+
+	for _, i := range in.Intakes {
+		d.Intakes = append(d.Intakes, DayIntake{Date: i.Date, Kind: i.Kind})
 	}
 
 	return d
