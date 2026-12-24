@@ -80,7 +80,7 @@ export const api = {
   deleteAttack: (id: number) => request<void>('DELETE', `/attacks/${id}`),
   addIntake: (attackId: number, p: IntakeInput) =>
     request<Intake>('POST', `/attacks/${attackId}/intakes`, p),
-  updateIntake: (id: number, p: { qty?: number; relief?: Relief | null }) =>
+  updateIntake: (id: number, p: { qty?: number; relief?: Relief | null; taken_at?: string }) =>
     request<Intake>('PATCH', `/intakes/${id}`, p),
   deleteIntake: (id: number) => request<void>('DELETE', `/intakes/${id}`),
   restReminder: (attackId: number) =>

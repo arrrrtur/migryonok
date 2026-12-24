@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { DateTime } from 'luxon';
-import { api } from '../api/client';
+import { ApiError, api } from '../api/client';
 import { invalidateDiary, useAttack, useMe, useMedications, useToday, useTriggers } from '../api/hooks';
 import type {
   Attack, AuraDuration, AuraTiming, AuraType, Character, DurationBucket, Impact, Medication, Radiate, SidePattern,
@@ -9,6 +9,7 @@ import type {
 } from '../api/types';
 import { AddChip } from '../components/AddChip';
 import { HeadMini, HeadPicker } from '../components/HeadPicker';
+import { Mascot } from '../components/Mascot';
 import { PainScale } from '../components/PainScale';
 import { PillIcon } from '../components/PillIcon';
 import { Card, Label, MultiChips, Query, SingleChips, Toggle } from '../components/ui';
@@ -16,12 +17,17 @@ import { useToast } from '../components/useToast';
 import { ZoneSummary } from '../components/ZoneSummary';
 import { t } from '../i18n/ru';
 import { deleteAttackWithUndo } from '../lib/deleteAttack';
-import { clearDraft, currentDraft, newClientId, saveDraft, type Draft } from '../lib/draft';
-import { enqueue, isRetryable } from '../lib/outbox';
+import { clearDraft, currentDraft, draftSummary, saveDraft, type Draft } from '../lib/draft';
+import { newClientId } from '../lib/id';
+import { dropFromOutbox, enqueue, isRetryable, outboxItem } from '../lib/outbox';
+import {
+  bodyOf, emptyForm, endError, formOfAttack, formOfDraft, formOfInput, intakeChanges, intakeInput, nowLocalInput,
+  timeFields, withTime, type FormState, type MedLine,
+} from '../lib/recordForm';
 import { hasRedFlag, RED_FLAGS } from '../lib/redFlags';
 import { detailsSummary } from '../lib/recordSummary';
 import { cycleZone, isWhole, sortZones, toggleWhole, zoneName } from '../lib/zones';
-import { formatDuration, hhmm, inTz, now as nowUtc } from '../lib/time';
+import { formatDuration, hhmm, now as nowUtc } from '../lib/time';
 import { useBackButton, useMainButton } from '../telegram/buttons';
 import { haptic, setVerticalSwipe } from '../telegram/init';
 
@@ -35,68 +41,12 @@ const AURA_DURATIONS: AuraDuration[] = ['lt5m', '5to60m', 'gt60m'];
 const AURA_TIMINGS: AuraTiming[] = ['before', 'during', 'without'];
 const BUCKETS: DurationBucket[] = ['lt1h', '1to4h', '4to72h', 'all_day', 'ongoing'];
 
-interface MedLine {
-  qty: number;
-  time: string;
-  intakeId?: number;
-}
-
-export interface FormState {
-  intensity: number;
-  zones: Zone[];
-  side: SidePattern | null;
-  radiates: Radiate[];
-  character: Character[];
-  triggers: number[];
-  symptoms: string[];
-  impact: Impact | null;
-  auraTypes: AuraType[];
-  auraDuration: AuraDuration | null;
-  auraTiming: AuraTiming | null;
-  bucket: DurationBucket;
-  /** Локальное время начала, ISO без зоны (yyyy-MM-ddTHH:mm) в зоне пользователя. */
-  start: string;
-  stillHurts: boolean;
-  meds: Record<number, MedLine>;
-  note: string;
-}
-
 type Action = Partial<FormState> | ((s: FormState) => Partial<FormState>);
 const reducer = (s: FormState, a: Action): FormState => ({ ...s, ...(typeof a === 'function' ? a(s) : a) });
 
-function initialState(tz: string, a: Attack | null, pastDate: string | null): FormState {
-  const local = (iso: string) => inTz(iso, tz).toFormat("yyyy-MM-dd'T'HH:mm");
-  if (!a) {
-    // Запись задним числом из календаря: начало в 12:00 выбранного дня, длительность «1–4 ч».
-    const past = pastDate && /^\d{4}-\d{2}-\d{2}$/.test(pastDate) && pastDate < nowUtc().setZone(tz).toISODate()!;
-    return {
-      intensity: 6, zones: [], side: null, radiates: [], character: [], triggers: [], symptoms: [],
-      impact: null, auraTypes: [], auraDuration: null, auraTiming: null,
-      bucket: past ? '1to4h' : 'ongoing', start: past ? `${pastDate}T12:00` : local(nowUtc().toISO()!),
-      stillHurts: true, meds: {}, note: '',
-    };
-  }
-  const meds: Record<number, MedLine> = {};
-  for (const i of a.intakes) {
-    meds[i.medication_id] = { qty: i.qty, time: hhmm(inTz(i.taken_at, tz)), intakeId: i.id };
-  }
-  return {
-    intensity: a.intensity, zones: a.zones, side: a.side_pattern, radiates: a.radiates, character: a.character,
-    triggers: a.trigger_ids, symptoms: a.symptoms, bucket: a.duration_bucket ?? (a.ended_at ? '1to4h' : 'ongoing'),
-    impact: a.impact ?? null, auraTypes: a.aura_types ?? [], auraDuration: a.aura_duration ?? null,
-    auraTiming: a.aura_timing ?? null,
-    start: local(a.started_at), stillHurts: a.ended_at == null, meds, note: a.note,
-  };
-}
-
-/** Момент приёма: время «на часах» в день начала приступа (или сегодня). */
-function takenAt(time: string, start: DateTime, tz: string): string {
-  const [h, m] = time.split(':').map(Number);
-  let dt = start.setZone(tz).set({ hour: h, minute: m, second: 0, millisecond: 0 });
-  if (dt < start.minus({ hours: 12 })) dt = dt.plus({ days: 1 });
-  const n = nowUtc();
-  return (dt > n ? n : dt).toUTC().toISO()!;
-}
+/** Форма, из которой ушли в «Добавить лекарство»: после возврата открывается та же. */
+interface Parked { attackId: number | null; clientId: string; form: FormState }
+let parked: Parked | null = null;
 
 function Section({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -133,36 +83,70 @@ function Timer({ start }: { start: DateTime }) {
   return <b className="num">{formatDuration(nowUtc().diff(start).toMillis())}</b>;
 }
 
-function MedRow({ med, line, index, defaultTime, onChange }: {
-  med: Medication; line: MedLine | undefined; index: number; defaultTime: string; onChange: (l: MedLine | null) => void;
+/** Лекарство из аптечки: по строке на каждый приём, «Ещё приём» добавляет следующую. */
+function MedRows({ med, lines, index, nowLocal, sameDay, onChange }: {
+  med: Medication; lines: MedLine[]; index: number; nowLocal: string; sameDay: boolean; onChange: (l: MedLine[]) => void;
 }) {
-  const qty = line?.qty ?? 0;
-  const set = (q: number) => {
+  const add = () => {
     haptic.selection();
-    onChange(q > 0 ? { qty: q, time: line?.time ?? defaultTime, intakeId: line?.intakeId } : null);
+    onChange([...lines, { key: newClientId(), med: med.id, qty: 1, at: nowLocal }]);
   };
-  return (
-    <div className="med">
-      <PillIcon index={index} />
-      <div className="grow">
-        {med.name}
-        <div className="hint">
-          {[med.dose, qty > 0 ? null : t.record.medFromKit].filter(Boolean).join(' · ')}
-          {qty > 0 && (
-            <>
-              {' · '}
-              <input type="time" className="inline-time" aria-label={`${t.record.takenAt}: ${med.name}`}
-                value={line!.time} onChange={(e) => e.target.value && onChange({ ...line!, time: e.target.value })} />
-            </>
-          )}
+  const setQty = (line: MedLine, qty: number) => {
+    haptic.selection();
+    onChange(qty > 0 ? lines.map((l) => (l.key === line.key ? { ...l, qty } : l)) : lines.filter((l) => l.key !== line.key));
+  };
+  const setAt = (line: MedLine, at: string) => onChange(lines.map((l) => (l.key === line.key ? { ...l, at } : l)));
+
+  if (!lines.length) {
+    return (
+      <div className="med">
+        <PillIcon index={index} />
+        <div className="grow">
+          {med.name}
+          <div className="hint">{[med.dose, t.record.medFromKit].filter(Boolean).join(' · ')}</div>
+        </div>
+        <div className="step">
+          <button type="button" aria-label={`${t.record.less}: ${med.name}`} disabled>−</button>
+          <b className="num" aria-live="polite">0</b>
+          <button type="button" aria-label={`${t.record.more}: ${med.name}`} onClick={add}>+</button>
         </div>
       </div>
-      <div className="step">
-        <button type="button" aria-label={`${t.record.less}: ${med.name}`} onClick={() => set(Math.max(0, qty - 1))}>−</button>
-        <b className="num" aria-live="polite">{qty}</b>
-        <button type="button" aria-label={`${t.record.more}: ${med.name}`} onClick={() => set(Math.min(20, qty + 1))}>+</button>
-      </div>
-    </div>
+    );
+  }
+  return (
+    <>
+      {lines.map((l, i) => {
+        const name = t.record.intakeN(med.name, i + 1);
+        // Приступ сегодняшний — хватит часов; в давней записи у приёма видна и дата.
+        const timeOnly = sameDay && l.at.slice(0, 10) === nowLocal.slice(0, 10);
+        return (
+          <div key={l.key} className="med">
+            <PillIcon index={index} />
+            <div className="grow">
+              {med.name}
+              <div className="hint">
+                {med.dose && `${med.dose} · `}
+                {timeOnly ? (
+                  <input type="time" className="inline-time" aria-label={`${t.record.takenAt}: ${name}`} value={l.at.slice(11)}
+                    onChange={(e) => e.target.value && setAt(l, withTime(l.at, e.target.value, nowLocal))} />
+                ) : (
+                  <input type="datetime-local" className="inline-time" aria-label={`${t.record.takenAt}: ${name}`} value={l.at}
+                    max={nowLocal} onChange={(e) => e.target.value && setAt(l, e.target.value > nowLocal ? nowLocal : e.target.value)} />
+                )}
+              </div>
+            </div>
+            <div className="step">
+              <button type="button" aria-label={`${t.record.less}: ${name}`} onClick={() => setQty(l, l.qty - 1)}>−</button>
+              <b className="num" aria-live="polite">{l.qty}</b>
+              <button type="button" aria-label={`${t.record.more}: ${name}`} onClick={() => setQty(l, Math.min(20, l.qty + 1))}>+</button>
+            </div>
+          </div>
+        );
+      })}
+      <button type="button" className="linkbtn again" aria-label={`${t.record.anotherIntake}: ${med.name}`} onClick={add}>
+        {t.record.anotherIntake}
+      </button>
+    </>
   );
 }
 
@@ -214,22 +198,31 @@ function useDraftAutosave(enabled: boolean, clientId: string, s: FormState) {
   };
 }
 
-function Form({ tz, attack, meds, triggers, last, pastDate, draft }: {
-  tz: string; attack: Attack | null; meds: Medication[]; triggers: Trigger[]; last: Attack | null; pastDate: string | null;
-  draft: Draft | null;
+/** Откуда взялась форма: сохранённый приступ, черновик, отклонённая запись или пустая. */
+interface Source {
+  form: FormState;
+  clientId: string;
+  /** Запись из очереди, которую сервер не принял: черновик ей не нужен. */
+  rejected?: boolean;
+}
+
+function Form({ tz, attack, meds, triggers, last, source }: {
+  tz: string; attack: Attack | null; meds: Medication[]; triggers: Trigger[]; last: Attack | null; source: Source;
 }) {
   const nav = useNavigate();
   const [toast, showToast] = useToast();
-  const [s, set] = useReducer(reducer, null, () =>
-    // Поля, которых не было в черновике (старая версия формы), берём из начального состояния.
-    draft ? { ...initialState(tz, null, null), ...draft.form } : initialState(tz, attack, pastDate));
-  const [clientId] = useState(() => draft?.client_id ?? newClientId());
-  const finishDraft = useDraftAutosave(!attack, clientId, s);
+  const [s, set] = useReducer(reducer, source.form);
+  const [clientId] = useState(source.clientId);
+  // Приступ до правки: на сервер уходят только изменения времени и приёмов.
+  const [saved] = useState(() => (attack ? { form: formOfAttack(attack, tz), attack } : undefined));
+  const isNew = !attack && !source.rejected;
+  const finishDraft = useDraftAutosave(isNew, clientId, s);
   const [extraTriggers, setExtraTriggers] = useState<Trigger[]>([]);
   const [showFlags, setShowFlags] = useState(() => s.symptoms.some((x) => (RED_FLAGS as readonly string[]).includes(x)));
   const [saving, setSaving] = useState(false);
   const [headOpen, setHeadOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
+  // Отклонённая запись: время, которое нужно поправить, лежит в подробностях.
+  const [moreOpen, setMoreOpen] = useState(!!source.rejected);
 
   useEffect(() => {
     setVerticalSwipe(false); // ползунок и схема не должны закрывать приложение свайпом
@@ -237,7 +230,7 @@ function Form({ tz, attack, meds, triggers, last, pastDate, draft }: {
   }, []);
 
   const startDt = useMemo(() => DateTime.fromISO(s.start, { zone: tz }), [s.start, tz]);
-  const activeMeds = meds.filter((m) => !m.archived && (m.kind !== 'preventive' || s.meds[m.id]));
+  const activeMeds = meds.filter((m) => !m.archived && (m.kind !== 'preventive' || s.meds.some((l) => l.med === m.id)));
   const allTriggers = [...triggers, ...extraTriggers.filter((x) => !triggers.some((y) => y.id === x.id))];
   const aura = s.symptoms.includes('aura');
   const redFlag = hasRedFlag({ symptoms: s.symptoms, auraTypes: s.auraTypes, auraDuration: s.auraDuration });
@@ -245,56 +238,42 @@ function Form({ tz, attack, meds, triggers, last, pastDate, draft }: {
   const save = async (thenQuiet = false) => {
     setSaving(true);
     try {
-      const started = startDt.toUTC().toISO()!;
-      const ongoing = s.bucket === 'ongoing';
-      const body = {
-        intensity: s.intensity, zones: s.zones, side_pattern: s.side, radiates: s.radiates,
-        character: s.character, symptoms: s.symptoms as Symptom[], trigger_ids: s.triggers, note: s.note,
-        impact: s.impact,
-        // Подробности ауры без отметки «Аура» не храним: сервер их тоже очищает.
-        aura_types: aura ? s.auraTypes : [], aura_duration: aura ? s.auraDuration : null,
-        aura_timing: aura ? s.auraTiming : null,
-        started_at: started, duration_bucket: s.bucket,
-        ...(ongoing ? { ended_at: s.stillHurts ? null : nowUtc().toISO()! } : {}),
-        ...(thenQuiet ? { quiet_mode_used: true } : {}),
-      };
-      let saved: Attack;
-      if (!attack) {
-        const input = {
-          ...body,
-          client_id: clientId,
-          intakes: Object.entries(s.meds).map(([id, l]) => ({
-            medication_id: Number(id), qty: l.qty, taken_at: takenAt(l.time, startDt, tz),
-          })),
-        };
+      const body = { ...bodyOf(s), ...timeFields(s, tz, saved), ...(thenQuiet ? { quiet_mode_used: true } : {}) };
+      let result: Attack;
+      if (!saved) {
+        const input = { ...body, client_id: clientId, intakes: s.meds.map((l) => intakeInput(l, tz)) };
         try {
-          saved = await api.createAttack(input);
+          result = await api.createAttack(input);
         } catch (e) {
           if (!isRetryable(e)) throw e;
           // Нет сети: запись остаётся на телефоне и уйдёт сама, главная покажет «Нет сети».
           enqueue(input);
-          finishDraft();
+          if (isNew) finishDraft();
           haptic.success();
           nav(-1);
           return;
         }
-        finishDraft();
+        if (isNew) finishDraft();
+        else dropFromOutbox(clientId);
       } else {
-        saved = await api.updateAttack(attack.id, body);
-        await syncIntakes(attack, s.meds, startDt, tz);
+        result = await api.updateAttack(saved.attack.id, body);
+        await syncIntakes(saved.attack.id, saved.form.meds, s.meds, tz);
       }
       await invalidateDiary();
       haptic.success();
-      if (thenQuiet) nav(`/quiet/${saved.id}`, { replace: true });
+      if (thenQuiet) nav(`/quiet/${result.id}`, { replace: true });
       else nav(-1);
-    } catch {
+    } catch (e) {
       haptic.error();
-      showToast(t.common.saveError);
+      showToast(e instanceof ApiError && e.status === 409 ? t.record.otherOngoing : t.common.saveError);
       setSaving(false);
     }
   };
 
-  useMainButton({ text: t.record.save, onClick: () => void save(), loading: saving });
+  const nowInput = nowLocalInput(tz);
+  const badEnd = endError(s, nowInput);
+
+  useMainButton({ text: t.record.save, onClick: () => void save(), enabled: !badEnd, loading: saving });
   useBackButton(() => nav(-1));
 
   // Без подтверждения: на 5 секунд внизу «Приступ удалён · Отменить».
@@ -313,6 +292,11 @@ function Form({ tz, attack, meds, triggers, last, pastDate, draft }: {
     } catch {
       showToast(t.common.saveError);
     }
+  };
+
+  const addMed = () => {
+    parked = { attackId: attack?.id ?? null, clientId, form: s };
+    nav('/kit/new');
   };
 
   const nowLocal = nowUtc().setZone(tz);
@@ -339,15 +323,11 @@ function Form({ tz, attack, meds, triggers, last, pastDate, draft }: {
         <Card>
           {activeMeds.length === 0 && <p className="hint" style={{ margin: '0 0 8px' }}>{t.record.noMeds}</p>}
           {activeMeds.map((m, i) => (
-            <MedRow key={m.id} med={m} index={i} line={s.meds[m.id]} defaultTime={hhmm(nowLocal)}
-              onChange={(l) => set((st) => {
-                const next = { ...st.meds };
-                if (l) next[m.id] = l;
-                else delete next[m.id];
-                return { meds: next };
-              })} />
+            <MedRows key={m.id} med={m} index={i} nowLocal={nowInput} sameDay={startDt.hasSame(nowLocal, 'day')}
+              lines={s.meds.filter((l) => l.med === m.id)}
+              onChange={(lines) => set((st) => ({ meds: [...st.meds.filter((l) => l.med !== m.id), ...lines] }))} />
           ))}
-          <button type="button" className="btn ghost" style={{ marginTop: 8 }} onClick={() => nav('/kit/new')}>
+          <button type="button" className="btn ghost" style={{ marginTop: 8 }} onClick={addMed}>
             {t.record.addMed}
           </button>
         </Card>
@@ -462,7 +442,8 @@ function Form({ tz, attack, meds, triggers, last, pastDate, draft }: {
         <Section label={t.record.duration}>
           <div style={{ marginBottom: 8 }}>
             <SingleChips ariaLabel={t.record.duration} allowEmpty={false} value={s.bucket}
-              onChange={(b) => b && set({ bucket: b })}
+              // Другой чип — другая длительность: прежний конец к нему не относится.
+              onChange={(b) => b && b !== s.bucket && set({ bucket: b, end: null, stillHurts: true })}
               options={BUCKETS.map((v) => ({ value: v, label: t.record.durations[v] }))} />
           </div>
           <Card>
@@ -484,19 +465,23 @@ function Form({ tz, attack, meds, triggers, last, pastDate, draft }: {
                 </div>
                 <div className="row" style={{ marginTop: 12 }}>
                   <span className="grow">{t.record.stillHurts}</span>
-                  <Toggle on={s.stillHurts} label={t.record.stillHurts} onChange={(stillHurts) => set({ stillHurts })} />
+                  <Toggle on={s.stillHurts} label={t.record.stillHurts}
+                    onChange={(stillHurts) => set({ stillHurts, end: stillHurts ? null : nowInput })} />
                 </div>
-                <div className="hint" style={{ marginTop: 6 }}>
-                  {s.stillHurts ? t.record.stillHint : t.record.endedAt(hhmm(nowLocal))}
-                </div>
+                {s.stillHurts
+                  ? <div className="hint" style={{ marginTop: 6 }}>{t.record.stillHint}</div>
+                  : <EndField s={s} max={nowInput} error={badEnd} onChange={(end) => set({ end: end ?? nowInput })} />}
               </>
             ) : (
+              <>
               <div className="inp">
                 <label htmlFor="rec-start">{t.record.startedAt}</label>
                 <input id="rec-start" type="datetime-local" value={s.start}
                   max={nowLocal.toFormat("yyyy-MM-dd'T'HH:mm")}
                   onChange={(e) => e.target.value && set({ start: e.target.value })} />
               </div>
+              <EndField s={s} max={nowInput} error={badEnd} onChange={(end) => set({ end })} />
+              </>
             )}
           </Card>
         </Section>
@@ -518,20 +503,57 @@ function Form({ tz, attack, meds, triggers, last, pastDate, draft }: {
   );
 }
 
-/** Приёмы при редактировании: новые — POST, изменённые — PATCH, убранные — DELETE. */
-async function syncIntakes(attack: Attack, meds: Record<number, MedLine>, start: DateTime, tz: string) {
-  const ops: Promise<unknown>[] = [];
-  for (const i of attack.intakes) {
-    const line = meds[i.medication_id];
-    if (!line) ops.push(api.deleteIntake(i.id));
-    else if (line.qty !== i.qty) ops.push(api.updateIntake(i.id, { qty: line.qty }));
-  }
-  for (const [id, line] of Object.entries(meds)) {
-    if (!line.intakeId) {
-      ops.push(api.addIntake(attack.id, { medication_id: Number(id), qty: line.qty, taken_at: takenAt(line.time, start, tz) }));
-    }
-  }
-  await Promise.all(ops);
+/** «Закончился»: время конца, сколько длился приступ или почему такое время не подходит. */
+function EndField({ s, max, error, onChange }: {
+  s: FormState; max: string; error: ReturnType<typeof endError>; onChange: (end: string | null) => void;
+}) {
+  const lasted = s.end ? DateTime.fromISO(s.end).diff(DateTime.fromISO(s.start)).toMillis() : 0;
+  return (
+    <>
+      <div className="inp">
+        <label htmlFor="rec-end">{t.record.ended}</label>
+        <input id="rec-end" type="datetime-local" value={s.end ?? ''} min={s.start} max={max}
+          aria-describedby="rec-end-hint" aria-invalid={!!error} onChange={(e) => onChange(e.target.value || null)} />
+      </div>
+      <p id="rec-end-hint" className={error ? 'field-error' : 'hint'} role={error ? 'alert' : undefined} style={{ margin: '6px 0 0' }}>
+        {error === 'before' ? t.record.endBeforeStart
+          : error === 'future' ? t.record.endInFuture
+            : s.end ? t.record.wasFor(formatDuration(lasted)) : t.record.endHint}
+      </p>
+    </>
+  );
+}
+
+/** Приёмы при правке: новые — POST, изменённые — PATCH, убранные — DELETE. Повтор после сбоя безопасен. */
+async function syncIntakes(attackId: number, was: MedLine[], next: MedLine[], tz: string) {
+  const ch = intakeChanges(was, next, tz);
+  await Promise.all([
+    ...ch.add.map((i) => api.addIntake(attackId, i)),
+    ...ch.update.map(({ id, ...p }) => api.updateIntake(id, p)),
+    ...ch.remove.map((id) => api.deleteIntake(id).catch((e: unknown) => {
+      if (!(e instanceof ApiError && e.status === 404)) throw e; // уже удалён прошлой попыткой
+    })),
+  ]);
+}
+
+/** Новая запись, а на телефоне лежит незаконченная: сначала решаем, что с ней. */
+function DraftChoice({ d, tz, meds, onResume, onNew }: {
+  d: Draft; tz: string; meds: Medication[]; onResume: () => void; onNew: () => void;
+}) {
+  const nav = useNavigate();
+  useBackButton(() => nav(-1));
+  return (
+    <main className="screen">
+      <Card className="state">
+        <Mascot pain={d.form.intensity} still />
+        <p className="h">{t.draft.askTitle}</p>
+        <p>{draftSummary(d, tz, meds)}</p>
+        <button type="button" className="btn" onClick={onResume}>{t.draft.askResume}</button>
+        <button type="button" className="btn ghost" onClick={onNew}>{t.draft.askNew}</button>
+        <p className="hint">{t.draft.askHint}</p>
+      </Card>
+    </main>
+  );
 }
 
 const flatHead = new URLSearchParams(window.location.search).get('flat') === '1';
@@ -546,14 +568,38 @@ export function Record() {
   const attack = useAttack(attackId);
   const nav = useNavigate();
   const [params] = useSearchParams();
-  // «Дописать» на главной: форма из черновика. Читаем один раз — дальше форма сама его обновляет.
-  const [draft] = useState(() => (attackId == null && params.get('draft') === '1' ? currentDraft() : null));
+  // Источник формы выбирается один раз: дальше черновик обновляет сама форма.
+  const [back] = useState(() => (parked && parked.attackId === attackId ? parked : null));
+  const [draft] = useState(() => (attackId == null && !back ? currentDraft() : null));
+  const [rejected] = useState(() => outboxItem(params.get('outbox') ?? ''));
+  const [mode, setMode] = useState<'form' | 'ask' | 'draft'>(
+    !draft || rejected ? 'form' : params.get('draft') === '1' ? 'draft' : 'ask');
+  const [newId] = useState(newClientId);
+  useEffect(() => {
+    parked = null;
+  }, []);
 
   const ready = me.data && meds.data && triggers.data && (attackId == null || attack.data);
   if (ready) {
+    const tz = me.data!.tz;
+    if (mode === 'ask') {
+      return (
+        <DraftChoice d={draft!} tz={tz} meds={meds.data!} onResume={() => setMode('draft')} onNew={() => {
+          clearDraft();
+          setMode('form');
+        }} />
+      );
+    }
+    let source: Source;
+    if (back) source = { form: back.form, clientId: back.clientId };
+    else if (attack.data) source = { form: formOfAttack(attack.data, tz), clientId: '' };
+    else if (rejected) source = { form: formOfInput(rejected.body, tz), clientId: rejected.client_id, rejected: true };
+    else if (mode === 'draft') source = { form: formOfDraft(draft!.form, tz), clientId: draft!.client_id };
+    else source = { form: emptyForm(tz, params.get('date')), clientId: newId };
+    if (rejected) source.rejected = true;
     return (
-      <Form key={attackId ?? 'new'} tz={me.data!.tz} attack={attack.data ?? null} meds={meds.data!}
-        triggers={triggers.data!} last={today.data?.last_attack ?? null} pastDate={params.get('date')} draft={draft} />
+      <Form key={attackId ?? 'new'} tz={tz} attack={attack.data ?? null} meds={meds.data!}
+        triggers={triggers.data!} last={today.data?.last_attack ?? null} source={source} />
     );
   }
   const failed = [meds, triggers, attack].find((q) => q.isError);

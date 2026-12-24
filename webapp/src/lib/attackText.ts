@@ -10,7 +10,9 @@ export function attackTitle(a: Attack): string {
   const where = zonesShort(a.zones);
   const what = a.character.length ? t.record.characters[a.character[0]] : '';
   const head = [where, where ? lower(what) : what].filter(Boolean).join(', ');
-  const dur = a.ended_at
+  const dur = a.end_unknown
+    ? t.today.endUnknown
+    : a.ended_at
     ? formatDuration(inTz(a.ended_at, 'utc').diff(inTz(a.started_at, 'utc')).toMillis())
     : t.today.activeFor('').trim();
   return [head || t.pain.labels[a.intensity], dur].filter(Boolean).join(' · ');

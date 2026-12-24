@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { DateTime } from 'luxon';
 import type { Attack, Medication } from '../api/types';
 import { earlierAttacks, MOCK_TZ, mockMedications, mockTriggers, novemberAttacks } from '../mock/data';
-import { computeCalendar, computeStats, computeToday, cycleShare, pillWarning, type DiaryInput } from './diary';
+import {
+  averagePerMonth, computeCalendar, computeStats, computeToday, cycleShare, periodWindow, pillWarning, type DiaryInput,
+} from './diary';
 
 function toAttack(s: (typeof novemberAttacks)[number], i: number): Attack {
   const start = DateTime.fromISO(`${s.date}T${s.start}`, { zone: MOCK_TZ });
   const med = mockMedications.find((m) => m.id === s.med?.id);
   return {
     id: i, started_at: start.toUTC().toISO()!, ended_at: start.plus({ minutes: s.minutes }).toUTC().toISO()!,
+    end_unknown: false, last_date: s.date,
     local_date: s.date, tz: MOCK_TZ, duration_bucket: s.bucket, intensity: s.intensity, intensity_log: [],
     zones: [], side_pattern: null, radiates: [], character: s.character, symptoms: [], trigger_ids: s.triggers,
     impact: null, aura_types: [], aura_duration: null, aura_timing: null,
@@ -47,7 +50,8 @@ describe('сводки по данным макета (ноябрь 2026)', () =
   });
 
   it('главная: серия, лучшая серия месяца, неделя, дни с таблетками', () => {
-    const t = computeToday(input());
+    const free = ['05', '06', '07', '08', '10', '29'].map((x) => `2026-11-${x}`);
+    const t = computeToday({ ...input(), painFreeDays: new Set(free) });
     expect(t.streak).toBe(1);
     expect(t.best_streak_month).toBe(4);
     expect(t.week.map((d) => d.max_intensity)).toEqual([null, 6, null, null, 7, 4, null]);
@@ -59,10 +63,40 @@ describe('сводки по данным макета (ноябрь 2026)', () =
     const s = computeStats(input(), '1m');
     expect(s.top_triggers[0]).toEqual({ title: 'Недосып', count: 4 });
     expect(s.effectiveness.find((e) => e.medication === 'Суматриптан 50 мг')).toEqual({
-      medication: 'Суматриптан 50 мг', helped: 3, total: 3,
+      medication: 'Суматриптан 50 мг', helped: 3, partial: 0, total: 3,
     });
     expect(s.bar_unit).toBe('week');
     expect(computeStats(input(), '1y').bar_unit).toBe('month');
+  });
+});
+
+describe('честные числа', () => {
+  const attack = (local_date: string, last_date: string | null) =>
+    ({ ...toAttack({ ...novemberAttacks[0], date: local_date, med: undefined }, 1), last_date });
+
+  it('серия: день без данных её прерывает, пустой дневник — 0', () => {
+    const d = { ...input('2026-11-30'), attacks: [] };
+    expect(computeToday(d).streak).toBe(0);
+    expect(computeToday({ ...d, painFreeDays: new Set(['2026-11-26', '2026-11-28', '2026-11-29']) }).streak).toBe(2);
+  });
+
+  it('приступ на три дня: три дня боли в двух месяцах, триггеры считаются один раз', () => {
+    const d = { ...input('2026-12-05'), attacks: [attack('2026-11-30', '2026-12-02')] };
+    expect(computeCalendar(d, '2026-11').summary.pain_days).toBe(1);
+    const dec = computeCalendar(d, '2026-12');
+    expect(dec.summary.pain_days).toBe(2);
+    expect(dec.days[1].attacks).toHaveLength(1);
+    expect(computeStats(d, '1m').top_triggers.every((x) => x.count === 1)).toBe(true);
+  });
+
+  // Те же примеры, что в backend/internal/diary/stats_test.go.
+  it.each([
+    ['две недели, год', '2026-11-17', '1y', 6, { pain_days_per_month: 6, covered_days: 14, averaged: false }],
+    ['46 дней, три месяца', '2026-10-16', '3m', 9, { pain_days_per_month: 6, covered_days: 46, averaged: true }],
+    ['весь период', '2026-01-01', '1m', 3, { pain_days_per_month: 3, covered_days: 31, averaged: true }],
+  ] as const)('среднее: %s', (_, first, period, days, want) => {
+    const months = { '1m': 1, '3m': 3, '1y': 12 }[period];
+    expect(averagePerMonth(days, periodWindow('2026-11-30', period), first, months)).toEqual(want);
   });
 });
 

@@ -6,7 +6,7 @@ import type { Me, ReminderPatch, ReminderSettings } from '../api/types';
 import { Card, Label, Query, Toggle } from '../components/ui';
 import { useToast } from '../components/useToast';
 import { t } from '../i18n/ru';
-import { tzOptions, utcPreview } from '../lib/time';
+import { formatOffset, offsetMinutes, tzOptions } from '../lib/time';
 import { useBackButton } from '../telegram/buttons';
 import { askWriteAccess, haptic } from '../telegram/init';
 
@@ -48,9 +48,6 @@ function Content({ r, me }: { r: ReminderSettings; me: Me }) {
       await qc.invalidateQueries({ queryKey: keys.me });
     }
   };
-
-  const p = utcPreview(daily.local_time, r.tz);
-  const shift = p.dayShift < 0 ? t.notifications.prevDay : p.dayShift > 0 ? t.notifications.nextDay : '';
 
   return (
     <>
@@ -98,7 +95,7 @@ function Content({ r, me }: { r: ReminderSettings; me: Me }) {
           </div>
         </div>
         <div className="utc" aria-live="polite">
-          {daily.enabled ? t.notifications.preview(p.local, p.offset, p.utc, shift) : t.notifications.off}
+          {daily.enabled ? t.notifications.preview(daily.local_time, formatOffset(offsetMinutes(r.tz))) : t.notifications.off}
         </div>
       </Card>
 
@@ -106,7 +103,6 @@ function Content({ r, me }: { r: ReminderSettings; me: Me }) {
       <Card>
         {([
           ['med_followup', t.notifications.medEffect, t.notifications.medEffectHint],
-          ['pressure', t.notifications.pressure, t.notifications.pressureHint],
           ['weekly_summary', t.notifications.weekly, t.notifications.weeklyHint],
           ['checkin_factors', t.notifications.factors, t.notifications.factorsHint],
         ] as const).map(([key, title, hint]) => (

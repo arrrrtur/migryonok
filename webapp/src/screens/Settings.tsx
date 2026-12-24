@@ -5,7 +5,10 @@ import { keys, useMe } from '../api/hooks';
 import { Card, Label, Query, Toggle } from '../components/ui';
 import { useToast } from '../components/useToast';
 import { t } from '../i18n/ru';
+import { clearDraft } from '../lib/draft';
+import { clearOutbox } from '../lib/outbox';
 import { tzOptions } from '../lib/time';
+import { dropUndo } from '../lib/undo';
 import { confirmDialog, haptic } from '../telegram/init';
 
 function Cell({ title, hint, to }: { title: string; hint: string; to: string }) {
@@ -53,6 +56,10 @@ export function Settings() {
     if (!(await confirmDialog(t.settings.deleteConfirm, t.common.delete))) return;
     try {
       await api.deleteMe();
+      // На телефоне и в CloudStorage тоже ничего не остаётся: иначе очередь отправит старые записи.
+      dropUndo();
+      clearOutbox();
+      clearDraft();
       qc.clear();
       showToast(t.settings.deleted);
       nav('/onboarding', { replace: true });

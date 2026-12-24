@@ -13,7 +13,7 @@ export interface Me {
   track_cycle: boolean;
 }
 
-export type MedKind = 'triptan' | 'nsaid' | 'analgesic' | 'other' | 'preventive';
+export type MedKind = 'triptan' | 'combination' | 'nsaid' | 'analgesic' | 'other' | 'preventive';
 
 export interface Medication {
   id: number;
@@ -117,12 +117,18 @@ export interface IntakeInput {
   medication_id: number;
   qty?: number;
   taken_at?: string;
+  /** UUID приёма на клиенте: повтор запроса не создаёт второй приём. */
+  client_id?: string;
 }
 
 export interface Attack {
   id: number;
   started_at: string;
   ended_at: string | null;
+  /** Приступ не идёт, но точный конец неизвестен: ended_at показывать нельзя. */
+  end_unknown: boolean;
+  /** Последний день боли; null, пока приступ идёт. */
+  last_date: string | null;
   local_date: string;
   tz: string;
   duration_bucket: DurationBucket | null;
@@ -182,7 +188,7 @@ export interface Today {
   streak: number;
   best_streak_month: number;
   /** Пн–вс текущей недели. */
-  week: { date: string; max_intensity: number | null }[];
+  week: { date: string; max_intensity: number | null; /** Была боль, в том числе без записанной силы. */ had_pain: boolean }[];
   /** warning — то же предупреждение, что в календаре за текущий месяц. */
   pill_days: { count: number; limit: number; warning?: PillWarning | null };
   last_attack: Attack | null;
@@ -226,7 +232,10 @@ export interface Stats {
   period: Period;
   from: string;
   to: string;
+  /** В среднем на месяц; averaged = false — просто число дней с болью за covered_days. */
   pain_days_per_month: number;
+  covered_days: number;
+  averaged: boolean;
   pain_days_per_month_prev: number | null;
   avg_intensity: number | null;
   avg_intensity_prev: number | null;
@@ -234,7 +243,7 @@ export interface Stats {
   bars: { start: string; label: string; pain_days: number; avg_intensity: number | null }[];
   bar_unit: 'week' | 'month';
   top_triggers: { title: string; count: number }[];
-  effectiveness: { medication: string; helped: number; total: number }[];
+  effectiveness: { medication: string; helped: number; partial: number; total: number }[];
   /** 15+ дней с болью три месяца подряд: мягкая подсказка обсудить с врачом. */
   chronic_hint: boolean;
   /** «Было — стало» по курсам профилактики; не зависит от периода. */
@@ -279,7 +288,6 @@ export interface ReminderSettings {
   daily_checkin: DailyReminder;
   weekly_summary: { enabled: boolean };
   med_followup: { enabled: boolean };
-  pressure: { enabled: boolean };
   /** Вопросы о сне и стрессе после «Не болит» в вечернем чек-ине. */
   checkin_factors: { enabled: boolean };
   /** Следующая отправка чек-ина в UTC (для подсказки), null если выключен. */
@@ -290,7 +298,6 @@ export type ReminderPatch = Partial<{
   daily_checkin: Partial<DailyReminder>;
   weekly_summary: { enabled: boolean };
   med_followup: { enabled: boolean };
-  pressure: { enabled: boolean };
   checkin_factors: { enabled: boolean };
 }>;
 

@@ -9,6 +9,8 @@ import { Mascot } from '../components/Mascot';
 import { PainSlider } from '../components/PainSlider';
 import { quiet } from '../design/tokens';
 import { t } from '../i18n/ru';
+import { newClientId } from '../lib/id';
+import { isOngoing } from '../lib/span';
 import { formatDuration, hhmm, inTz, now } from '../lib/time';
 import { useBackButton } from '../telegram/buttons';
 import { haptic, setChromeColor, setVerticalSwipe } from '../telegram/init';
@@ -19,6 +21,9 @@ function pickMed(meds: Medication[]): Medication | null {
   const taken = pain.filter((m) => m.last_taken_at).sort((a, b) => b.last_taken_at!.localeCompare(a.last_taken_at!));
   return taken[0] ?? pain[0] ?? null;
 }
+
+/** Повторное нажатие «Принял» раньше этого срока — случайное. */
+const SECOND_PILL_MS = 60_000;
 
 const Icon = {
   pill: <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="9" width="18" height="7" rx="3.5" /><path d="M12 9v7" /></svg>,
@@ -35,7 +40,13 @@ function QuietScreen({ initial, tz, med }: { initial: Attack | null; tz: string;
   const [over, setOver] = useState(false);
   const [, tick] = useState(0);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [error, setError] = useState(false);
   const creating = useRef<Promise<Attack> | null>(null);
+  // client_id приступа и приёма: повтор после потерянного ответа не создаёт вторую запись.
+  const attackKey = useRef(newClientId());
+  const tookKey = useRef(newClientId());
+  const tookAt = useRef(0);
+  const busy = useRef(false);
 
   useBackButton(() => nav('/', { replace: true }));
 
@@ -54,16 +65,39 @@ function QuietScreen({ initial, tz, med }: { initial: Attack | null; tz: string;
 
   // Открытый приступ отмечаем как «был тихий режим».
   useEffect(() => {
-    if (initial && !initial.quiet_mode_used) void api.updateAttack(initial.id, { quiet_mode_used: true });
+    // Отметка необязательна: без сети просто не ставится.
+    if (initial && !initial.quiet_mode_used) api.updateAttack(initial.id, { quiet_mode_used: true }).catch(() => {});
   }, [initial]);
 
   /** Текущий приступ; если его нет — создаём с выбранной силой. */
   const ensure = async (): Promise<Attack> => {
     if (attack) return attack;
-    creating.current ??= api.createAttack({ intensity: value, quiet_mode_used: true, duration_bucket: 'ongoing' });
-    const a = await creating.current;
-    setAttack(a);
-    return a;
+    creating.current ??= api.createAttack({
+      intensity: value, quiet_mode_used: true, duration_bucket: 'ongoing', client_id: attackKey.current,
+    });
+    try {
+      const a = await creating.current;
+      setAttack(a);
+      return a;
+    } catch (e) {
+      creating.current = null; // следующее действие попробует создать приступ снова
+      throw e;
+    }
+  };
+
+  /** Действие с сервером: одно за раз, при сбое — «Не удалось сохранить» и можно повторить. */
+  const act = async (fn: () => Promise<void>) => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      await fn();
+      setError(false);
+    } catch {
+      haptic.error();
+      setError(true);
+    } finally {
+      busy.current = false;
+    }
   };
 
   const onSlide = (v: number) => {
@@ -71,39 +105,53 @@ function QuietScreen({ initial, tz, med }: { initial: Attack | null; tz: string;
     if (pending.current) clearTimeout(pending.current);
     // Сохраняем, когда палец остановился: не каждый шаг становится точкой журнала.
     pending.current = setTimeout(() => {
+      pending.current = null;
       void (async () => {
-        const a = await ensure();
-        if (a.intensity !== v) setAttack(await api.updateAttack(a.id, { intensity: v }));
+        try {
+          const a = await ensure();
+          if (a.intensity !== v) setAttack(await api.updateAttack(a.id, { intensity: v }));
+          setError(false);
+        } catch {
+          setError(true);
+        }
       })();
     }, 600);
   };
 
-  const took = async () => {
+  const took = () => act(async () => {
     if (!med) {
       nav('/kit/new');
       return;
     }
+    if (Date.now() - tookAt.current < SECOND_PILL_MS) return; // дрогнула рука, а не вторая таблетка
     const a = await ensure();
-    const i = await api.addIntake(a.id, { medication_id: med.id });
+    const i = await api.addIntake(a.id, { medication_id: med.id, client_id: tookKey.current });
+    tookKey.current = newClientId();
+    tookAt.current = Date.now();
     const at = inTz(i.taken_at, tz);
     haptic.success();
     setTookText(t.quiet.tookDone(med.name, hhmm(at), hhmm(at.plus({ hours: 2 }))));
-  };
+  });
 
-  const rest = async () => {
+  const rest = () => act(async () => {
     const a = await ensure();
     const r = await api.restReminder(a.id);
     haptic.success();
     setRestText(t.quiet.restDone(hhmm(inTz(r.fire_at, tz))));
-  };
+  });
 
-  const finish = async () => {
+  const finish = () => act(async () => {
+    // Приступа нет и ничего не отмечено: записывать нечего, просто выходим.
+    if (!attack && !creating.current && !pending.current) {
+      nav('/', { replace: true });
+      return;
+    }
     const a = await ensure();
     await api.updateAttack(a.id, { end: true });
     haptic.success();
     setOver(true);
     setTimeout(() => nav('/', { replace: true }), 1200);
-  };
+  });
 
   const lasts = attack ? formatDuration(now().diff(inTz(attack.started_at, tz)).toMillis()) : null;
 
@@ -134,6 +182,7 @@ function QuietScreen({ initial, tz, med }: { initial: Attack | null; tz: string;
           {Icon.check}
           <span>{over ? t.quiet.overDone : t.quiet.over}</span>
         </button>
+        {error && <p className="qerr" role="alert">{t.quiet.saveError}</p>}
       </div>
     </main>
   );
@@ -153,7 +202,7 @@ export function Quiet() {
     return <QuietLoading onBack={() => nav('/', { replace: true })} />;
   }
   const initial = attackId != null ? attack.data! : (today.data?.active_attack ?? null);
-  return <QuietScreen initial={initial?.ended_at ? null : initial} tz={me.data!.tz} med={pickMed(meds.data!)} />;
+  return <QuietScreen initial={initial && isOngoing(initial) ? initial : null} tz={me.data!.tz} med={pickMed(meds.data!)} />;
 }
 
 function QuietLoading({ onBack }: { onBack: () => void }) {

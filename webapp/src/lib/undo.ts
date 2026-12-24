@@ -62,6 +62,14 @@ export function undo() {
   a.undo?.();
 }
 
+/** Забывает отложенное действие, не выполняя его: данных, к которым оно относится, больше нет. */
+export function dropUndo() {
+  if (timer) clearTimeout(timer);
+  timer = null;
+  store.set(null);
+  writeLocal(PERSIST_KEY, null);
+}
+
 /** Выполняет отложенное действие сейчас (истекло время, новое действие, приложение свернули). */
 export function commitNow(): Promise<void> {
   const a = store.get();
