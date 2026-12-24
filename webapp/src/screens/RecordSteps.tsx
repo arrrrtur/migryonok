@@ -3,8 +3,8 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { DateTime } from 'luxon';
-import { api } from '../api/client';
-import { invalidateDiary } from '../api/hooks';
+import { diary } from '../api/diary';
+import { refreshDiary } from '../api/hooks';
 import type { Attack, DurationBucket, Medication, ZoneId } from '../api/types';
 import { HeadPicker } from '../components/HeadPicker';
 import { MedRows } from '../components/MedRows';
@@ -15,7 +15,6 @@ import { ZoneSummary } from '../components/ZoneSummary';
 import { t } from '../i18n/ru';
 import { flatHead } from '../lib/flatHead';
 import { painMeds } from '../lib/meds';
-import { enqueue, isRetryable } from '../lib/outbox';
 import { parkForm } from '../lib/parkedForm';
 import { bodyOf, intakeInput, nowLocalInput, shiftLocal, timeFields, type FormState } from '../lib/recordForm';
 import { now as nowUtc } from '../lib/time';
@@ -76,21 +75,13 @@ export function RecordSteps({ tz, meds, last, form, clientId, start }: {
       ...bodyOf(s), ...timeFields(s, tz), client_id: clientId, intakes: s.meds.map((l) => intakeInput(l, tz)),
     };
     try {
-      const a = await api.createAttack(input);
+      const a = await diary.createAttack(input);
       finishDraft();
-      await invalidateDiary();
+      await refreshDiary();
       haptic.success();
       if (more) nav(`/record/${a.id}`, { replace: true });
       else nav(-1);
-    } catch (e) {
-      if (isRetryable(e)) {
-        // Нет сети: запись остаётся на телефоне и уйдёт сама, главная покажет «Нет сети».
-        enqueue(input);
-        finishDraft();
-        haptic.success();
-        nav(-1);
-        return;
-      }
+    } catch {
       haptic.error();
       showToast(t.common.saveError);
       setSaving(false);

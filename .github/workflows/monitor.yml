@@ -1,0 +1,48 @@
+# Проверка снаружи: отвечают ли сервис с базой и страница приложения. Неудачный запуск — письмо от
+# GitHub, а с секретами ALERT_BOT_TOKEN и ALERT_CHAT_ID ещё и сообщение в Telegram (deploy/README.md).
+name: Monitor
+
+on:
+  schedule:
+    # Не в начале часа: тогда очередь запусков GitHub длиннее всего.
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: monitor
+  cancel-in-progress: true
+
+env:
+  DOMAIN: ${{ vars.DOMAIN || 'migryonok.duckdns.org' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Сервис, база и страница приложения
+        run: |
+          check() {
+            for i in 1 2 3; do
+              curl -fsS --max-time 15 -o /dev/null "$1" && return 0
+              [ "$i" = 3 ] || sleep 20
+            done
+            echo "не отвечает: $1" >&2
+            return 1
+          }
+          check "https://$DOMAIN/healthz"
+          check "https://$DOMAIN/"
+      - name: Сообщение в Telegram
+        if: failure()
+        env:
+          TOKEN: ${{ secrets.ALERT_BOT_TOKEN }}
+          CHAT: ${{ secrets.ALERT_CHAT_ID }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -n "$TOKEN" ] && [ -n "$CHAT" ] || { echo "секреты не заданы, остаётся письмо GitHub"; exit 0; }
+          # Адрес с токеном — через stdin: в списке процессов и в журнале его не видно.
+          printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$TOKEN" |
+            curl -fsS --max-time 15 -o /dev/null -K - --data-urlencode "chat_id=$CHAT" \
+              --data-urlencode "text=⚠️ Мигрёнок не отвечает: $RUN"

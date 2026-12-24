@@ -2,7 +2,8 @@ import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { DateTime } from 'luxon';
 import { ApiError, api } from '../api/client';
-import { invalidateDiary, useAttack, useMe, useMedications, useToday, useTriggers } from '../api/hooks';
+import { diary } from '../api/diary';
+import { refreshDiary, useAttack, useMe, useMedications, useToday, useTriggers } from '../api/hooks';
 import type {
   Attack, AuraDuration, AuraTiming, AuraType, Character, DurationBucket, Impact, Medication, Radiate, SidePattern,
   Symptom, Trigger, Zone, ZoneId,
@@ -21,7 +22,7 @@ import { deleteAttackWithUndo } from '../lib/deleteAttack';
 import { clearDraft, currentDraft, draftSummary, type Draft } from '../lib/draft';
 import { flatHead } from '../lib/flatHead';
 import { newClientId } from '../lib/id';
-import { dropFromOutbox, enqueue, isRetryable, outboxItem } from '../lib/outbox';
+import { rejectedRecord, type CreateOp } from '../lib/outbox';
 import {
   bodyOf, emptyForm, endError, formOfAttack, formOfDraft, formOfInput, intakeChanges, intakeInput, nowLocalInput,
   timeFields, type FormState, type MedLine,
@@ -90,8 +91,8 @@ interface Source {
 }
 
 /** Полная форма: сохранённый приступ (attack) или запись из очереди, которую сервер не принял. */
-function Form({ tz, attack, meds, triggers, source }: {
-  tz: string; attack: Attack | null; meds: Medication[]; triggers: Trigger[]; source: Source;
+function Form({ tz, attack, rejected, meds, triggers, source }: {
+  tz: string; attack: Attack | null; rejected: CreateOp | null; meds: Medication[]; triggers: Trigger[]; source: Source;
 }) {
   const nav = useNavigate();
   const [toast, showToast] = useToast();
@@ -123,23 +124,12 @@ function Form({ tz, attack, meds, triggers, source }: {
       const body = { ...bodyOf(s), ...timeFields(s, tz, saved), ...(thenQuiet ? { quiet_mode_used: true } : {}) };
       let result: Attack;
       if (!saved) {
-        const input = { ...body, client_id: clientId, intakes: s.meds.map((l) => intakeInput(l, tz)) };
-        try {
-          result = await api.createAttack(input);
-        } catch (e) {
-          if (!isRetryable(e)) throw e;
-          // Нет сети: запись остаётся на телефоне и уйдёт сама, главная покажет «Нет сети».
-          enqueue(input);
-          haptic.success();
-          nav(-1);
-          return;
-        }
-        dropFromOutbox(clientId);
+        result = await diary.fixRecord(rejected!, { ...body, intakes: s.meds.map((l) => intakeInput(l, tz)) });
       } else {
-        result = await api.updateAttack(saved.attack.id, body);
+        result = await diary.updateAttack(saved.attack, body);
         await syncIntakes(saved.attack.id, saved.form.meds, s.meds, tz);
       }
-      await invalidateDiary();
+      await refreshDiary();
       haptic.success();
       if (thenQuiet) nav(`/quiet/${result.id}`, { replace: true });
       else nav(-1);
@@ -406,11 +396,9 @@ function EndField({ s, max, error, onChange }: {
 async function syncIntakes(attackId: number, was: MedLine[], next: MedLine[], tz: string) {
   const ch = intakeChanges(was, next, tz);
   await Promise.all([
-    ...ch.add.map((i) => api.addIntake(attackId, i)),
-    ...ch.update.map(({ id, ...p }) => api.updateIntake(id, p)),
-    ...ch.remove.map((id) => api.deleteIntake(id).catch((e: unknown) => {
-      if (!(e instanceof ApiError && e.status === 404)) throw e; // уже удалён прошлой попыткой
-    })),
+    ...ch.add.map((i) => diary.addIntake(attackId, i)),
+    ...ch.update.map(({ id, ...p }) => diary.updateIntake(id, p)),
+    ...ch.remove.map((id) => diary.deleteIntake(id)),
   ]);
 }
 
@@ -447,7 +435,7 @@ export function Record() {
   // Источник формы выбирается один раз: дальше черновик обновляет сама форма.
   const [back] = useState(() => parkedForm(attackId));
   const [draft] = useState(() => (attackId == null && !back ? currentDraft() : null));
-  const [rejected] = useState(() => outboxItem(params.get('outbox') ?? ''));
+  const [rejected] = useState(() => rejectedRecord(params.get('outbox') ?? ''));
   const [mode, setMode] = useState<'form' | 'ask' | 'draft'>(
     !draft || rejected ? 'form' : params.get('draft') === '1' ? 'draft' : 'ask');
   const [newId] = useState(newClientId);
@@ -455,7 +443,12 @@ export function Record() {
     parkForm(null);
   }, []);
 
-  const ready = me.data && meds.data && triggers.data && (attackId == null || attack.data);
+  // Правка начинается со свежих данных: сохранённые на устройстве могли устареть. Не дождались
+  // ответа — правим то, что есть. Открытую форму фоновое обновление не трогает.
+  const [opened, setOpened] = useState(false);
+  const known = attackId == null || (attack.data && (opened || attack.isError || !attack.isFetching));
+  const ready = me.data && meds.data && triggers.data && known;
+  if (ready && !opened) setOpened(true);
   if (ready) {
     const tz = me.data!.tz;
     if (mode === 'ask') {
@@ -469,7 +462,7 @@ export function Record() {
     let source: Source;
     if (back) source = { form: back.form, clientId: back.clientId };
     else if (attack.data) source = { form: formOfAttack(attack.data, tz), clientId: '' };
-    else if (rejected) source = { form: formOfInput(rejected.body, tz), clientId: rejected.client_id };
+    else if (rejected) source = { form: formOfInput(rejected.body, tz), clientId: rejected.key };
     else if (mode === 'draft') source = { form: formOfDraft(draft!.form, tz), clientId: draft!.client_id };
     else source = { form: emptyForm(tz, params.get('date')), clientId: newId };
     if (attackId == null && !rejected) {
@@ -479,7 +472,7 @@ export function Record() {
       );
     }
     return (
-      <Form key={attackId ?? 'new'} tz={tz} attack={attack.data ?? null} meds={meds.data!}
+      <Form key={attackId ?? 'new'} tz={tz} attack={attack.data ?? null} rejected={rejected} meds={meds.data!}
         triggers={triggers.data!} source={source} />
     );
   }

@@ -1,7 +1,7 @@
 // «Когда прошёл приступ?»: приступ закрылся без конца, потому что его забыли закрыть.
 import { useCallback, useState } from 'react';
-import { api } from '../api/client';
-import { invalidateDiary } from '../api/hooks';
+import { diary } from '../api/diary';
+import { refreshDiary } from '../api/hooks';
 import type { Attack, AttackPatch } from '../api/types';
 import { t } from '../i18n/ru';
 import { forgottenEnds } from '../lib/readings';
@@ -19,9 +19,9 @@ export function Unfinished({ a, tz, onError }: { a: Attack; tz: string; onError:
   const save = async (p: AttackPatch) => {
     setBusy(true);
     try {
-      await api.updateAttack(a.id, p);
+      await diary.updateAttack(a, p);
       haptic.success();
-      await invalidateDiary();
+      await refreshDiary();
     } catch {
       onError();
     } finally {

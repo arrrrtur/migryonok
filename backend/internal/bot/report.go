@@ -24,3 +24,9 @@ func (b *Bot) SendReport(ctx context.Context, chatID int64, filename string, pdf
 
 	return err
 }
+
+// SendAlert пишет владельцу сервиса о сбое или запуске.
+func (b *Bot) SendAlert(ctx context.Context, chatID int64, text string) error {
+	_, err := b.api.SendMessage(ctx, &tgbot.SendMessageParams{ChatID: chatID, Text: text})
+	return err
+}

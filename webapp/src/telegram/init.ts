@@ -123,6 +123,15 @@ export function rawInitData(): string {
   return launchInitData ?? retrieveRawInitData() ?? '';
 }
 
+/** Id пользователя этого запуска: чьи данные на устройстве. Сервер берёт id только из проверенной подписи. */
+export function launchUserId(): string {
+  try {
+    return String((JSON.parse(new URLSearchParams(rawInitData()).get('user') ?? '{}') as { id?: number }).id ?? '');
+  } catch {
+    return '';
+  }
+}
+
 /** Закрывает Mini App: следующий запуск из бота придёт со свежей initData. */
 export function closeApp() {
   if (miniApp.close.isAvailable()) miniApp.close();

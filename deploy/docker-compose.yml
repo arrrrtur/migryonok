@@ -44,6 +44,9 @@ services:
       # Пусто = long polling. Для webhook: https://<DOMAIN>/telegram/webhook (см. deploy/README.md).
       BOT_WEBHOOK_URL: ${BOT_WEBHOOK_URL:-}
       BOT_WEBHOOK_SECRET: ${BOT_WEBHOOK_SECRET:-}
+      # Кому бот пишет о сбоях и запуске (id в Telegram). Пусто — только журнал.
+      ALERT_CHAT_ID: ${ALERT_CHAT_ID:-}
+      APP_VERSION: ${IMAGE_TAG:-latest}
     mem_limit: 256m
     logging: *logging
 

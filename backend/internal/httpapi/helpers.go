@@ -81,6 +81,12 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, op string, err err
 		return
 	}
 
+	// Клиент закрыл соединение, не дождавшись ответа: это не сбой сервера.
+	if errors.Is(r.Context().Err(), context.Canceled) {
+		s.Log.InfoContext(r.Context(), "request canceled", "op", op)
+		return
+	}
+
 	s.Log.ErrorContext(r.Context(), op, "err", err)
 	writeError(w, http.StatusInternalServerError, "internal error")
 }

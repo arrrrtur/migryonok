@@ -3,13 +3,13 @@
 import { DateTime } from 'luxon';
 import { ApiError } from '../api/client';
 import type {
-  Attack, AttackInput, AttackPatch, Course, DurationBucket, Intake, IntakeInput, Me, Medication, MedicationInput, MedReminderInput,
+  Attack, AttackInput, AttackPatch, Course, Intake, IntakeInput, Me, Medication, MedicationInput, MedReminderInput,
   OnboardingInput, Period, ReadingInput, ReminderPatch, ReminderSettings, Trigger,
 } from '../api/types';
 import { computeCourse, nextDose } from '../lib/course';
 import { computeCalendar, computeStats, computeToday, medDaysThisMonth, painByDay, type DiaryInput } from '../lib/diary';
-import { peakOf, withPeak, withReading } from '../lib/readings';
-import { bucketFor, endFor, isOngoing, lastDate, type End } from '../lib/span';
+import { buildAttack, buildIntake, measured, patched } from '../lib/localAttack';
+import { isOngoing, lastDate } from '../lib/span';
 import { now, setFixedNow } from '../lib/time';
 import {
   earlierAttacks, MOCK_NOW, MOCK_TZ, mockDayFactors, mockMedications, mockPainFreeDays, mockTriggers, novemberAttacks,
@@ -156,64 +156,17 @@ function findAttack(attackId: number): Attack {
 function makeIntake(attackId: number | null, p: IntakeInput): Intake {
   const med = medications.find((m) => m.id === p.medication_id);
   if (!med) throw new ApiError(422, 'unknown medication');
-  return {
-    id: id(),
-    attack_id: attackId,
-    medication_id: med.id,
-    medication_name: med.name,
-    dose: med.dose,
-    qty: p.qty ?? 1,
-    taken_at: p.taken_at ?? now().toISO()!,
-    relief: null,
-  };
-}
-
-/** Поля конца приступа по чипу или явному времени (как journal.NewEnd на backend). */
-function endOf(startedAt: string, bucket: DurationBucket | null, ended?: string | null) {
-  const started = DateTime.fromISO(startedAt);
-  const e: End = ended ? { at: DateTime.fromISO(ended), unknown: false } : endFor(bucket, started, now(), me.tz);
-  return {
-    ended_at: e.at?.toUTC().toISO() ?? null,
-    end_unknown: e.unknown,
-    last_date: lastDate(started, e, me.tz),
-    duration_bucket: ended ? bucketFor(started, e.at!, bucket) : bucket,
-  };
+  return buildIntake(p, { id: id(), attackId, med, at: now() });
 }
 
 /** client_id → id приступа: повтор POST возвращает уже созданный, как backend. */
 const byClientId = new Map<string, number>();
 
 function createAttack(p: AttackInput): Attack {
-  // ?offline=1 — нет сети: запись уходит в очередь на телефоне (скриншот «Нет сети»).
-  if (params.get('offline') === '1') throw new TypeError('Failed to fetch');
   const known = p.client_id ? byClientId.get(p.client_id) : undefined;
   if (known != null) return findAttack(known);
-  const started = p.started_at ?? now().toISO()!;
   const attackId = id();
-  const a: Attack = {
-    id: attackId,
-    started_at: started,
-    ...endOf(started, p.duration_bucket ?? 'ongoing', p.ended_at),
-    local_date: DateTime.fromISO(started).setZone(me.tz).toISODate()!,
-    tz: me.tz,
-    intensity: p.intensity,
-    readings: [{ at: started, intensity: p.intensity }],
-    seen_at: started,
-    zones: p.zones ?? [],
-    side_pattern: p.side_pattern ?? null,
-    radiates: p.radiates ?? [],
-    character: p.character ?? [],
-    symptoms: p.symptoms ?? [],
-    impact: p.impact ?? null,
-    aura_types: p.symptoms?.includes('aura') ? p.aura_types ?? [] : [],
-    aura_duration: p.symptoms?.includes('aura') ? p.aura_duration ?? null : null,
-    aura_timing: p.symptoms?.includes('aura') ? p.aura_timing ?? null : null,
-    trigger_ids: p.trigger_ids ?? [],
-    note: p.note ?? '',
-    quiet_mode_used: p.quiet_mode_used ?? false,
-    intakes: [],
-  };
-  a.intakes = (p.intakes ?? []).map((i) => makeIntake(attackId, i));
+  const a = buildAttack(p, { id: attackId, tz: me.tz, at: now(), intakes: (p.intakes ?? []).map((i) => makeIntake(attackId, i)) });
   // Идёт не больше одного приступа: прежний получает «конец неизвестен».
   if (isOngoing(a)) {
     for (const x of attacks.filter(isOngoing)) Object.assign(x, { end_unknown: true, duration_bucket: null, last_date: x.local_date });
@@ -223,26 +176,12 @@ function createAttack(p: AttackInput): Attack {
   return a;
 }
 
-function addReading(a: Attack, p: ReadingInput): Attack {
-  const at = p.at ? DateTime.fromISO(p.at) : now();
-  a.readings = withReading(a.readings, at, p.intensity);
-  a.intensity = peakOf(a.readings);
-  a.seen_at = at.toUTC().toISO()!;
-  return a;
-}
+const addReading = (a: Attack, p: ReadingInput): Attack =>
+  Object.assign(a, measured(a, p.at ? DateTime.fromISO(p.at) : now(), p.intensity));
 
 function patchAttack(a: Attack, p: AttackPatch): Attack {
-  if (p.intensity != null && p.intensity !== a.intensity) a.readings = withPeak(a.readings, a.intensity, p.intensity);
   if (p.end_dismissed) dismissed.add(a.id);
-  const { end, end_dismissed: _, ended_at: endedAt, duration_bucket: bucket, ...rest } = p;
-  Object.assign(a, Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)));
-  if (p.started_at) a.local_date = DateTime.fromISO(p.started_at).setZone(a.tz).toISODate()!;
-  if (end) Object.assign(a, endOf(a.started_at, null, now().toISO()!));
-  else if (endedAt !== undefined || (bucket !== undefined && bucket !== a.duration_bucket)) {
-    Object.assign(a, endOf(a.started_at, bucket ?? a.duration_bucket, endedAt));
-  } else if (p.started_at) Object.assign(a, endOf(a.started_at, a.duration_bucket, a.ended_at));
-  if (!a.symptoms.includes('aura')) Object.assign(a, { aura_types: [], aura_duration: null, aura_timing: null });
-  return a;
+  return Object.assign(a, patched(a, p, now()));
 }
 
 function patchReminders(p: ReminderPatch): ReminderSettings {
@@ -410,6 +349,8 @@ const routes: [string, RegExp, Handler][] = [
 
 export async function mockRequest<T>(method: string, fullPath: string, body?: unknown): Promise<T> {
   if (params.get('fail') === '1') throw new ApiError(503, 'mock failure');
+  // ?offline=1 — нет сети: действия уходят в очередь на телефоне.
+  if (method !== 'GET' && params.get('offline') === '1') throw new TypeError('Failed to fetch');
   const [path, qs] = fullPath.split('?');
   for (const [m, re, h] of routes) {
     const match = method === m ? path.match(re) : null;

@@ -1,6 +1,6 @@
 import { deviceTimezone, isMock, rawInitData } from '../telegram/init';
 import type {
-  Attack, AttackInput, AttackPatch, CalendarMonth, DoctorLinkState, Intake, IntakeInput, Me,
+  Attack, AttackInput, AttackPatch, CalendarMonth, DoctorLinkState, ErrorReport, Intake, IntakeInput, Me,
   Medication, MedicationInput, MedReminderInput, MidasResult, MidasState, OnboardingInput, Period,
   ReadingInput, Relief, ReminderPatch, ReminderSettings, Stats, Today, Trigger, VisitQuestion, VisitState,
 } from './types';
@@ -24,14 +24,34 @@ export class ApiError extends Error {
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
+/** Сколько ждать ответа. Дольше — считаем, что сети нет: действие уйдёт из очереди. */
+const TIMEOUT_MS = 8_000;
+/** Отчёт сервер собирает и отправляет в чат, это дольше обычного запроса. */
+const REPORT_TIMEOUT_MS = 60_000;
+
 /** Запрос к backend: подпись initData + таймзона устройства в каждом запросе. */
-export async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
+export async function request<T>(method: Method, path: string, body?: unknown, timeout = TIMEOUT_MS): Promise<T> {
   if (isMock) {
     const { mockRequest } = await import('../mock/server');
     return mockRequest<T>(method, path, body);
   }
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), timeout);
+  try {
+    return await send<T>(method, path, body, abort.signal);
+  } catch (e) {
+    // Прерванный по времени запрос — то же, что его отсутствие: fetch без сети бросает TypeError.
+    if (abort.signal.aborted) throw new TypeError(`no response in ${timeout} ms`);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function send<T>(method: Method, path: string, body: unknown, signal: AbortSignal): Promise<T> {
   const res = await fetch(BASE + path, {
     method,
+    signal,
     headers: {
       'Content-Type': 'application/json',
       Authorization: `tma ${rawInitData()}`,
@@ -92,7 +112,7 @@ export const api = {
 
   calendar: (month: string) => request<CalendarMonth>('GET', '/calendar' + q({ month })),
   stats: (period: Period) => request<Stats>('GET', '/stats' + q({ period })),
-  reportPdf: (period: Period) => request<void>('POST', '/reports/pdf', { period }),
+  reportPdf: (period: Period) => request<void>('POST', '/reports/pdf', { period }, REPORT_TIMEOUT_MS),
   /** Ставит или снимает отметку «месячные начались» на локальную дату. */
   setCycleStart: (date: string, on: boolean) => request<void>(on ? 'PUT' : 'DELETE', `/cycle/starts/${date}`),
   setPainFree: (date: string, on: boolean) => request<void>(on ? 'PUT' : 'DELETE', `/days/${date}/pain-free`),
@@ -111,6 +131,9 @@ export const api = {
   doctorLink: () => request<DoctorLinkState>('GET', '/doctor-link'),
   createDoctorLink: () => request<DoctorLinkState>('POST', '/doctor-link'),
   revokeDoctorLink: () => request<void>('DELETE', '/doctor-link'),
+
+  /** Ошибка приложения для журнала сервера: без данных дневника (lib/errorLog). */
+  logError: (p: ErrorReport) => request<void>('POST', '/client-errors', p),
 
   reminders: () => request<ReminderSettings>('GET', '/reminders'),
   updateReminders: (p: ReminderPatch) => request<ReminderSettings>('PATCH', '/reminders', p),

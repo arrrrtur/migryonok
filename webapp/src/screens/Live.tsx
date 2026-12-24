@@ -1,8 +1,8 @@
 // Главная во время приступа: сила сейчас, замер, лекарства, «Прошло» и линия боли.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { api } from '../api/client';
-import { invalidateDiary } from '../api/hooks';
+import { diary } from '../api/diary';
+import { refreshDiary } from '../api/hooks';
 import type { Attack, AttackPatch, Intake, Medication, Relief } from '../api/types';
 import { AttackCurve } from '../components/AttackCurve';
 import { EndSheet } from '../components/EndSheet';
@@ -12,7 +12,6 @@ import { PillIcon } from '../components/PillIcon';
 import { PillSheet } from '../components/PillSheet';
 import { Card } from '../components/ui';
 import { t } from '../i18n/ru';
-import { newClientId } from '../lib/id';
 import { painMeds } from '../lib/meds';
 import { painLabel, painVar } from '../lib/pain';
 import { currentPain, isStale, lastMark } from '../lib/readings';
@@ -39,9 +38,6 @@ export function Live({ a, tz, meds, pill, onTook, notify }: {
   const [sheet, setSheet] = useState<'pill' | 'end' | null>(null);
   const [busy, setBusy] = useState(false);
   const close = useCallback(() => setSheet(null), []);
-  // Ключи живут до успеха: повтор после потерянного ответа не запишет второй замер или таблетку.
-  const readingKey = useRef(newClientId());
-  const takeKey = useRef(newClientId());
 
   useEffect(() => {
     const id = setInterval(() => tick((n) => n + 1), 60_000);
@@ -53,7 +49,7 @@ export function Live({ a, tz, meds, pill, onTook, notify }: {
   const kit = painMeds(meds);
   const since = (iso: string) => now().diff(inTz(iso, 'utc'));
 
-  /** Действие с сервером: одно за раз, при сбое — сообщение и можно повторить. */
+  /** Действие в приступе: одно за раз, при сбое — сообщение и можно повторить. */
   const act = async (fn: () => Promise<unknown>) => {
     if (busy) return;
     setBusy(true);
@@ -61,7 +57,7 @@ export function Live({ a, tz, meds, pill, onTook, notify }: {
       await fn();
       haptic.success();
       setSheet(null);
-      await invalidateDiary();
+      await refreshDiary();
     } catch {
       haptic.error();
       notify(t.common.saveError);
@@ -71,17 +67,15 @@ export function Live({ a, tz, meds, pill, onTook, notify }: {
   };
 
   const measure = (intensity: number) => act(async () => {
-    await api.addReading(a.id, { intensity, client_id: readingKey.current });
-    readingKey.current = newClientId();
+    await diary.addReading(a, intensity);
     setNext(null);
     notify(t.live.written(intensity, hhmm(nowIn(tz))));
   });
   const take = (m: Medication) => act(async () => {
-    await api.addIntake(a.id, { medication_id: m.id, client_id: takeKey.current });
-    takeKey.current = newClientId();
+    await diary.addIntake(a.id, m.id);
     onTook(m);
   });
-  const end = (p: AttackPatch) => act(() => api.updateAttack(a.id, p));
+  const end = (p: AttackPatch) => act(() => diary.updateAttack(a, p));
 
   const endSheet = sheet === 'end' && <EndSheet a={a} tz={tz} onClose={close} onEnd={end} />;
   const details = (
@@ -131,7 +125,7 @@ export function Live({ a, tz, meds, pill, onTook, notify }: {
           <div className="row">
             {RELIEFS.map((r) => (
               <button key={r} type="button" className="btn ghost grow" disabled={busy}
-                onClick={() => void act(() => api.updateIntake(ask.id, { relief: r }))}>
+                onClick={() => void act(() => diary.updateIntake(ask.id, { relief: r }))}>
                 {t.live.relief[r]}
               </button>
             ))}
