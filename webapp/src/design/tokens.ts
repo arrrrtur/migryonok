@@ -43,6 +43,9 @@ export const telegram = {
   separator: ['--tg-theme-section-separator-color', '#e3e3e8'],
 } as const;
 
+/** Доля цвета подписей темы в --mg-hint, остальное — цвет текста. */
+export const HINT_SHARE = 70;
+
 /** themeParams светлой и тёмной темы Telegram из макета: фолбэк вне Telegram и скриншоты. */
 export const telegramThemes = {
   light: {
@@ -63,7 +66,7 @@ export const telegramThemes = {
 export const ui = {
   /** Тёмные чернила на цветном фоне шкалы боли (цифры в кружках, календарь). */
   inkOnPain: '#1d1838',
-  /** Градиент кнопки «Болит сейчас». */
+  /** Градиент кнопки «Болит сейчас»; текст на нём — inkOnPain. */
   bigFrom: '#f2a07f',
   bigTo: '#e07a5f',
   onBrand: '#ffffff',
@@ -76,22 +79,25 @@ export const ui = {
   cycle: '#d9634a',
   tear: '#8fd0ff',
   /** Зоны головы: выбранная зона и эпицентр. */
-  zoneOn: '#f4a587',
-  zoneEpicenter: '#d9634a',
+  zoneOn: '#b8431f',
+  zoneEpicenter: '#5c1410',
   zoneChip: '#fbe3d9',
   zoneChipInk: '#6b2c1c',
-  /** Палитра 3D-головы: [база, наведение, граница] в светлой и тёмной теме. */
-  headLight: ['#ebe5f6', '#f8f5ff', '#9d92bd'],
-  headDark: ['#4a5870', '#5d6d88', '#26303f'],
-  headEye: '#2a2540',
+  /** Палитра 3D-головы — цвета тигрёнка: база, наведение, границы зон, полоски, уши. */
+  headBase: '#ffb25e',
+  headHover: '#ffc98d',
+  headSeam: '#8a4312',
+  headStripe: '#793318',
+  headEar: '#fd9126',
+  headEye: '#3d1d0c',
   /** Мультяшное лицо 3D-головы: блик в глазах, румянец, носик и внутренняя часть ушек. */
   headShine: '#ffffff',
   headCheek: '#ff9fb2',
   headNose: '#f58ba0',
-  headEarInner: '#ffc4cf',
+  headEarInner: '#ffe3c4',
   /** Свет сцены: небо и земля полусферного света. */
   lightSky: '#ffffff',
-  lightGround: '#7a6f99',
+  lightGround: '#b08a7a',
 } as const;
 
 /** Тихий режим: всегда тёмный, независимо от темы Telegram. */
@@ -117,7 +123,8 @@ export const pills = [
 ] as const;
 
 export const radius = { card: 14, button: 12, chip: 18, bigButton: 18, sheet: 22, input: 8 } as const;
-export const space = { screen: 12, card: 14, gap: 10, chipGap: 7 } as const;
+/** Шкала отступов кратна 4: 8 внутри группы, 12 между карточками, 16 до края карточки. */
+export const space = { screen: 12, card: 16, gap: 12, chipGap: 8 } as const;
 export const touchTarget = 44;
 export const slider = {
   height: 48, track: 16, trackRadius: 8, thumb: 40, thumbBorder: 3, quietDim: 'rgba(13,11,20,.5)',
@@ -143,7 +150,9 @@ const hsl = ([h, s, l]: readonly number[]) => `hsl(${h} ${s}% ${l}%)`;
 export function cssVariables(): [string, string][] {
   const vars: [string, string][] = [];
   for (const [k, [name, fallback]] of Object.entries(telegram)) {
-    vars.push([`--mg-${kebab(k)}`, `var(${name}, ${fallback})`]);
+    // Серый подписей в Telegram бледный (контраст 3,3): подмешиваем цвет текста темы.
+    const value = `var(${name}, ${fallback})`;
+    vars.push([`--mg-${kebab(k)}`, k === 'hint' ? `color-mix(in srgb, ${value} ${HINT_SHARE}%, var(--mg-text))` : value]);
   }
   for (const [k, v] of Object.entries(brand)) vars.push([`--mg-${kebab(k)}`, v]);
   pain.forEach((v, i) => vars.push([`--mg-pain-${i}`, v]));

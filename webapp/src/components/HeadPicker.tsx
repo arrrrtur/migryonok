@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useMemo, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useCallback, useMemo, useState, type ReactNode } from 'react';
 import type { Zone, ZoneId } from '../api/types';
 import { miniView } from '../lib/zones';
 import { HeadZones2D, HeadZones2DMini } from './HeadZones2D';
@@ -27,15 +27,17 @@ class Fallback extends Component<{ fallback: ReactNode; children: ReactNode }, {
   }
 }
 
-/** 3D-голова при наличии WebGL, иначе плоская схема с теми же зонами. */
+/** 3D-голова; если она не запустилась, плоская схема с теми же зонами. */
 export function HeadPicker({ zones, onTap, flat }: { zones: Zone[]; onTap: (id: ZoneId) => void; flat?: boolean }) {
   const webgl = useMemo(() => !flat && hasWebGL(), [flat]);
+  const [failed, setFailed] = useState(false);
+  const fail = useCallback(() => setFailed(true), []);
   const flatView = <HeadZones2D zones={zones} onTap={onTap} />;
-  if (!webgl) return flatView;
+  if (!webgl || failed) return flatView;
   return (
     <Fallback fallback={flatView}>
       <Suspense fallback={<div className="h3c skeleton" aria-busy="true" />}>
-        <Head3D zones={zones} onTap={onTap} />
+        <Head3D zones={zones} onTap={onTap} onFail={fail} />
       </Suspense>
     </Fallback>
   );
@@ -44,13 +46,15 @@ export function HeadPicker({ zones, onTap, flat }: { zones: Zone[]; onTap: (id: 
 /** Миниатюра головы с отмеченными зонами для свёрнутого «Где болит»: без вращения и касаний. */
 export function HeadMini({ zones, flat }: { zones: Zone[]; flat?: boolean }) {
   const webgl = useMemo(() => !flat && hasWebGL(), [flat]);
+  const [failed, setFailed] = useState(false);
+  const fail = useCallback(() => setFailed(true), []);
   const side = miniView(zones);
   const flatView = <HeadZones2DMini zones={zones} side={side} />;
-  if (!webgl) return flatView;
+  if (!webgl || failed) return flatView;
   return (
     <Fallback fallback={flatView}>
       <Suspense fallback={<div className="h3c mini skeleton" aria-busy="true" />}>
-        <Head3DMini key={side} zones={zones} side={side} />
+        <Head3DMini key={side} zones={zones} side={side} onFail={fail} />
       </Suspense>
     </Fallback>
   );

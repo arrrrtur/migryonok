@@ -1,5 +1,5 @@
 import { t } from '../i18n/ru';
-import { painTextVar, painVar } from '../lib/pain';
+import { painVar } from '../lib/pain';
 import { Mascot } from './Mascot';
 import { PainSlider } from './PainSlider';
 
@@ -10,9 +10,7 @@ export function PainScale({ value, onChange }: { value: number; onChange: (v: nu
       <div className="face" style={{ ['--face-bg' as string]: painVar(value) }} aria-hidden="true">
         <Mascot pain={value} />
       </div>
-      <div className="pv num" style={{ color: value ? painTextVar(value) : 'var(--mg-hint)' }} aria-hidden="true">
-        {value}
-      </div>
+      <div className="pv num" aria-hidden="true">{value}</div>
       <div className="pl" aria-live="polite">{t.pain.labels[value]}</div>
       <PainSlider value={value} onChange={onChange} />
       <div className="ticks" aria-hidden="true">

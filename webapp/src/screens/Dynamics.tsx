@@ -39,12 +39,12 @@ function Chart({ s }: { s: Stats }) {
       <ResponsiveContainer width="100%" height={150}>
         <BarChart data={data} margin={{ top: 18, right: 0, bottom: 0, left: 0 }} barCategoryGap="18%">
           <XAxis dataKey="start" tickFormatter={(_, i) => data[i]?.tick ?? ''} interval={0} tickLine={false}
-            axisLine={false} tick={{ fontSize: 11, fill: 'var(--mg-hint)' }} />
+            axisLine={false} tick={{ fontSize: 13, fill: 'var(--mg-hint)' }} />
           <Bar dataKey="pain_days" radius={[6, 6, 2, 2]} minPointSize={4} isAnimationActive={false}>
             {data.map((b) => (
               <Cell key={b.start} fill={b.avg_intensity != null ? painHex(b.avg_intensity) : 'var(--mg-separator)'} />
             ))}
-            <LabelList dataKey="pain_days" position="top" style={{ fontSize: 11, fill: 'var(--mg-hint)' }} />
+            <LabelList dataKey="pain_days" position="top" style={{ fontSize: 13, fill: 'var(--mg-hint)' }} />
           </Bar>
         </BarChart>
       </ResponsiveContainer>
