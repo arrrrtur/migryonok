@@ -1,5 +1,16 @@
 # Caddy сам выпускает и продлевает сертификат Let's Encrypt для DOMAIN
 # (нужны открытые порты 80 и 443 и A-запись DuckDNS на IP сервера).
+{
+	# Медленный или оборванный клиент не держит соединение вечно.
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 15s
+			write 75s
+			idle 2m
+		}
+	}
+}
 
 {$DOMAIN} {
 	encode zstd gzip
@@ -8,7 +19,15 @@
 	# /d/* — страница отчёта по ссылке для врача (без Telegram).
 	@backend path /api/* /telegram/* /healthz /d/*
 	handle @backend {
-		reverse_proxy backend:8080
+		request_body {
+			max_size 256KB
+		}
+		reverse_proxy backend:8080 {
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 60s
+			}
+		}
 	}
 
 	handle {

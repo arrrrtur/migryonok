@@ -58,6 +58,7 @@ jobs:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           push: true
+          build-args: ${{ matrix.name == 'web' && format('APP_VERSION={0}', env.TAG) || '' }}
           # Сервер x86_64; при переезде на ARM добавьте linux/arm64.
           platforms: linux/amd64
           tags: |
