@@ -59,7 +59,8 @@ const fillPainFreeDays = `-- name: FillPainFreeDays :execrows
 INSERT INTO day_logs (user_id, local_date, had_headache)
 SELECT $1::bigint, d::date, false
 FROM generate_series($2::date, $3::date, interval '1 day') AS d
-WHERE NOT EXISTS (SELECT 1 FROM attacks a WHERE a.user_id = $1::bigint AND a.local_date = d::date)
+WHERE NOT EXISTS (
+    SELECT 1 FROM attack_spans s WHERE s.user_id = $1::bigint AND d::date BETWEEN s.first_date AND s.last_date)
 ON CONFLICT (user_id, local_date) DO NOTHING
 `
 
@@ -80,22 +81,24 @@ func (q *Queries) FillPainFreeDays(ctx context.Context, arg FillPainFreeDaysPara
 }
 
 const knownDays = `-- name: KnownDays :many
-SELECT a.local_date FROM attacks a
-WHERE a.user_id = $1::bigint AND a.local_date BETWEEN $2::date AND $3::date
+SELECT d::date AS local_date
+FROM attack_spans s,
+     generate_series(greatest(s.first_date, $1::date), least(s.last_date, $2::date), interval '1 day') AS d
+WHERE s.user_id = $3::bigint AND s.first_date <= $2::date AND s.last_date >= $1::date
 UNION
 SELECT l.local_date FROM day_logs l
-WHERE l.user_id = $1::bigint AND l.local_date BETWEEN $2::date AND $3::date
+WHERE l.user_id = $3::bigint AND l.local_date BETWEEN $1::date AND $2::date
 `
 
 type KnownDaysParams struct {
-	UserID   int64     `json:"user_id"`
 	FromDate time.Time `json:"from_date"`
 	ToDate   time.Time `json:"to_date"`
+	UserID   int64     `json:"user_id"`
 }
 
 // Дни, о которых что-то известно: приступ или ответ чек-ина. Для вопроса о пропущенных днях.
 func (q *Queries) KnownDays(ctx context.Context, arg KnownDaysParams) ([]time.Time, error) {
-	rows, err := q.db.Query(ctx, knownDays, arg.UserID, arg.FromDate, arg.ToDate)
+	rows, err := q.db.Query(ctx, knownDays, arg.FromDate, arg.ToDate, arg.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +121,8 @@ const markPainFree = `-- name: MarkPainFree :execrows
 INSERT INTO day_logs (user_id, local_date, had_headache)
 SELECT $1::bigint, $2::date, false
 WHERE NOT EXISTS (
-    SELECT 1 FROM attacks a WHERE a.user_id = $1::bigint AND a.local_date = $2::date
+    SELECT 1 FROM attack_spans s
+    WHERE s.user_id = $1::bigint AND $2::date BETWEEN s.first_date AND s.last_date
 )
 ON CONFLICT (user_id, local_date) DO UPDATE
 SET had_headache = false, updated_at = now()

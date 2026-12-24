@@ -12,13 +12,15 @@ import (
 	"github.com/go-telegram/bot/models"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/arrrrtur/migryonok/backend/internal/journal"
+	"github.com/arrrrtur/migryonok/backend/internal/reminders"
 	"github.com/arrrrtur/migryonok/backend/internal/storage/db"
 )
 
 const attackEndPrefix = "attack:end:"
 
 // errSkip — напоминание неактуально (например, приступ уже закончился): не отправляем.
-var errSkip = errors.New("bot: reminder is not relevant anymore")
+var errSkip = reminders.ErrNotRelevant
 
 // screenURL — ссылка на Mini App с нужным экраном (?screen=quiet).
 func (b *Bot) screenURL(screen string) string {
@@ -41,7 +43,7 @@ func (b *Bot) restCheck(ctx context.Context, r db.Reminder, p *tgbot.SendMessage
 	}
 
 	a, err := db.New(b.pool).GetAttack(ctx, db.GetAttackParams{ID: *r.AttackID, UserID: r.UserID})
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && a.EndedAt != nil {
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && journal.Over(a) {
 		return errSkip
 	}
 
@@ -72,11 +74,13 @@ func (b *Bot) onAttackEnd(ctx context.Context, api *tgbot.Bot, u *models.Update)
 
 	text := "Отметил, что приступ закончился. Берегите себя 🌿"
 
-	now := time.Now().UTC()
+	q := db.New(b.pool)
 
-	_, err = db.New(b.pool).EndAttackIfOngoing(ctx, db.EndAttackIfOngoingParams{
-		ID: id, UserID: cq.From.ID, EndedAt: &now,
-	})
+	a, err := q.GetAttack(ctx, db.GetAttackParams{ID: id, UserID: cq.From.ID})
+	if err == nil {
+		_, err = journal.Finish(ctx, q, a, time.Now().UTC())
+	}
+
 	if err != nil {
 		b.log.Error("end attack", "err", err)
 

@@ -62,7 +62,9 @@ func (s *Server) getCalendar(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	d, err := loadDays(ctx, q, uid, from, to)
+	today := diary.LocalDate(s.Now(), loadLocation(u.Tz))
+
+	d, err := loadDays(ctx, q, uid, from, to, today)
 	if err != nil {
 		s.fail(w, r, "load days", err)
 		return
@@ -74,15 +76,24 @@ func (s *Server) getCalendar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	attacks, err := attacksJSON(ctx, q, list)
+	recs := make([]db.Attack, len(list))
+	for i, row := range list {
+		recs[i] = row.Attack
+	}
+
+	attacks, err := attacksJSON(ctx, q, recs)
 	if err != nil {
 		s.fail(w, r, "attacks json", err)
 		return
 	}
 
-	byDay := map[string][]attackJSON{}
-	for _, a := range attacks {
-		byDay[a.LocalDate] = append(byDay[a.LocalDate], a)
+	// Приступ виден в каждом своём дне.
+	byDay := map[diary.Date][]attackJSON{}
+
+	for i, row := range list {
+		for _, day := range diary.SpanDays(row.Attack.LocalDate, row.SpanEnd, today) {
+			byDay[day] = append(byDay[day], attacks[i])
+		}
 	}
 
 	logs := make(map[diary.Date]diary.DayLog, len(d.Logs))
@@ -99,7 +110,7 @@ func (s *Server) getCalendar(w http.ResponseWriter, r *http.Request) {
 	for day := from; !day.After(to); day = day.AddDate(0, 0, 1) {
 		key := day.Format(time.DateOnly)
 		cd := calendarDay{
-			Date: key, HadMed: pills[day], PainFree: free[day], CycleStart: cycle[day], Attacks: nonNil(byDay[key]),
+			Date: key, HadMed: pills[day], PainFree: free[day], CycleStart: cycle[day], Attacks: nonNil(byDay[day]),
 			SleepHours: logs[day].SleepHours, Stress: logs[day].Stress,
 		}
 

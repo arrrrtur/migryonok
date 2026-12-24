@@ -3,6 +3,7 @@ package bot
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/arrrrtur/migryonok/backend/internal/diary"
+	"github.com/arrrrtur/migryonok/backend/internal/journal"
 	"github.com/arrrrtur/migryonok/backend/internal/storage/db"
 )
 
@@ -155,17 +157,21 @@ func (b *Bot) ensureAttack(ctx context.Context, q *db.Queries, usr db.User, n in
 		return a, err
 	}
 
-	a, err = q.CreateAttack(ctx, db.CreateAttackParams{
-		UserID: usr.ID, StartedAt: started, Tz: usr.Tz, LocalDate: diary.LocalDate(started, loadLocation(usr.Tz)),
-		Intensity: n, DurationBucket: new("ongoing"), Zones: []byte("[]"), Radiates: []string{},
+	loc := loadLocation(usr.Tz)
+	now := time.Now().UTC()
+	end := journal.ChipEnd(started, new(diary.BucketOngoing), now, loc)
+
+	a, _, err = journal.Start(ctx, q, db.CreateAttackParams{
+		UserID: usr.ID, StartedAt: started, Tz: usr.Tz, LocalDate: diary.LocalDate(started, loc),
+		EndUnknown: end.Unknown, LastDate: end.LastDate, Intensity: n, DurationBucket: end.Bucket, Zones: []byte("[]"), Radiates: []string{},
 		Character: []string{}, Symptoms: []string{}, IntensityLog: []byte("[]"), AuraTypes: []string{},
 	})
-	if err != nil {
-		return a, err
+	if err != nil || journal.Over(a) {
+		return a, err // уже идёт более поздний приступ: спрашивать «прошло?» не о чем
 	}
 
 	_, err = q.CreateOneShotReminder(ctx, db.CreateOneShotReminderParams{
-		UserID: usr.ID, Kind: kindAttackCheck, Tz: usr.Tz, AttackID: &a.ID, NextFireAt: time.Now().UTC().Add(attackCheckDelay),
+		UserID: usr.ID, Kind: kindAttackCheck, Tz: usr.Tz, AttackID: &a.ID, NextFireAt: now.Add(attackCheckDelay),
 	})
 
 	return a, err
@@ -229,7 +235,15 @@ func (b *Bot) onPainMed(ctx context.Context, api *tgbot.Bot, u *models.Update) {
 	loc := loadLocation(usr.Tz)
 	now := time.Now().UTC()
 
-	name, err := b.takeMed(ctx, q, usr, attackID, medID, now)
+	var name string
+
+	err = b.inTx(ctx, func(q *db.Queries) error {
+		var err error
+
+		name, err = b.takeMed(ctx, q, usr, attackID, medID, now)
+
+		return err
+	})
 	if err != nil {
 		b.log.Error("pain med: intake", "err", err)
 		b.editOrSend(ctx, cq, "Не получилось записать лекарство. Отметьте его в дневнике.", nil)
@@ -260,9 +274,8 @@ func (b *Bot) takeMed(ctx context.Context, q *db.Queries, usr db.User, attackID,
 		return "", err
 	}
 
-	_, err = q.CreateIntake(ctx, db.CreateIntakeParams{
-		UserID: usr.ID, MedicationID: m.ID, AttackID: &attackID, TakenAt: now, Tz: usr.Tz,
-		LocalDate: diary.LocalDate(now, loadLocation(usr.Tz)), Qty: 1,
+	_, _, err = journal.Take(ctx, q, usr.ID, usr.Tz, journal.Intake{
+		MedicationID: m.ID, AttackID: &attackID, TakenAt: now, Qty: 1, Tap: true,
 	})
 
 	return m.Name, err
@@ -275,7 +288,7 @@ func (b *Bot) attackCheck(ctx context.Context, r db.Reminder, p *tgbot.SendMessa
 	}
 
 	a, err := db.New(b.pool).GetAttack(ctx, db.GetAttackParams{ID: *r.AttackID, UserID: r.UserID})
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && a.EndedAt != nil {
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && journal.Over(a) {
 		return errSkip
 	}
 
@@ -314,7 +327,7 @@ func (b *Bot) onCheck(ctx context.Context, api *tgbot.Bot, u *models.Update) {
 	}
 
 	a, err := q.GetAttack(ctx, db.GetAttackParams{ID: attackID, UserID: usr.ID})
-	if err != nil || a.EndedAt != nil {
+	if err != nil || journal.Over(a) {
 		b.dropButtons(ctx, cq)
 		b.send(ctx, cq.From.ID, checkGoneReply, nil)
 
@@ -331,11 +344,11 @@ func (b *Bot) onCheck(ctx context.Context, api *tgbot.Bot, u *models.Update) {
 	b.stillFromCheck(ctx, q, usr, a)
 }
 
-// endFromCheck закрывает приступ и отмечает «помогло» у недавних приёмов без ответа.
+// endFromCheck закрывает приступ и спрашивает «помогло?» о недавних приёмах без ответа.
 func (b *Bot) endFromCheck(ctx context.Context, q *db.Queries, usr db.User, a db.Attack) {
 	now := time.Now().UTC()
 
-	n, err := q.EndAttackIfOngoing(ctx, db.EndAttackIfOngoingParams{ID: a.ID, UserID: usr.ID, EndedAt: &now})
+	ended, err := journal.Finish(ctx, q, a, now)
 	if err != nil {
 		b.log.Error("attack check: end", "err", err)
 		b.send(ctx, usr.ID, "Не получилось сохранить. Отметьте конец приступа в дневнике.", nil)
@@ -343,38 +356,43 @@ func (b *Bot) endFromCheck(ctx context.Context, q *db.Queries, usr db.User, a db
 		return
 	}
 
-	if n == 0 {
+	if !ended {
 		b.send(ctx, usr.ID, checkGoneReply, nil)
 		return
 	}
 
-	b.markRelief(ctx, q, usr.ID, a.ID, now)
 	b.sendSticker(ctx, usr.ID, moodNoPain)
 	b.send(ctx, usr.ID, checkEndReply(now.In(loadLocation(usr.Tz)), now.Sub(a.StartedAt)), nil)
+	b.askRelief(ctx, q, usr, a.ID, now)
 }
 
-// markRelief — «помогло» приёмам приступа без ответа, принятым не раньше reliefWindow.
-func (b *Bot) markRelief(ctx context.Context, q *db.Queries, userID, attackID int64, now time.Time) {
+// reliefPending — приёмы приступа без ответа «помогло?», принятые не раньше reliefWindow до now.
+func reliefPending(ctx context.Context, q *db.Queries, attackID int64, now time.Time) ([]db.ListIntakesByAttacksRow, error) {
 	intakes, err := q.ListIntakesByAttacks(ctx, []int64{attackID})
+	if err != nil {
+		return nil, err
+	}
+
+	return slices.DeleteFunc(intakes, func(i db.ListIntakesByAttacksRow) bool {
+		return i.Relief != nil || i.MedicationKind == medPreventive || now.Sub(i.TakenAt) > reliefWindow
+	}), nil
+}
+
+// askRelief задаёт обычный вопрос «Помогло?» о недавних приёмах закончившегося приступа. То, что боль
+// прошла, ещё не значит, что помогло лекарство: эффект записывает только ответ пользователя.
+func (b *Bot) askRelief(ctx context.Context, q *db.Queries, usr db.User, attackID int64, now time.Time) {
+	intakes, err := reliefPending(ctx, q, attackID, now)
 	if err != nil {
 		b.log.Warn("attack check: intakes", "err", err)
 		return
 	}
 
-	full := "full"
-
 	for _, i := range intakes {
-		if i.Relief != nil || i.MedicationKind == medPreventive || now.Sub(i.TakenAt) > reliefWindow {
-			continue
-		}
+		b.send(ctx, usr.ID, followupText(i.MedicationName, i.Dose, i.TakenAt.In(loadLocation(usr.Tz))), reliefKeyboard(i.ID))
 
-		err := q.UpdateIntake(ctx, db.UpdateIntakeParams{ID: i.ID, UserID: userID, Qty: i.Qty, Relief: &full})
-		if err == nil {
-			err = q.DisableIntakeFollowup(ctx, &i.ID)
-		}
-
-		if err != nil {
-			b.log.Warn("attack check: relief", "err", err)
+		// Вопрос из расписания о том же приёме больше не нужен.
+		if err := q.DisableIntakeFollowup(ctx, &i.ID); err != nil {
+			b.log.Warn("attack check: followup", "err", err)
 		}
 	}
 }

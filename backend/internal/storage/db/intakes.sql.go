@@ -8,25 +8,31 @@ package db
 import (
 	"context"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createIntake = `-- name: CreateIntake :one
-INSERT INTO med_intakes (user_id, medication_id, attack_id, taken_at, tz, local_date, dose, qty)
-SELECT $1, m.id, $2, $3, $4, $5, m.default_dose, $6
-FROM medications m WHERE m.id = $7 AND m.user_id = $1
-RETURNING id, user_id, medication_id, attack_id, taken_at, tz, local_date, dose, relief, created_at, qty
+INSERT INTO med_intakes (user_id, medication_id, attack_id, taken_at, tz, local_date, dose, qty, client_id)
+SELECT $1, m.id, $2, $3, $4, $5, m.default_dose, $6, $7
+FROM medications m WHERE m.id = $8 AND m.user_id = $1
+ON CONFLICT (user_id, client_id) WHERE client_id IS NOT NULL DO NOTHING
+RETURNING id, user_id, medication_id, attack_id, taken_at, tz, local_date, dose, relief, created_at, qty, client_id
 `
 
 type CreateIntakeParams struct {
-	UserID       int64     `json:"user_id"`
-	AttackID     *int64    `json:"attack_id"`
-	TakenAt      time.Time `json:"taken_at"`
-	Tz           string    `json:"tz"`
-	LocalDate    time.Time `json:"local_date"`
-	Qty          int16     `json:"qty"`
-	MedicationID int64     `json:"medication_id"`
+	UserID       int64       `json:"user_id"`
+	AttackID     *int64      `json:"attack_id"`
+	TakenAt      time.Time   `json:"taken_at"`
+	Tz           string      `json:"tz"`
+	LocalDate    time.Time   `json:"local_date"`
+	Qty          int16       `json:"qty"`
+	ClientID     pgtype.UUID `json:"client_id"`
+	MedicationID int64       `json:"medication_id"`
 }
 
+// С client_id, который у пользователя уже есть, строка не вставляется: pgx.ErrNoRows, приём —
+// GetIntakeByClientID. Тот же ответ, если лекарства нет в аптечке.
 func (q *Queries) CreateIntake(ctx context.Context, arg CreateIntakeParams) (MedIntake, error) {
 	row := q.db.QueryRow(ctx, createIntake,
 		arg.UserID,
@@ -35,6 +41,7 @@ func (q *Queries) CreateIntake(ctx context.Context, arg CreateIntakeParams) (Med
 		arg.Tz,
 		arg.LocalDate,
 		arg.Qty,
+		arg.ClientID,
 		arg.MedicationID,
 	)
 	var i MedIntake
@@ -50,12 +57,13 @@ func (q *Queries) CreateIntake(ctx context.Context, arg CreateIntakeParams) (Med
 		&i.Relief,
 		&i.CreatedAt,
 		&i.Qty,
+		&i.ClientID,
 	)
 	return i, err
 }
 
-const deleteIntake = `-- name: DeleteIntake :execrows
-DELETE FROM med_intakes WHERE id = $1 AND user_id = $2
+const deleteIntake = `-- name: DeleteIntake :one
+DELETE FROM med_intakes WHERE id = $1 AND user_id = $2 RETURNING attack_id
 `
 
 type DeleteIntakeParams struct {
@@ -63,16 +71,15 @@ type DeleteIntakeParams struct {
 	UserID int64 `json:"user_id"`
 }
 
-func (q *Queries) DeleteIntake(ctx context.Context, arg DeleteIntakeParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteIntake, arg.ID, arg.UserID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) DeleteIntake(ctx context.Context, arg DeleteIntakeParams) (*int64, error) {
+	row := q.db.QueryRow(ctx, deleteIntake, arg.ID, arg.UserID)
+	var attack_id *int64
+	err := row.Scan(&attack_id)
+	return attack_id, err
 }
 
 const getIntake = `-- name: GetIntake :one
-SELECT i.id, i.user_id, i.medication_id, i.attack_id, i.taken_at, i.tz, i.local_date, i.dose, i.relief, i.created_at, i.qty, m.name AS medication_name, m.class AS medication_kind
+SELECT i.id, i.user_id, i.medication_id, i.attack_id, i.taken_at, i.tz, i.local_date, i.dose, i.relief, i.created_at, i.qty, i.client_id, m.name AS medication_name, m.class AS medication_kind
 FROM med_intakes i JOIN medications m ON m.id = i.medication_id
 WHERE i.id = $1 AND i.user_id = $2
 `
@@ -83,19 +90,20 @@ type GetIntakeParams struct {
 }
 
 type GetIntakeRow struct {
-	ID             int64     `json:"id"`
-	UserID         int64     `json:"user_id"`
-	MedicationID   int64     `json:"medication_id"`
-	AttackID       *int64    `json:"attack_id"`
-	TakenAt        time.Time `json:"taken_at"`
-	Tz             string    `json:"tz"`
-	LocalDate      time.Time `json:"local_date"`
-	Dose           string    `json:"dose"`
-	Relief         *string   `json:"relief"`
-	CreatedAt      time.Time `json:"created_at"`
-	Qty            int16     `json:"qty"`
-	MedicationName string    `json:"medication_name"`
-	MedicationKind string    `json:"medication_kind"`
+	ID             int64       `json:"id"`
+	UserID         int64       `json:"user_id"`
+	MedicationID   int64       `json:"medication_id"`
+	AttackID       *int64      `json:"attack_id"`
+	TakenAt        time.Time   `json:"taken_at"`
+	Tz             string      `json:"tz"`
+	LocalDate      time.Time   `json:"local_date"`
+	Dose           string      `json:"dose"`
+	Relief         *string     `json:"relief"`
+	CreatedAt      time.Time   `json:"created_at"`
+	Qty            int16       `json:"qty"`
+	ClientID       pgtype.UUID `json:"client_id"`
+	MedicationName string      `json:"medication_name"`
+	MedicationKind string      `json:"medication_kind"`
 }
 
 func (q *Queries) GetIntake(ctx context.Context, arg GetIntakeParams) (GetIntakeRow, error) {
@@ -113,8 +121,38 @@ func (q *Queries) GetIntake(ctx context.Context, arg GetIntakeParams) (GetIntake
 		&i.Relief,
 		&i.CreatedAt,
 		&i.Qty,
+		&i.ClientID,
 		&i.MedicationName,
 		&i.MedicationKind,
+	)
+	return i, err
+}
+
+const getIntakeByClientID = `-- name: GetIntakeByClientID :one
+SELECT id, user_id, medication_id, attack_id, taken_at, tz, local_date, dose, relief, created_at, qty, client_id FROM med_intakes WHERE user_id = $1 AND client_id = $2
+`
+
+type GetIntakeByClientIDParams struct {
+	UserID   int64       `json:"user_id"`
+	ClientID pgtype.UUID `json:"client_id"`
+}
+
+func (q *Queries) GetIntakeByClientID(ctx context.Context, arg GetIntakeByClientIDParams) (MedIntake, error) {
+	row := q.db.QueryRow(ctx, getIntakeByClientID, arg.UserID, arg.ClientID)
+	var i MedIntake
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.MedicationID,
+		&i.AttackID,
+		&i.TakenAt,
+		&i.Tz,
+		&i.LocalDate,
+		&i.Dose,
+		&i.Relief,
+		&i.CreatedAt,
+		&i.Qty,
+		&i.ClientID,
 	)
 	return i, err
 }
@@ -157,26 +195,27 @@ func (q *Queries) IntakeDays(ctx context.Context, arg IntakeDaysParams) ([]Intak
 }
 
 const lastIntake = `-- name: LastIntake :one
-SELECT i.id, i.user_id, i.medication_id, i.attack_id, i.taken_at, i.tz, i.local_date, i.dose, i.relief, i.created_at, i.qty, m.name AS medication_name, m.class AS medication_kind
+SELECT i.id, i.user_id, i.medication_id, i.attack_id, i.taken_at, i.tz, i.local_date, i.dose, i.relief, i.created_at, i.qty, i.client_id, m.name AS medication_name, m.class AS medication_kind
 FROM med_intakes i JOIN medications m ON m.id = i.medication_id
 WHERE i.user_id = $1 AND m.class <> 'preventive' AND NOT m.archived
 ORDER BY i.taken_at DESC LIMIT 1
 `
 
 type LastIntakeRow struct {
-	ID             int64     `json:"id"`
-	UserID         int64     `json:"user_id"`
-	MedicationID   int64     `json:"medication_id"`
-	AttackID       *int64    `json:"attack_id"`
-	TakenAt        time.Time `json:"taken_at"`
-	Tz             string    `json:"tz"`
-	LocalDate      time.Time `json:"local_date"`
-	Dose           string    `json:"dose"`
-	Relief         *string   `json:"relief"`
-	CreatedAt      time.Time `json:"created_at"`
-	Qty            int16     `json:"qty"`
-	MedicationName string    `json:"medication_name"`
-	MedicationKind string    `json:"medication_kind"`
+	ID             int64       `json:"id"`
+	UserID         int64       `json:"user_id"`
+	MedicationID   int64       `json:"medication_id"`
+	AttackID       *int64      `json:"attack_id"`
+	TakenAt        time.Time   `json:"taken_at"`
+	Tz             string      `json:"tz"`
+	LocalDate      time.Time   `json:"local_date"`
+	Dose           string      `json:"dose"`
+	Relief         *string     `json:"relief"`
+	CreatedAt      time.Time   `json:"created_at"`
+	Qty            int16       `json:"qty"`
+	ClientID       pgtype.UUID `json:"client_id"`
+	MedicationName string      `json:"medication_name"`
+	MedicationKind string      `json:"medication_kind"`
 }
 
 // Последний приём обезболивающего: для кнопки «Принял …» в тихом режиме.
@@ -195,6 +234,7 @@ func (q *Queries) LastIntake(ctx context.Context, userID int64) (LastIntakeRow, 
 		&i.Relief,
 		&i.CreatedAt,
 		&i.Qty,
+		&i.ClientID,
 		&i.MedicationName,
 		&i.MedicationKind,
 	)
@@ -202,26 +242,27 @@ func (q *Queries) LastIntake(ctx context.Context, userID int64) (LastIntakeRow, 
 }
 
 const listIntakesByAttacks = `-- name: ListIntakesByAttacks :many
-SELECT i.id, i.user_id, i.medication_id, i.attack_id, i.taken_at, i.tz, i.local_date, i.dose, i.relief, i.created_at, i.qty, m.name AS medication_name, m.class AS medication_kind
+SELECT i.id, i.user_id, i.medication_id, i.attack_id, i.taken_at, i.tz, i.local_date, i.dose, i.relief, i.created_at, i.qty, i.client_id, m.name AS medication_name, m.class AS medication_kind
 FROM med_intakes i JOIN medications m ON m.id = i.medication_id
 WHERE i.attack_id = ANY($1::bigint[])
 ORDER BY i.taken_at
 `
 
 type ListIntakesByAttacksRow struct {
-	ID             int64     `json:"id"`
-	UserID         int64     `json:"user_id"`
-	MedicationID   int64     `json:"medication_id"`
-	AttackID       *int64    `json:"attack_id"`
-	TakenAt        time.Time `json:"taken_at"`
-	Tz             string    `json:"tz"`
-	LocalDate      time.Time `json:"local_date"`
-	Dose           string    `json:"dose"`
-	Relief         *string   `json:"relief"`
-	CreatedAt      time.Time `json:"created_at"`
-	Qty            int16     `json:"qty"`
-	MedicationName string    `json:"medication_name"`
-	MedicationKind string    `json:"medication_kind"`
+	ID             int64       `json:"id"`
+	UserID         int64       `json:"user_id"`
+	MedicationID   int64       `json:"medication_id"`
+	AttackID       *int64      `json:"attack_id"`
+	TakenAt        time.Time   `json:"taken_at"`
+	Tz             string      `json:"tz"`
+	LocalDate      time.Time   `json:"local_date"`
+	Dose           string      `json:"dose"`
+	Relief         *string     `json:"relief"`
+	CreatedAt      time.Time   `json:"created_at"`
+	Qty            int16       `json:"qty"`
+	ClientID       pgtype.UUID `json:"client_id"`
+	MedicationName string      `json:"medication_name"`
+	MedicationKind string      `json:"medication_kind"`
 }
 
 func (q *Queries) ListIntakesByAttacks(ctx context.Context, attackIds []int64) ([]ListIntakesByAttacksRow, error) {
@@ -245,6 +286,7 @@ func (q *Queries) ListIntakesByAttacks(ctx context.Context, attackIds []int64) (
 			&i.Relief,
 			&i.CreatedAt,
 			&i.Qty,
+			&i.ClientID,
 			&i.MedicationName,
 			&i.MedicationKind,
 		); err != nil {
@@ -256,6 +298,64 @@ func (q *Queries) ListIntakesByAttacks(ctx context.Context, attackIds []int64) (
 		return nil, err
 	}
 	return items, nil
+}
+
+const recentSameIntake = `-- name: RecentSameIntake :one
+SELECT id, user_id, medication_id, attack_id, taken_at, tz, local_date, dose, relief, created_at, qty, client_id FROM med_intakes
+WHERE user_id = $1 AND medication_id = $2 AND attack_id IS NOT DISTINCT FROM $3
+  AND local_date = $4 AND created_at >= now() - interval '1 minute'
+ORDER BY id DESC LIMIT 1
+`
+
+type RecentSameIntakeParams struct {
+	UserID       int64     `json:"user_id"`
+	MedicationID int64     `json:"medication_id"`
+	AttackID     *int64    `json:"attack_id"`
+	LocalDate    time.Time `json:"local_date"`
+}
+
+// Приём того же лекарства в том же приступе, записанный за последнюю минуту: повторное нажатие кнопки в чате.
+func (q *Queries) RecentSameIntake(ctx context.Context, arg RecentSameIntakeParams) (MedIntake, error) {
+	row := q.db.QueryRow(ctx, recentSameIntake,
+		arg.UserID,
+		arg.MedicationID,
+		arg.AttackID,
+		arg.LocalDate,
+	)
+	var i MedIntake
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.MedicationID,
+		&i.AttackID,
+		&i.TakenAt,
+		&i.Tz,
+		&i.LocalDate,
+		&i.Dose,
+		&i.Relief,
+		&i.CreatedAt,
+		&i.Qty,
+		&i.ClientID,
+	)
+	return i, err
+}
+
+const setIntakeRelief = `-- name: SetIntakeRelief :execrows
+UPDATE med_intakes SET relief = $1 WHERE id = $2 AND user_id = $3
+`
+
+type SetIntakeReliefParams struct {
+	Relief *string `json:"relief"`
+	ID     int64   `json:"id"`
+	UserID int64   `json:"user_id"`
+}
+
+func (q *Queries) SetIntakeRelief(ctx context.Context, arg SetIntakeReliefParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setIntakeRelief, arg.Relief, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const statIntakes = `-- name: StatIntakes :many
@@ -305,20 +405,26 @@ func (q *Queries) StatIntakes(ctx context.Context, arg StatIntakesParams) ([]Sta
 }
 
 const updateIntake = `-- name: UpdateIntake :exec
-UPDATE med_intakes SET qty = $1, relief = $2 WHERE id = $3 AND user_id = $4
+UPDATE med_intakes
+SET qty = $1, relief = $2, taken_at = $3, local_date = $4
+WHERE id = $5 AND user_id = $6
 `
 
 type UpdateIntakeParams struct {
-	Qty    int16   `json:"qty"`
-	Relief *string `json:"relief"`
-	ID     int64   `json:"id"`
-	UserID int64   `json:"user_id"`
+	Qty       int16     `json:"qty"`
+	Relief    *string   `json:"relief"`
+	TakenAt   time.Time `json:"taken_at"`
+	LocalDate time.Time `json:"local_date"`
+	ID        int64     `json:"id"`
+	UserID    int64     `json:"user_id"`
 }
 
 func (q *Queries) UpdateIntake(ctx context.Context, arg UpdateIntakeParams) error {
 	_, err := q.db.Exec(ctx, updateIntake,
 		arg.Qty,
 		arg.Relief,
+		arg.TakenAt,
+		arg.LocalDate,
 		arg.ID,
 		arg.UserID,
 	)

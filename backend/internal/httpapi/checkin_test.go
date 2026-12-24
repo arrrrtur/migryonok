@@ -22,7 +22,7 @@ func TestCheckinMissedDaysAndFactors(t *testing.T) {
 
 	// Приступ 30 ноября записан в приложении, 29-го уже есть ответ «болела».
 	started := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
-	c.do(http.MethodPost, "/attacks", map[string]any{"intensity": 5, "started_at": started}, http.StatusCreated, nil)
+	c.do(http.MethodPost, "/attacks", map[string]any{"intensity": 5, "started_at": started, "duration_bucket": "1to4h"}, http.StatusCreated, nil)
 
 	if err := q.UpsertDayLog(ctx, db.UpsertDayLogParams{UserID: c.userID, LocalDate: day("2026-11-29"), HadHeadache: true}); err != nil {
 		t.Fatal(err)

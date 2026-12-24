@@ -31,8 +31,8 @@ type todayResponse struct {
 	Pressure *struct{} `json:"pressure"`
 }
 
-// loadDays собирает приступы, приёмы и ответы чек-ина за период.
-func loadDays(ctx context.Context, q *db.Queries, userID int64, from, to time.Time) (diary.Days, error) {
+// loadDays собирает дни приступов, приёмы и ответы чек-ина за период. today обрезает идущий приступ.
+func loadDays(ctx context.Context, q *db.Queries, userID int64, from, to, today time.Time) (diary.Days, error) {
 	var d diary.Days
 
 	pains, err := q.PainDays(ctx, db.PainDaysParams{UserID: userID, FromDate: from, ToDate: to})
@@ -41,7 +41,7 @@ func loadDays(ctx context.Context, q *db.Queries, userID int64, from, to time.Ti
 	}
 
 	for _, p := range pains {
-		d.Pains = append(d.Pains, diary.DayPain{Date: p.LocalDate, Intensity: int(p.Intensity)})
+		d.AddAttack(p.FirstDate, p.LastDate, today, int(p.Intensity))
 	}
 
 	intakes, err := q.IntakeDays(ctx, db.IntakeDaysParams{UserID: userID, FromDate: from, ToDate: to})
@@ -103,26 +103,18 @@ func (s *Server) getToday(w http.ResponseWriter, r *http.Request) {
 	from := today.AddDate(0, 0, -historyDays)
 	q := db.New(s.Pool)
 
-	d, err := loadDays(ctx, q, u.ID, from, today)
+	d, err := loadDays(ctx, q, u.ID, from, today, today)
 	if err != nil {
 		s.fail(w, r, "load days", err)
 		return
 	}
 
-	// Серия считается с регистрации, но записи задним числом могут быть раньше неё.
-	since := diary.LocalDate(u.CreatedAt, loc)
-	for _, p := range d.Pains {
-		if p.Date.Before(since) {
-			since = p.Date
-		}
-	}
-
-	pain := d.PainByDay()
+	pain, free := d.PainByDay(), d.PainFreeDays()
 
 	var resp todayResponse
 
-	resp.Streak = diary.Streak(pain, today, since)
-	resp.BestStreakMonth = diary.BestStreak(pain, today, since)
+	resp.Streak = diary.Streak(free, pain, today)
+	resp.BestStreakMonth = diary.BestStreak(free, today)
 	resp.Week = diary.Week(pain, today)
 
 	pills, triptan := d.PillDays(diary.MonthStart(today), today)
@@ -147,7 +139,7 @@ func (s *Server) getToday(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	active, err := q.ActiveAttack(ctx, db.ActiveAttackParams{UserID: u.ID, Since: now.Add(-72 * time.Hour)})
+	active, err := q.ActiveAttack(ctx, db.ActiveAttackParams{UserID: u.ID, Since: now.Add(-diary.ActiveWindow)})
 	if err == nil {
 		list = append(list, active)
 	} else if !errors.Is(err, pgx.ErrNoRows) {

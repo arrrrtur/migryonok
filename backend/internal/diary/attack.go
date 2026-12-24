@@ -128,31 +128,6 @@ func ValidateSet(field string, vs, allowed []string) error {
 	return nil
 }
 
-// bucketLength — верхняя граница чипа длительности.
-var bucketLength = map[string]time.Duration{
-	"lt1h":    time.Hour,
-	"1to4h":   4 * time.Hour,
-	"4to72h":  72 * time.Hour,
-	"all_day": 24 * time.Hour,
-}
-
-// EndFor возвращает ended_at для чипа длительности: started + верхняя граница; для
-// «Идёт сейчас» и пустого чипа — nil (приступ идёт).
-func EndFor(bucket *string, started time.Time) *time.Time {
-	if bucket == nil {
-		return nil
-	}
-
-	d, ok := bucketLength[*bucket]
-	if !ok {
-		return nil
-	}
-
-	end := started.Add(d)
-
-	return &end
-}
-
 // LocalDate — дата момента t по часам в зоне loc (как дата без зоны, полночь UTC).
 func LocalDate(t time.Time, loc *time.Location) time.Time {
 	y, m, d := t.In(loc).Date()

@@ -43,6 +43,7 @@ func New(o Options) (*Bot, error) {
 
 	opts := []tgbot.Option{
 		tgbot.WithDefaultHandler(b.onDefault),
+		tgbot.WithMiddlewares(b.trackBlock),
 		tgbot.WithCallbackQueryDataHandler(checkinPrefix, tgbot.MatchTypePrefix, b.onCheckin),
 		tgbot.WithCallbackQueryDataHandler(deletePrefix, tgbot.MatchTypePrefix, b.onDeleteConfirm),
 		tgbot.WithCallbackQueryDataHandler(attackEndPrefix, tgbot.MatchTypePrefix, b.onAttackEnd),

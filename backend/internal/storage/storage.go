@@ -4,6 +4,7 @@ package storage
 
 import (
 	"context"
+	"database/sql"
 	"embed"
 	"fmt"
 	"io/fs"
@@ -45,21 +46,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	db := stdlib.OpenDBFromPool(pool)
 	defer db.Close()
 
-	fsys, err := fs.Sub(migrations, "migrations")
-	if err != nil {
-		return err
-	}
-
-	locker, err := lock.NewPostgresSessionLocker()
-	if err != nil {
-		return fmt.Errorf("migrate lock: %w", err)
-	}
-
-	// Новые миграции именуются временной меткой (goose create), параллельные ветки не спорят за
-	// номер. Ветку могут смёржить позже ветки с более поздней меткой, поэтому разрешаем накатывать
-	// пропущенные миграции не по порядку: миграции только добавляют независимые поля и таблицы.
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, fsys,
-		goose.WithSessionLocker(locker), goose.WithAllowOutofOrder(true))
+	provider, err := newProvider(db)
 	if err != nil {
 		return fmt.Errorf("migrate: %w", err)
 	}
@@ -69,4 +56,22 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 
 	return nil
+}
+
+func newProvider(db *sql.DB) (*goose.Provider, error) {
+	fsys, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		return nil, err
+	}
+
+	locker, err := lock.NewPostgresSessionLocker()
+	if err != nil {
+		return nil, fmt.Errorf("lock: %w", err)
+	}
+
+	// Новые миграции именуются временной меткой (goose create), параллельные ветки не спорят за
+	// номер. Ветку могут смёржить позже ветки с более поздней меткой, поэтому разрешаем накатывать
+	// пропущенные миграции не по порядку: миграции только добавляют независимые поля и таблицы.
+	return goose.NewProvider(goose.DialectPostgres, db, fsys,
+		goose.WithSessionLocker(locker), goose.WithAllowOutofOrder(true))
 }

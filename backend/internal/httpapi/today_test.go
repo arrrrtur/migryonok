@@ -41,11 +41,16 @@ func TestTodayAndCalendar(t *testing.T) {
 	add(24, 6, kit[1].ID)
 	add(28, 4, kit[1].ID)
 
+	// Серия — только отмеченные дни: 5–8 и 29 ноября.
+	for _, day := range []string{"05", "06", "07", "08", "29"} {
+		c.do(http.MethodPut, "/days/2026-11-"+day+"/pain-free", nil, http.StatusNoContent, nil)
+	}
+
 	var today todayResponse
 
 	c.do(http.MethodGet, "/today", nil, http.StatusOK, &today)
 
-	if today.Streak != 1 || today.BestStreakMonth != 7 || today.PillDays.Count != 5 || today.PillDays.Limit != 10 {
+	if today.Streak != 1 || today.BestStreakMonth != 4 || today.PillDays.Count != 5 || today.PillDays.Limit != 10 {
 		t.Fatalf("today: streak %d best %d pills %+v", today.Streak, today.BestStreakMonth, today.PillDays)
 	}
 

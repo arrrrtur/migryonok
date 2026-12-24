@@ -10,8 +10,10 @@ SET had_headache = EXCLUDED.had_headache, updated_at = now();
 
 -- name: KnownDays :many
 -- Дни, о которых что-то известно: приступ или ответ чек-ина. Для вопроса о пропущенных днях.
-SELECT a.local_date FROM attacks a
-WHERE a.user_id = @user_id::bigint AND a.local_date BETWEEN @from_date::date AND @to_date::date
+SELECT d::date AS local_date
+FROM attack_spans s,
+     generate_series(greatest(s.first_date, @from_date::date), least(s.last_date, @to_date::date), interval '1 day') AS d
+WHERE s.user_id = @user_id::bigint AND s.first_date <= @to_date::date AND s.last_date >= @from_date::date
 UNION
 SELECT l.local_date FROM day_logs l
 WHERE l.user_id = @user_id::bigint AND l.local_date BETWEEN @from_date::date AND @to_date::date;
@@ -22,7 +24,8 @@ WHERE l.user_id = @user_id::bigint AND l.local_date BETWEEN @from_date::date AND
 INSERT INTO day_logs (user_id, local_date, had_headache)
 SELECT @user_id::bigint, d::date, false
 FROM generate_series(@from_date::date, @to_date::date, interval '1 day') AS d
-WHERE NOT EXISTS (SELECT 1 FROM attacks a WHERE a.user_id = @user_id::bigint AND a.local_date = d::date)
+WHERE NOT EXISTS (
+    SELECT 1 FROM attack_spans s WHERE s.user_id = @user_id::bigint AND d::date BETWEEN s.first_date AND s.last_date)
 ON CONFLICT (user_id, local_date) DO NOTHING;
 
 -- name: SetDayLogSleep :execrows
@@ -39,7 +42,8 @@ WHERE user_id = @user_id AND local_date = @local_date;
 INSERT INTO day_logs (user_id, local_date, had_headache)
 SELECT @user_id::bigint, @local_date::date, false
 WHERE NOT EXISTS (
-    SELECT 1 FROM attacks a WHERE a.user_id = @user_id::bigint AND a.local_date = @local_date::date
+    SELECT 1 FROM attack_spans s
+    WHERE s.user_id = @user_id::bigint AND @local_date::date BETWEEN s.first_date AND s.last_date
 )
 ON CONFLICT (user_id, local_date) DO UPDATE
 SET had_headache = false, updated_at = now();

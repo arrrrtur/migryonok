@@ -10,6 +10,20 @@ import (
 	"time"
 )
 
+const clearBotBlocked = `-- name: ClearBotBlocked :execrows
+UPDATE users SET bot_blocked_at = NULL, write_access = true, updated_at = now()
+WHERE id = $1 AND bot_blocked_at IS NOT NULL
+`
+
+// Пользователь вернулся в чат: бот снова может писать.
+func (q *Queries) ClearBotBlocked(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.Exec(ctx, clearBotBlocked, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteUser = `-- name: DeleteUser :exec
 DELETE FROM users WHERE id = $1
 `
@@ -21,7 +35,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id int64) error {
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure, track_cycle, notify_checkin_factors, missed_asked_through FROM users WHERE id = $1
+SELECT id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure, track_cycle, notify_checkin_factors, missed_asked_through, bot_blocked_at FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
@@ -42,6 +56,7 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 		&i.TrackCycle,
 		&i.NotifyCheckinFactors,
 		&i.MissedAskedThrough,
+		&i.BotBlockedAt,
 	)
 	return i, err
 }
@@ -53,6 +68,20 @@ SELECT id FROM users WHERE id = $1 FOR UPDATE
 // Последовательные ответы одного пользователя из чата: двойное нажатие не создаёт дублей.
 func (q *Queries) LockUser(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, lockUser, id)
+	return err
+}
+
+const setBotBlocked = `-- name: SetBotBlocked :exec
+UPDATE users SET bot_blocked_at = $1::timestamptz, updated_at = now() WHERE id = $2
+`
+
+type SetBotBlockedParams struct {
+	BlockedAt time.Time `json:"blocked_at"`
+	ID        int64     `json:"id"`
+}
+
+func (q *Queries) SetBotBlocked(ctx context.Context, arg SetBotBlockedParams) error {
+	_, err := q.db.Exec(ctx, setBotBlocked, arg.BlockedAt, arg.ID)
 	return err
 }
 
@@ -138,7 +167,10 @@ func (q *Queries) SetUserTrackCycle(ctx context.Context, arg SetUserTrackCyclePa
 }
 
 const setUserWriteAccess = `-- name: SetUserWriteAccess :exec
-UPDATE users SET write_access = $1, updated_at = now() WHERE id = $2
+UPDATE users
+SET write_access = $1, updated_at = now(),
+    bot_blocked_at = CASE WHEN $1 THEN NULL ELSE bot_blocked_at END
+WHERE id = $2
 `
 
 type SetUserWriteAccessParams struct {
@@ -159,7 +191,7 @@ SET first_name = EXCLUDED.first_name,
     username   = EXCLUDED.username,
     locale     = EXCLUDED.locale,
     updated_at = now()
-RETURNING id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure, track_cycle, notify_checkin_factors, missed_asked_through
+RETURNING id, first_name, username, locale, tz, onboarded, write_access, created_at, updated_at, notify_med_followup, notify_pressure, track_cycle, notify_checkin_factors, missed_asked_through, bot_blocked_at
 `
 
 type UpsertUserParams struct {
@@ -196,6 +228,7 @@ func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (User, e
 		&i.TrackCycle,
 		&i.NotifyCheckinFactors,
 		&i.MissedAskedThrough,
+		&i.BotBlockedAt,
 	)
 	return i, err
 }

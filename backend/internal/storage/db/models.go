@@ -34,6 +34,15 @@ type Attack struct {
 	AuraDuration   *string     `json:"aura_duration"`
 	AuraTiming     *string     `json:"aura_timing"`
 	ClientID       pgtype.UUID `json:"client_id"`
+	EndUnknown     bool        `json:"end_unknown"`
+	LastDate       *time.Time  `json:"last_date"`
+}
+
+type AttackSpan struct {
+	AttackID  int64     `json:"attack_id"`
+	UserID    int64     `json:"user_id"`
+	FirstDate time.Time `json:"first_date"`
+	LastDate  time.Time `json:"last_date"`
 }
 
 type AttackTrigger struct {
@@ -78,17 +87,18 @@ type DoctorVisit struct {
 }
 
 type MedIntake struct {
-	ID           int64     `json:"id"`
-	UserID       int64     `json:"user_id"`
-	MedicationID int64     `json:"medication_id"`
-	AttackID     *int64    `json:"attack_id"`
-	TakenAt      time.Time `json:"taken_at"`
-	Tz           string    `json:"tz"`
-	LocalDate    time.Time `json:"local_date"`
-	Dose         string    `json:"dose"`
-	Relief       *string   `json:"relief"`
-	CreatedAt    time.Time `json:"created_at"`
-	Qty          int16     `json:"qty"`
+	ID           int64       `json:"id"`
+	UserID       int64       `json:"user_id"`
+	MedicationID int64       `json:"medication_id"`
+	AttackID     *int64      `json:"attack_id"`
+	TakenAt      time.Time   `json:"taken_at"`
+	Tz           string      `json:"tz"`
+	LocalDate    time.Time   `json:"local_date"`
+	Dose         string      `json:"dose"`
+	Relief       *string     `json:"relief"`
+	CreatedAt    time.Time   `json:"created_at"`
+	Qty          int16       `json:"qty"`
+	ClientID     pgtype.UUID `json:"client_id"`
 }
 
 type Medication struct {
@@ -135,6 +145,21 @@ type Reminder struct {
 	DueOn        *time.Time  `json:"due_on"`
 }
 
+type ReminderKind struct {
+	Kind string `json:"kind"`
+}
+
+type ReminderSend struct {
+	ID         int64     `json:"id"`
+	ReminderID int64     `json:"reminder_id"`
+	UserID     int64     `json:"user_id"`
+	FireAt     time.Time `json:"fire_at"`
+	Status     string    `json:"status"`
+	Attempts   int16     `json:"attempts"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
 type Trigger struct {
 	ID        int64     `json:"id"`
 	UserID    *int64    `json:"user_id"`
@@ -161,6 +186,7 @@ type User struct {
 	TrackCycle           bool       `json:"track_cycle"`
 	NotifyCheckinFactors bool       `json:"notify_checkin_factors"`
 	MissedAskedThrough   *time.Time `json:"missed_asked_through"`
+	BotBlockedAt         *time.Time `json:"bot_blocked_at"`
 }
 
 type VisitQuestion struct {

@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// Пороги дней с обезболивающими в месяц (AAFP 2020) и с какого дня предупреждать. Без триптанов
-// предупреждаем с 8 дней: ориентир клинических рекомендаций — не чаще 2 дней в неделю.
+// Пороги дней с обезболивающими в месяц (AAFP 2020) и с какого дня предупреждать. Порог 10 — для
+// триптанов и комбинированных анальгетиков (ICHD-3). Без них предупреждаем с 8 дней: ориентир клинических рекомендаций — не чаще 2 дней в неделю.
 const (
 	TriptanLimit       = 10
 	AnalgesicLimit     = 15
@@ -14,9 +14,9 @@ const (
 	analgesicWarnFrom  = 8
 	defaultPillLimit   = TriptanLimit
 	MedKindTriptan     = "triptan"
+	MedKindCombination = "combination"
 	MedKindPreventive  = "preventive"
 	weekDays           = 7
-	activeAttackWindow = 72 * time.Hour
 )
 
 // Date — локальная дата пользователя (полночь UTC, как хранит pgx тип date).
@@ -82,8 +82,16 @@ func (d Days) PainFreeDays() map[Date]bool {
 	return m
 }
 
-// PillDays — разные дни с обезболивающими в [from, to] и были ли среди них триптаны.
-func (d Days) PillDays(from, to Date) (days map[Date]bool, triptan bool) {
+// AddAttack добавляет боль во все дни приступа от first до last, но не позже today.
+func (d *Days) AddAttack(first, last, today Date, intensity int) {
+	for _, day := range SpanDays(first, last, today) {
+		d.Pains = append(d.Pains, DayPain{Date: day, Intensity: intensity})
+	}
+}
+
+// PillDays — разные дни с обезболивающими в [from, to] и были ли среди них лекарства с порогом
+// 10 дней: триптаны или комбинированные.
+func (d Days) PillDays(from, to Date) (days map[Date]bool, strict bool) {
 	days = map[Date]bool{}
 
 	for _, i := range d.Intakes {
@@ -93,12 +101,12 @@ func (d Days) PillDays(from, to Date) (days map[Date]bool, triptan bool) {
 
 		days[i.Date] = true
 
-		if i.Kind == MedKindTriptan {
-			triptan = true
+		if i.Kind == MedKindTriptan || i.Kind == MedKindCombination {
+			strict = true
 		}
 	}
 
-	return days, triptan
+	return days, strict
 }
 
 // PillWarning — мягкое предупреждение о частоте обезболивающих; nil — предупреждать не о чем.
@@ -108,7 +116,7 @@ type PillWarning struct {
 	Limit int    `json:"limit"`
 }
 
-// WarnPills возвращает предупреждение: если были триптаны — с 7 дней из 10, иначе с 8 (порог 15).
+// WarnPills возвращает предупреждение: если были лекарства с порогом 10 (triptan) — с 7 дней из 10, иначе с 8 (порог 15).
 func WarnPills(days int, triptan bool) *PillWarning {
 	if triptan {
 		if days >= triptanWarnFrom {
@@ -125,35 +133,32 @@ func WarnPills(days int, triptan bool) *PillWarning {
 	return nil
 }
 
-// Streak — дней подряд без боли, считая назад от today (включительно) до since.
-func Streak(pain map[Date]int, today, since Date) int {
+// Streak — дней подряд с отметкой «без боли» (free, как PainFreeDays), считая назад от today.
+// День без данных серию прерывает: о нём ничего не известно. Сегодня ещё может не быть ответа —
+// тогда считаем до вчера, если сегодня не было боли.
+func Streak(free map[Date]bool, pain map[Date]int, today Date) int {
+	day := today
+	if _, hurts := pain[today]; !free[today] && !hurts {
+		day = today.AddDate(0, 0, -1)
+	}
+
 	n := 0
-
-	for day := today; !day.Before(since); day = day.AddDate(0, 0, -1) {
-		if _, ok := pain[day]; ok {
-			break
-		}
-
+	for ; free[day]; day = day.AddDate(0, 0, -1) {
 		n++
 	}
 
 	return n
 }
 
-// BestStreak — самая длинная серия без боли с начала месяца today до today (не раньше since).
-func BestStreak(pain map[Date]int, today, since Date) int {
-	start := MonthStart(today)
-	if since.After(start) {
-		start = since
-	}
-
+// BestStreak — самая длинная серия отметок «без боли» с начала месяца today до today.
+func BestStreak(free map[Date]bool, today Date) int {
 	best, run := 0, 0
 
-	for day := start; !day.After(today); day = day.AddDate(0, 0, 1) {
-		if _, ok := pain[day]; ok {
-			run = 0
-		} else {
+	for day := MonthStart(today); !day.After(today); day = day.AddDate(0, 0, 1) {
+		if free[day] {
 			run++
+		} else {
+			run = 0
 		}
 
 		best = max(best, run)
@@ -178,6 +183,8 @@ func WeekStart(d Date) Date {
 type WeekDay struct {
 	Date         string `json:"date"`
 	MaxIntensity *int   `json:"max_intensity"`
+	// HadPain — в день была боль, в том числе с неизвестной силой («болела» в чек-ине).
+	HadPain bool `json:"had_pain"`
 }
 
 // Week — пн–вс недели today.
@@ -189,8 +196,11 @@ func Week(pain map[Date]int, today Date) []WeekDay {
 		day := start.AddDate(0, 0, i)
 		w := WeekDay{Date: day.Format(time.DateOnly)}
 
-		if v, ok := pain[day]; ok && v >= 0 {
-			w.MaxIntensity = &v
+		if v, ok := pain[day]; ok {
+			w.HadPain = true
+			if v >= 0 {
+				w.MaxIntensity = &v
+			}
 		}
 
 		out = append(out, w)
@@ -242,8 +252,3 @@ func Summarize(d Days, from, to Date) MonthSummary {
 
 // Round1 — округление до одного знака после запятой.
 func Round1(v float64) float64 { return math.Round(v*10) / 10 }
-
-// IsActive — приступ считается идущим на главной, если не закрыт и начат не раньше 72 ч назад.
-func IsActive(started time.Time, ended *time.Time, now time.Time) bool {
-	return ended == nil && now.Sub(started) <= activeAttackWindow
-}

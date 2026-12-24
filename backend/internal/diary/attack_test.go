@@ -44,32 +44,6 @@ func allZones() []Zone {
 	return z
 }
 
-func TestEndFor(t *testing.T) {
-	start := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
-	str := func(s string) *string { return &s }
-
-	tests := []struct {
-		bucket *string
-		want   *time.Duration
-	}{
-		{nil, nil},
-		{str("ongoing"), nil},
-		{str("lt1h"), new(time.Hour)},
-		{str("1to4h"), new(4 * time.Hour)},
-		{str("4to72h"), new(72 * time.Hour)},
-		{str("all_day"), new(24 * time.Hour)},
-	}
-	for _, tt := range tests {
-		got := EndFor(tt.bucket, start)
-		switch {
-		case tt.want == nil && got != nil:
-			t.Errorf("%v: got %v, want nil", tt.bucket, got)
-		case tt.want != nil && (got == nil || !got.Equal(start.Add(*tt.want))):
-			t.Errorf("%v: got %v, want +%v", *tt.bucket, got, *tt.want)
-		}
-	}
-}
-
 func TestLocalDate(t *testing.T) {
 	msk, _ := time.LoadLocation("Europe/Moscow")
 

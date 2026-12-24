@@ -17,7 +17,10 @@ SELECT * FROM users WHERE id = @id;
 UPDATE users SET tz = @tz, updated_at = now() WHERE id = @id;
 
 -- name: SetUserWriteAccess :exec
-UPDATE users SET write_access = @write_access, updated_at = now() WHERE id = @id;
+UPDATE users
+SET write_access = @write_access, updated_at = now(),
+    bot_blocked_at = CASE WHEN @write_access THEN NULL ELSE bot_blocked_at END
+WHERE id = @id;
 
 -- name: SetUserOnboarded :exec
 UPDATE users SET onboarded = true, updated_at = now() WHERE id = @id;
@@ -42,3 +45,11 @@ UPDATE users SET track_cycle = @track_cycle, updated_at = now() WHERE id = @id;
 -- name: LockUser :exec
 -- Последовательные ответы одного пользователя из чата: двойное нажатие не создаёт дублей.
 SELECT id FROM users WHERE id = @id FOR UPDATE;
+
+-- name: SetBotBlocked :exec
+UPDATE users SET bot_blocked_at = @blocked_at::timestamptz, updated_at = now() WHERE id = @id;
+
+-- name: ClearBotBlocked :execrows
+-- Пользователь вернулся в чат: бот снова может писать.
+UPDATE users SET bot_blocked_at = NULL, write_access = true, updated_at = now()
+WHERE id = @id AND bot_blocked_at IS NOT NULL;

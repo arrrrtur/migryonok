@@ -1,26 +1,53 @@
 -- name: LockDueReminders :many
--- Берёт напоминания, которые пора отправить. Вызывать внутри транзакции:
--- SKIP LOCKED позволяет запускать несколько воркеров без дублей.
-SELECT * FROM reminders
-WHERE enabled AND next_fire_at <= @now
-ORDER BY next_fire_at
+-- Берёт напоминания, которые пора отправить. Вызывать внутри транзакции: SKIP LOCKED позволяет
+-- запускать несколько воркеров без дублей. Заблокировавшим бота не пишем.
+SELECT r.* FROM reminders r
+JOIN users u ON u.id = r.user_id
+WHERE r.enabled AND r.next_fire_at <= @now AND u.bot_blocked_at IS NULL
+ORDER BY r.next_fire_at
 LIMIT @batch_size
-FOR UPDATE SKIP LOCKED;
+FOR UPDATE OF r SKIP LOCKED;
+
+-- name: LogReminderSend :exec
+-- Одно срабатывание — одна строка журнала.
+INSERT INTO reminder_sends (reminder_id, user_id, fire_at) VALUES (@reminder_id, @user_id, @fire_at)
+ON CONFLICT (reminder_id, fire_at) DO NOTHING;
+
+-- name: PendingSends :many
+SELECT s.id, s.fire_at, sqlc.embed(r) FROM reminder_sends s
+JOIN reminders r ON r.id = s.reminder_id
+WHERE s.status = 'pending'
+ORDER BY s.fire_at, s.id
+LIMIT @batch_size;
+
+-- name: ClaimSend :execrows
+-- Перед обращением к Bot API. 0 строк — срабатывание уже взял другой воркер.
+UPDATE reminder_sends SET status = 'sending', attempts = attempts + 1, updated_at = now()
+WHERE id = @id AND status = 'pending';
+
+-- name: DropUserSends :exec
+-- Пользователь заблокировал бота: остальные его сообщения из журнала не отправляются.
+UPDATE reminder_sends SET status = 'blocked', updated_at = now() WHERE user_id = @user_id AND status = 'pending';
+
+-- name: FinishSend :exec
+UPDATE reminder_sends SET status = @status, updated_at = now() WHERE id = @id;
+
+-- name: MarkReminderSent :exec
+UPDATE reminders SET last_sent_at = @sent_at::timestamptz, updated_at = now() WHERE id = @id;
+
+-- name: CleanupReminderSends :exec
+DELETE FROM reminder_sends WHERE fire_at < @before AND status NOT IN ('pending');
+
+-- name: CleanupOneShotReminders :exec
+-- Сработавшие и отменённые разовые напоминания.
+DELETE FROM reminders WHERE local_time IS NULL AND NOT enabled AND next_fire_at < @before;
 
 -- name: AdvanceReminder :exec
--- После отправки (или пропуска из-за опоздания) записывает следующий запуск.
-UPDATE reminders
-SET next_fire_at = @next_fire_at,
-    last_sent_at = COALESCE(sqlc.narg('last_sent_at'), last_sent_at),
-    updated_at   = now()
-WHERE id = @id;
+-- Следующий запуск регулярного напоминания.
+UPDATE reminders SET next_fire_at = @next_fire_at, updated_at = now() WHERE id = @id;
 
 -- name: DisableReminder :exec
 UPDATE reminders SET enabled = false, updated_at = now() WHERE id = @id;
-
--- name: DisableUserReminders :exec
--- Пользователь заблокировал бота (403): выключаем все напоминания.
-UPDATE reminders SET enabled = false, updated_at = now() WHERE user_id = @user_id;
 
 -- name: ListUserRecurringReminders :many
 SELECT * FROM reminders
@@ -76,6 +103,11 @@ RETURNING *;
 INSERT INTO reminders (user_id, kind, days_mask, tz, med_intake_id, attack_id, next_fire_at)
 VALUES (@user_id, @kind, 0, @tz, sqlc.narg('med_intake_id'), sqlc.narg('attack_id'), @next_fire_at)
 RETURNING *;
+
+-- name: MoveIntakeFollowup :execrows
+-- Время приёма исправили: вопрос «помогло?», который ещё не задан, переносится.
+UPDATE reminders SET next_fire_at = @next_fire_at, updated_at = now()
+WHERE med_intake_id = @med_intake_id AND kind = 'med_followup' AND enabled;
 
 -- name: DisableIntakeFollowup :exec
 UPDATE reminders SET enabled = false, updated_at = now()

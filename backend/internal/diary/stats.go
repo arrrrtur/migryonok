@@ -18,13 +18,17 @@ const (
 	chronicDays   = 15
 	chronicMonths = 3
 	topTriggers   = 5
+	// minAverageDays — на меньшем сроке дневника «в среднем в месяц» не пересчитываем.
+	minAverageDays = 28
 )
 
 var monthsShort = [...]string{"янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "нояб", "дек"}
 
-// StatAttack — приступ для статистики: дата, сила и названия триггеров.
+// StatAttack — приступ для статистики: день начала, последний день боли, сила и названия триггеров.
+// Дни с болью считаются по всей длительности, частоты триггеров и цикла — по дню начала.
 type StatAttack struct {
 	Date      Date
+	Last      Date
 	Intensity int
 	Triggers  []string
 }
@@ -68,15 +72,21 @@ type TriggerCount struct {
 type Effect struct {
 	Medication string `json:"medication"`
 	Helped     int    `json:"helped"`
-	Total      int    `json:"total"`
+	// Partial — ответы «Частично».
+	Partial int `json:"partial"`
+	Total   int `json:"total"`
 }
 
 // Stats — ответ GET /stats.
 type Stats struct {
-	Period              string         `json:"period"`
-	From                string         `json:"from"`
-	To                  string         `json:"to"`
-	PainDaysPerMonth    float64        `json:"pain_days_per_month"`
+	Period string `json:"period"`
+	From   string `json:"from"`
+	To     string `json:"to"`
+	// PainDaysPerMonth — в среднем на месяц; при CoveredDays < 28 — просто число дней с болью.
+	PainDaysPerMonth float64 `json:"pain_days_per_month"`
+	// CoveredDays — сколько дней периода дневник уже вёлся; Averaged — цифра пересчитана на месяц.
+	CoveredDays         int            `json:"covered_days"`
+	Averaged            bool           `json:"averaged"`
 	PainDaysPerMonthPre *float64       `json:"pain_days_per_month_prev"`
 	AvgIntensity        *float64       `json:"avg_intensity"`
 	AvgIntensityPrev    *float64       `json:"avg_intensity_prev"`
@@ -118,7 +128,7 @@ func PeriodWindow(today Date, period string) (cur, prev [2]Date, err error) {
 func (in StatsInput) days() Days {
 	d := Days{Logs: in.Logs}
 	for _, a := range in.Attacks {
-		d.Pains = append(d.Pains, DayPain{Date: a.Date, Intensity: a.Intensity})
+		d.AddAttack(a.Date, a.Last, in.Today, a.Intensity)
 	}
 
 	return d
@@ -162,7 +172,7 @@ func ComputeStats(in StatsInput, period string) (Stats, error) {
 	s := Stats{Period: period, From: cur[0].Format(time.DateOnly), To: cur[1].Format(time.DateOnly)}
 
 	days, avg := painIn(pain, cur[0], cur[1])
-	s.PainDaysPerMonth = Round1(float64(days) / months)
+	s.CoveredDays, s.PainDaysPerMonth, s.Averaged = average(days, cur, in.First, months)
 	s.AvgIntensity = avg
 
 	// Сравниваем, только если дневник вёлся весь прошлый период.
@@ -184,6 +194,24 @@ func ComputeStats(in StatsInput, period string) (Stats, error) {
 	}
 
 	return s, nil
+}
+
+// average — дни с болью в среднем на месяц. Делим только на ту часть периода, когда дневник уже
+// вёлся (с first): иначе две недели записей выглядят почти здоровым годом.
+func average(painDays int, period [2]Date, first Date, months float64) (covered int, perMonth float64, averaged bool) {
+	from := period[0]
+	if first.After(from) {
+		from = first
+	}
+
+	covered = max(daysIn(from, period[1]), 1)
+	if covered < minAverageDays {
+		return covered, float64(painDays), false
+	}
+
+	months *= float64(covered) / float64(daysIn(period[0], period[1]))
+
+	return covered, Round1(float64(painDays) / months), true
 }
 
 func attackDates(attacks []StatAttack) []Date {
@@ -266,8 +294,11 @@ func effects(intakes []StatIntake, from, to Date) []Effect {
 
 		e.Total++
 
-		if *i.Relief == "full" {
+		switch *i.Relief {
+		case "full":
 			e.Helped++
+		case "partial":
+			e.Partial++
 		}
 	}
 

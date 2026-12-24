@@ -128,7 +128,7 @@ func (s *Server) reportData(ctx context.Context, u db.User, period string) (repo
 
 	from, to := dateOnly(st.From), dateOnly(st.To)
 
-	list, err := q.ListAttacksByDates(ctx, db.ListAttacksByDatesParams{UserID: u.ID, FromDate: from, ToDate: to})
+	list, err := attacksByDates(ctx, q, u.ID, from, to)
 	if err != nil {
 		return report.Data{}, err
 	}
@@ -186,9 +186,12 @@ func reportRow(a attackJSON, triggers []string, loc *time.Location) report.Attac
 		Triggers: strings.Join(triggers, ", "),
 	}
 
-	if a.EndedAt != nil {
+	switch {
+	case a.EndUnknown:
+		row.Duration = "конец не отмечен"
+	case a.EndedAt != nil:
 		row.Duration = humanDuration(a.EndedAt.Sub(a.StartedAt))
-	} else {
+	default:
 		row.Duration = "идёт"
 	}
 
