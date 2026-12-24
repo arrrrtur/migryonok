@@ -4,7 +4,7 @@ include .env
 export
 endif
 
-.PHONY: help db-up db-down backend webapp test e2e test-integration sqlc lint lint-fix build specs
+.PHONY: help db-up db-down backend webapp test e2e test-integration sqlc lint lint-fix build specs api-types
 
 GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 
@@ -43,6 +43,9 @@ test-integration: ## Тесты backend с реальной БД (нужен mak
 
 sqlc: ## Перегенерировать код запросов из backend/internal/storage/queries
 	cd backend && go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate
+
+api-types: ## Обновить webapp/src/api/schema.gen.ts из структур API
+	cd backend && UPDATE_API_TYPES=1 go test -count=1 -run TestAPISchema ./internal/httpapi
 
 specs: ## Проверить спеки OpenSpec
 	npx -y @fission-ai/openspec@2.2.0 validate --all --strict
